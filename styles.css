@@ -182,12 +182,16 @@ html:has(.welcome-shell) { background: var(--snow); }
 .run svg { color: var(--blue); width: 18px; height: 18px; }
 .empty { color: #3d5e74; padding: 12px; border-radius: 12px; background: #f1f9ff; }
 .history-row {
-  display: grid; grid-template-columns: 60px 1fr 17px; align-items: center; gap: 9px;
-  width: 100%; text-align: left; border-radius: 0; border-bottom: 1px solid #bcd9ec;
+  display: grid; grid-template-columns: 72px minmax(0,1fr) 17px; align-items: center; gap: 10px;
+  width: 100%; text-align: left; border-radius: 0; border-bottom: 1px solid #bcd9ec; padding: 9px;
 }
-.history-row small { display: block; color: #355975; }
+.history-row:last-child { border-bottom: 0; }
+.history-info { display: grid; gap: 3px; }
+.history-row small { color: #355975; font-size: .78rem; font-weight: 650; }
 .history-row svg { width: 17px; }
-.history-photo { width: 60px; height: 39px; background: #79bbe1 url('trail-terrain.webp') center / cover no-repeat; border-radius: 6px; }
+.history-photo { width: 72px; height: 68px; object-fit: contain; background: #d4e8f2; border-radius: 7px; }
+.history-back { margin-bottom: 9px; }
+.history-detail-date { margin: -6px 0 12px; color: #345b78; font-size: .875rem; }
 .panel { background: var(--light-tile); border-radius: 13px; padding: 12px; margin: 12px 0; box-shadow: var(--tile-shadow); }
 .line { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 10px 0; }
 .line > span { display: flex; align-items: center; gap: 5px; font-weight: 700; }
@@ -213,7 +217,6 @@ select { min-height: 44px; border: 1px solid #a8cfe9; border-radius: 9px; backgr
 }
 .map-toggle button[aria-pressed="true"] { background: #07568f; color: #fff; box-shadow: 0 2px 4px #17497136; }
 .sugar-terrain { background: #d4e8f2; }
-.official-terrain img { aspect-ratio: 806/1200; }
 .terrain-window {
   display: grid; place-items: center; overflow: hidden; touch-action: pan-y;
   user-select: none; background: #d4e8f2;

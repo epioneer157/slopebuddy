@@ -1,4 +1,4 @@
-const PROTOTYPE_VERSION='0.5.13';
+const PROTOTYPE_VERSION='0.5.14';
 async function refreshPrototype(force){
  if(force&&!window.confirm('Clear downloaded app files and reload? Ski history and preferences will be kept.'))return;
  try{
@@ -67,8 +67,6 @@ function trailMap(runs) {
         }))),
     h('figcaption',null,'Illustrated terrain · simulated routes'));
 }
-
-const sugarOfficialMap='https://skisugar.com/wp-content/uploads/2024/06/WinterTrailmap2024-v4.jpg';
 
 const mapFit={zoom:1,x:0,y:0,angle:0};
 const mapMaxZoom=4;
@@ -188,24 +186,26 @@ function MapViewer({children,label,rotatable,aspect}) {
     map,controls):h(React.Fragment,null,map,controls);
 }
 
-function SugarMountainRuns() {
-  const [view,setView]=React.useState('official');
+function ResortRuns({resort,day}) {
+  const [view,setView]=React.useState(resort.official?'official':'terrain');
   const [selected,setSelected]=React.useState(null);
   const [officialUnavailable,setOfficialUnavailable]=React.useState(false);
-  const ordered=selected===null?sugarRuns:[...sugarRuns.filter(run=>run.name!==selected),sugarRuns.find(run=>run.name===selected)];
+  const {runs}=resort;
+  const ordered=selected===null?runs:[...runs.filter(run=>run.name!==selected),runs.find(run=>run.name===selected)];
   const official=view==='official';
-  const mapAlt=official?'Sugar Mountain Resort’s official painted trail map':
-    'Illustrated terrain map of Sugar Mountain Resort';
-  const map=h('div',{className:'terrain sugar-terrain'+(official?' official-terrain':'')},
-    h('img',{key:view,src:official?sugarOfficialMap:'sugar-illustration.webp',alt:mapAlt,draggable:false,
-      referrerPolicy:official?'no-referrer':undefined,onError:official?()=>setOfficialUnavailable(true):undefined}),
-    h('svg',{viewBox:official?'0 0 806 1200':'0 0 400 266.667','aria-hidden':true},
+  const [width,height]=official?resort.dimensions:[400,266.667];
+  const mapAlt=official?resort.name+' official trail map':'Terrain map of '+resort.name;
+  const map=h('div',{className:'terrain sugar-terrain'},
+    h('img',{key:view,src:official?resort.official:resort.terrain,alt:mapAlt,draggable:false,
+      style:{aspectRatio:width+'/'+height},referrerPolicy:official?'no-referrer':undefined,
+      onError:official?()=>setOfficialUnavailable(true):undefined}),
+    h('svg',{viewBox:'0 0 '+width+' '+height,'aria-hidden':true},
       ...ordered.map(run=>{
         const track=official?run.officialPoints:run.points;
         const [startX,startY]=track[0];
         const [endX,endY]=track.at(-1);
         const points=track.map(([x,y])=>x+','+y).join(' ');
-        const scale=official?2:1;
+        const scale=width/400;
         return h('g',{key:run.name,fill:'none',strokeLinecap:'round',strokeLinejoin:'round',
           opacity:selected!==null&&selected!==run.name?0.35:1},
           h('polyline',{points,stroke:'white',strokeWidth:6*scale}),
@@ -214,26 +214,44 @@ function SugarMountainRuns() {
           h('circle',{cx:endX,cy:endY,r:4.5*scale,fill:run.color,stroke:'white',strokeWidth:2*scale}));
       })));
   return h('section',{className:'sugar-demo'},
-    title('Trail Map & Runs','Sugar Mountain Resort · 3 simulated runs'),
+    title('Trail Map & Runs',resort.name+' · '+runs.length+' simulated runs'),
+    day&&h('p',{className:'history-detail-date'},historyDate(day)),
     h('div',{className:'map-toggle',role:'group','aria-label':'Map view'},
-      ...[['official','Official Trail Map'],['terrain','Terrain Map']].map(([key,label])=>
+      ...[['official','Official Trail Map'],['terrain','Terrain Map']].filter(([key])=>key!=='official'||resort.official).map(([key,label])=>
         h('button',{key,onClick:()=>{setOfficialUnavailable(false);setView(key)},'aria-pressed':view===key},label))),
     h('figure',{className:'trail-map'},
       official&&officialUnavailable?h('p',{className:'empty',role:'status'},'The resort’s map could not load. You can still view all three runs on Terrain Map.'):
       h(MapViewer,{key:view,label:official?'Official Trail Map':'Terrain Map',
-        rotatable:!official,aspect:official?806/1200:1.5},map),
+        rotatable:!official,aspect:width/height},map),
       official?h('figcaption',null,'Simulated tracks traced on the illustration · ',
-        h('a',{href:'https://skisugar.com/trailmap/',target:'_blank',rel:'noopener'},'Sugar Mountain Resort')):
+        h('a',{href:resort.source,target:'_blank',rel:'noopener'},resort.name)):
       h('figcaption',null,'Simulated tracks · Map data ',
         h('a',{href:'https://www.openstreetmap.org/copyright'},'© OpenStreetMap contributors'),
         ' · Terrain ',
         h('a',{href:'https://registry.opendata.aws/terrain-tiles/'},'Mapzen'))),
     h('h3',null,'Previous Runs'),
     h('div',{className:'run-list sugar-run-list'},
-      ...sugarRuns.map(run=>h('button',{className:'run sugar-run',key:run.name,
+      ...runs.map(run=>h('button',{className:'run sugar-run',key:run.name,
         'aria-pressed':selected===run.name,onClick:()=>setSelected(selected===run.name?null:run.name)},
         h('span',{className:'run-swatch',style:{background:run.color},'aria-hidden':true}),
         h('b',null,run.name),h('span',null,run.distance),h('span',null,run.speed)))));
+}
+
+function historyDate(day) {
+  if(!day.endedAt)return day.date||'Date unavailable';
+  const timeZone=day.resort?'America/New_York':undefined;
+  const date=new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',year:'numeric',timeZone});
+  const clock=new Intl.DateTimeFormat('en-US',{hour:'numeric',minute:'2-digit',timeZone});
+  const end=new Date(day.endedAt);
+  const range=day.startedAt?clock.format(new Date(day.startedAt))+'–'+clock.format(end):clock.format(end);
+  return date.format(end)+' · '+range;
+}
+
+function HistoryThumbnail({resort}) {
+  const terrain=resort?.terrain||'trail-terrain.webp';
+  const [src,setSrc]=React.useState(resort?.thumbnail||terrain);
+  return h('img',{className:'history-photo',src,alt:'',loading:'lazy',
+    onError:src!==terrain?()=>setSrc(terrain):undefined});
 }
 
 function speedGauge(speed) {
@@ -263,11 +281,17 @@ if(a.type==='start'){
   const device=a.device??n.device;
   n.owner=device==='Phone only'||(device==='Automatic'&&!n.connected)?'Phone':'Watch';
   if(n.owner==='Watch'&&!n.connected){note('Connect watch first');return n}
-  n.d=fresh();n.p=fresh();n.active=true;n.paused=false;n.open=true;n.tab='Session';n.phase='Skiing';
+  n.d={...fresh(),startedAt:Date.now()};n.p=fresh();n.active=true;n.paused=false;n.open=true;n.tab='Session';n.phase='Skiing';
   note('Started on '+n.owner);
 }
 if(a.type==='tick'){if(!n.active||n.paused||(n.owner==='Phone'&&!n.open))return s;if(n.auto){if(d.alt<=4100)n.phase='Chairlift';if(d.alt>=5300)n.phase='Skiing'}d.sec+=n.rate;if(n.phase==='GPS error'){d.bad++;d.speed=0}else if(n.phase==='Skiing'){let v=Math.min(d.alt-4100,n.rate*9);if(v>0){let dt=v/9;d.speed=24+8*Math.sin(d.sec/17)+4*Math.cos(d.sec/9);let mi=d.speed*dt/3600;d.alt-=v;d.mi+=mi;d.ft+=v;d.top=Math.max(d.top,d.speed);d.down+=dt;if(!d.current)d.current={mi:0,ft:0,sec:0,top:0};d.current.mi+=mi;d.current.ft+=v;d.current.sec+=dt;d.current.top=Math.max(d.current.top,d.speed)}else d.speed=0}else{d.speed=0;if(n.phase==='Chairlift'){finish(d);d.alt=Math.min(5300,d.alt+n.rate*6)}}}
-if(a.type==='end'){if(!n.active)return s;finish(d);d.speed=0;n.active=false;n.auto=false;n.paused=false;n.history.unshift({...copy(d),date:new Date().toLocaleString()});n.tab='Summary';note('Session saved')}
+if(a.type==='end'){
+  if(!n.active)return s;
+  finish(d);d.speed=0;n.active=false;n.auto=false;n.paused=false;
+  const endedAt=Date.now();
+  n.history.unshift({...copy(d),endedAt,date:new Date(endedAt).toLocaleString()});
+  n.tab='Summary';note('Session saved');
+}
 if(a.type==='set'){n[a.key]=a.value;if(a.key==='phase')n.auto=false}
 if(a.type==='close'){
   n.open=!n.open;
@@ -276,7 +300,7 @@ if(a.type==='close'){
 }
 if(a.type==='connect'){n.connected=!n.connected;note(n.connected?'Watch connected':'Watch disconnected')}
 if(a.type==='sync')note('Synchronization requested');
-if(a.type==='history'){n.tab='Summary';n.selected=a.index;return n}
+if(a.type==='history'){n.tab='HistoryDay';n.selected=a.index;return n}
 if(a.type==='set'&&a.key==='tab')n.selected=null;
 sync();return n}
 function App(){
@@ -315,13 +339,19 @@ function App(){
         h('span',null,r.top.toFixed(1)+' mph'),h('span',null,Math.round(r.ft)+' ft')))):
     h('p',{className:'empty'},'No completed runs yet. Select Chairlift after a descent.'));
 const welcome=s.open&&!s.active&&s.tab==='Session';
+const historyDays=[...s.history,...sampleSkiDays];
 let d=s.p,w=s.d,cv=s.comp==='Runs'?w.runs.length:s.comp==='Top speed'?w.top.toFixed(1):s.comp==='Average speed'?avg(w).toFixed(1):s.comp==='Distance'?w.mi.toFixed(1):s.comp==='Vertical'?Math.round(w.ft):s.comp==='Session time'?time(w.sec):'▶',comp=h('button',{className:'comp',onClick:()=>set('tab','Simulator')},h('b',null,cv),h('small',null,s.comp)),v;
 if(s.tab==='Simulator')v=h('div',null,h('h2',null,'Developer Tools'),h('div',{className:'panel'},h('div',{className:'line'},h('b',null,'Prototype version'),h('small',null,'v'+PROTOTYPE_VERSION)),b('↻ Refresh App',()=>refreshPrototype(false),'full'),h('p',null,h('small',null,'Reload the latest available prototype.')),b('Force Update',()=>refreshPrototype(true),'full'),h('p',null,h('small',null,'Clear Slope Buddy’s downloaded app files and reload. Ski history and preferences are retained.'))),h('div',{className:'panel'},h('h3',null,'Apple Watch emulator'),h('div',{className:'watch'},brand(),h('div',null,s.active&&s.owner==='Watch'?'● Recording':'Ready'),h('b',null,w.speed.toFixed(1)),h('small',null,'MPH'),h('div',{className:'line'},w.runs.length+' runs',w.top.toFixed(1)+' top'),b(s.active?'End session':'Start',()=>send(s.active?'end':'start'),'hot',s.active&&s.owner==='Phone')),comp),h('div',{className:'panel'},h('h3',null,'Ski-day simulator'),h('div',{className:'controls'},...['Skiing','Chairlift','Waiting','Lunch','GPS error'].map(x=>b(x,()=>set('phase',x),s.phase===x?'active':''))),h('div',{className:'line'},'Simulation speed',opts([1,10,30,60],'rate')),b(s.auto?'Stop auto day':'Auto ski day',()=>{if(!s.active)send('start');set('auto',!s.auto)},'hot full'),h('p',null,'Elevation: '+Math.round(w.alt)+' ft · Rejected GPS: '+w.bad),h('div',{className:'controls'},b(s.open?'Force-close phone':'Reopen phone',()=>send('close')),b(s.connected?'Disconnect watch':'Connect watch',()=>send('connect')),b('Sync now',()=>send('sync'),' ',!s.open||!s.connected)),...s.log.map((x,i)=>h('p',{key:i},h('small',null,x)))));else if(!s.open)v=h('div',{className:'welcome'},h('h2',null,'iPhone app closed'),h('p',null,s.owner==='Watch'?'Watch continues recording':'Phone recording interrupted'),b('Reopen phone',()=>send('close'),'hot full'));else if(s.tab==='Runs'){
-  v=d.runs.length?h('div',null,title('Trail Map & Runs'),runs(d)):h(SugarMountainRuns);
+  v=d.runs.length?h('div',null,title('Trail Map & Runs'),runs(d)):h(ResortRuns,{resort:skiResorts.sugar});
 }else if(s.tab==='Summary'){
-  const x=s.selected!=null?s.history[s.selected]:d;
-  v=h('div',null,title('Session Summary',x.date),stats(x),
-    h('h3',null,'Your tracks'),runs(x),b('Back to Home',()=>set('tab','Session'),'hot full'));
+  v=h('div',null,title('Session Summary',d.date),stats(d),
+    h('h3',null,'Your tracks'),runs(d),b('Back to Home',()=>set('tab','Session'),'hot full'));
+}else if(s.tab==='HistoryDay'){
+  const day=historyDays[s.selected];
+  const resort=skiResorts[day.resort];
+  v=h('div',null,b('Back to History',()=>set('tab','History'),'history-back'),
+    resort?h(ResortRuns,{key:day.resort,resort,day}):
+      h('div',null,title('Trail Map & Runs',historyDate(day)),runs(day)));
 }else if(s.tab==='History'){
   const total=s.history.reduce((a,x)=>({...a,runs:[...a.runs,...x.runs],mi:a.mi+x.mi,ft:a.ft+x.ft,top:Math.max(a.top,x.top),sec:a.sec+x.sec,down:a.down+x.down}),fresh());
   v=h('div',null,title('History & Season Stats'),
@@ -330,11 +360,20 @@ if(s.tab==='Simulator')v=h('div',null,h('h2',null,'Developer Tools'),h('div',{cl
       tile('Total vertical',Math.round(total.ft).toLocaleString()+' ft','mountain'),
       tile('Best speed',total.top.toFixed(1)+' mph','speed')),
     h('h3',null,'Recent Ski Days'),
-    s.history.length?h('div',{className:'history-list'},
-      ...s.history.map((x,i)=>h('button',{className:'history-row',key:i,onClick:()=>dispatch({type:'history',index:i})},
-        h('span',{className:'history-photo','aria-hidden':true}),
-        h('span',null,h('b',null,x.date),h('small',null,x.runs.length+' runs · '+x.mi.toFixed(2)+' mi')),icon('next')))):
-    h('p',{className:'empty'},'Your saved ski days will appear here.'));
+    h('div',{className:'history-list'},
+      ...historyDays.map((day,index)=>{
+        const resort=skiResorts[day.resort];
+        const dayRuns=resort?.runs||day.runs;
+        const miles=resort?dayRuns.reduce((sum,run)=>sum+parseFloat(run.distance),0):day.mi;
+        return h('button',{className:'history-row',key:day.resort||day.endedAt||index,
+          onClick:()=>dispatch({type:'history',index})},
+          h(HistoryThumbnail,{resort}),
+          h('span',{className:'history-info'},
+            h('b',null,resort?.name||'Ski Session'),
+            h('small',null,dayRuns.length+(dayRuns.length===1?' run':' runs')+' · '+miles.toFixed(2)+' mi'+(resort?' · Sample':'')),
+            h('small',null,historyDate(day))),
+          icon('next'));
+      })));
 }else if(s.tab==='Profile'){
   v=h('div',null,title('Profile'),
     h('div',{className:'panel preferences'},
@@ -376,7 +415,7 @@ return h('div',{className:welcome?'welcome-shell':'app-shell'+(recording?' recor
   !welcome&&h('header',{className:'app-header'},brand()),
   h('main',{className:recording?'dark':''},v),
   !welcome&&h('nav',{className:'nav','aria-label':'Main navigation'},
-    ...tabs.map(([tab,symbol])=>h('button',{key:tab,onClick:()=>set('tab',tab),'aria-current':s.tab===tab?'page':undefined},
+    ...tabs.map(([tab,symbol])=>h('button',{key:tab,onClick:()=>set('tab',tab),'aria-current':s.tab===tab||(s.tab==='HistoryDay'&&tab==='History')?'page':undefined},
       icon(symbol),tab))));
 }
 ReactDOM.createRoot(document.getElementById('root')).render(h(App));
