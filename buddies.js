@@ -8,6 +8,9 @@ const buddyProfiles=[
 const buddyPartyPrefix='slope-buddy-party:';
 const buddyReplyPrefix='slope-buddy-reply:';
 const buddyName=id=>buddyProfiles.find(profile=>profile.id===id)?.name||'Skier';
+const buddyReplyKey=(party,id)=>buddyReplyPrefix+party.id+':'+id+
+  (party.inviteTokens?.[id]?':'+party.inviteTokens[id]:'');
+const buddyStatusLabel={pending:'Invited',accepted:'Accepted',declined:'Declined'};
 
 function readBuddyParties() {
   try{
@@ -16,7 +19,7 @@ function readBuddyParties() {
       .map(key=>JSON.parse(localStorage.getItem(key)))
       .filter(party=>party&&!party.ended)
       .map(party=>({...party,members:party.invitees.map(id=>({
-        id,status:localStorage.getItem(buddyReplyPrefix+party.id+':'+id)||'pending',
+        id,status:localStorage.getItem(buddyReplyKey(party,id))||'pending',
       }))}))
       .sort((first,second)=>second.startedAt-first.startedAt);
   }catch{return []}
@@ -28,12 +31,32 @@ function createBuddyParty(owner,invitees,resort) {
   return party.id;
 }
 
-function replyToBuddyInvite(partyId,recipient,status) {
-  const party=JSON.parse(localStorage.getItem(buddyPartyPrefix+partyId));
-  const key=buddyReplyPrefix+partyId+':'+recipient;
-  if(!party||party.ended||!party.invitees.includes(recipient)||localStorage.getItem(key))return false;
+function replyToBuddyInvite(invitation,recipient,status) {
+  const party=JSON.parse(localStorage.getItem(buddyPartyPrefix+invitation.id));
+  if(!party||party.ended||!party.invitees.includes(recipient))return false;
+  const key=buddyReplyKey(party,recipient);
+  if(key!==buddyReplyKey(invitation,recipient)||localStorage.getItem(key))return false;
   localStorage.setItem(key,status);
   return true;
+}
+
+function updateBuddyParty(id,owner,{invite=[],remove,resort}) {
+  const key=buddyPartyPrefix+id;
+  const party=JSON.parse(localStorage.getItem(key));
+  if(!party||party.ended||party.owner!==owner)return false;
+  const additions=invite.filter(id=>id!==owner&&!party.invitees.includes(id));
+  const inviteTokens={...party.inviteTokens};
+  for(const id of additions)inviteTokens[id]=crypto.randomUUID();
+  delete inviteTokens[remove];
+  localStorage.setItem(key,JSON.stringify({...party,inviteTokens,resort:party.resort||resort,
+    invitees:[...party.invitees.filter(id=>id!==remove),...additions]}));
+  return true;
+}
+
+function buddyActivity(parties,profileId) {
+  return JSON.stringify(parties.flatMap(party=>party.members
+    .filter(member=>member.id===profileId||(party.owner===profileId&&member.status!=='pending'))
+    .map(member=>[buddyReplyKey(party,member.id),member.status])).sort());
 }
 
 function endBuddyParty(id) {
@@ -80,15 +103,37 @@ function BuddyInvitations({invitations,onReply}) {
         h('button',{'aria-label':'Decline invitation from '+buddyName(party.owner),onClick:()=>onReply(party,'declined')},'Decline')))));
 }
 
-function BuddyGroup({party,profileId,buddies}) {
-  if(!party)return null;
-  const host=party.owner===profileId;
-  return h('section',{className:'panel buddy-group','aria-label':'Ski buddies'},
-    h('h3',null,host?'Ski buddies':'Skiing with '+buddyName(party.owner)),
-    host?h('ul',null,...party.members.map(member=>h('li',{key:member.id},
-      h('b',null,buddyName(member.id)),h('span',null,
-        member.status==='accepted'?'Accepted':member.status==='declined'?'Declined':'Invited')))):null,
-    buddies.length>0&&h('p',null,'Simulated map positions: '+buddies.map(buddyName).join(', ')));
+function BuddiesScreen({profileId,ownParty,joinedParty,active,invitations,buddies,onReply,onEdit,onFind}) {
+  const [selected,setSelected]=React.useState([]);
+  const available=active?buddyProfiles.filter(profile=>profile.id!==profileId&&
+    !ownParty?.members.some(member=>member.id===profile.id)):[];
+  const invite=available.filter(profile=>selected.includes(profile.id)).map(profile=>profile.id);
+  return h('div',null,title('Buddies'),
+    invitations.length>0&&h(BuddyInvitations,{invitations,onReply}),
+    (active||joinedParty)&&h('button',{className:'hot full buddy-find',onClick:onFind},icon('pin'),'Find Buddies'),
+    active&&h('section',{className:'panel buddy-group','aria-labelledby':'session-buddies'},
+      h('h3',{id:'session-buddies'},'Session Buddies'),
+      ownParty?.members.length?h('ul',null,...ownParty.members.map(member=>
+        h('li',{key:member.id},h('div',null,h('b',null,buddyName(member.id)),
+          h('span',{className:'buddy-status '+member.status},buddyStatusLabel[member.status])),
+          h('button',{type:'button','aria-label':'Remove '+buddyName(member.id),
+            onClick:()=>onEdit({remove:member.id})},'Remove')))):
+        h('p',null,'No buddies have been invited to your session.')),
+    active&&available.length>0&&h('section',{className:'panel buddy-group','aria-labelledby':'add-session-buddies'},
+      h('h3',{id:'add-session-buddies'},'Add Buddies'),
+      h('fieldset',{className:'buddy-options','aria-labelledby':'add-session-buddies'},
+        ...available.map(profile=>h('label',{key:profile.id},
+          h('input',{type:'checkbox',checked:selected.includes(profile.id),
+            onChange:event=>setSelected(event.target.checked?[...selected,profile.id]:selected.filter(id=>id!==profile.id))}),
+          profile.name))),
+      h('button',{type:'button',className:'full',disabled:!invite.length,
+        onClick:()=>{if(onEdit({invite}))setSelected([])}},'Send Invitations')),
+    !active&&joinedParty&&h('section',{className:'panel buddy-group'},
+      h('h3',null,'Skiing with '+buddyName(joinedParty.owner)),
+      h('ul',null,...buddies.map(id=>h('li',{key:id},h('b',null,buddyName(id)),
+        h('span',{className:'buddy-status accepted'},'Accepted'))))),
+    !active&&!joinedParty&&!invitations.length&&h('div',{className:'panel buddy-group'},
+      h('p',null,'Start a ski session to invite buddies.')));
 }
 
 function buddyMapMarkers({buddies=[],width,height,tracks=[],official=false}) {

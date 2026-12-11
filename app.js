@@ -1,4 +1,4 @@
-const PROTOTYPE_VERSION='0.5.17';
+const PROTOTYPE_VERSION='0.5.18';
 async function refreshPrototype(force){
  if(force&&!window.confirm('Clear downloaded app files and reload? Ski history and preferences will be kept.'))return;
  try{
@@ -24,6 +24,7 @@ const iconPaths = {
   route: 'M8 4h7a4 4 0 0 1 0 8H9a4 4 0 0 0 0 8h7 M8 4a2 2 0 1 0-4 0 2 2 0 1 0 4 0 M20 20a2 2 0 1 0-4 0 2 2 0 1 0 4 0',
   clock: 'M12 22a10 10 0 100-20 10 10 0 000 20zm0-16v6l4 2',
   user: 'M12 12a4 4 0 100-8 4 4 0 000 8zm-7 9v-2a5 5 0 015-5h4a5 5 0 015 5v2',
+  buddies: 'M9 11a3 3 0 100-6 3 3 0 000 6zm-6 9v-2a4 4 0 014-4h4a4 4 0 014 4v2m1-15a3 3 0 010 6m2 3a4 4 0 013 4v2',
   mountain: 'M2 20L9 8l4 6 4-10 5 16M7 12l2 2 2-2m4-3 2 2 2-2',
   flag: 'M5 22V3m0 1c5-4 8 4 14 0v10c-6 4-9-4-14 0',
   calendar: 'M4 5h16v16H4zM4 10h16M8 3v4m8-4v4',
@@ -403,6 +404,7 @@ if(a.type==='end'){
   n.tab='Summary';note('Session saved');
 }
 if(a.type==='set'){n[a.key]=a.value;if(a.key==='phase')n.auto=false}
+if(a.type==='buddyParty')n.d.buddyPartyId=a.id;
 if(a.type==='close'){
   n.open=!n.open;
   if(n.open){n.tab='Session';n.selected=null}
@@ -433,6 +435,15 @@ function SkiApp({profileId,changeProfile}){
   const [parties,setParties]=React.useState(readBuddyParties);
   const [pickBuddies,setPickBuddies]=React.useState(false);
   const [buddyMessage,setBuddyMessage]=React.useState('');
+  const activityKey='slope-buddy-seen:'+profileId;
+  const [seenActivity,setSeenActivity]=React.useState(()=>load(activityKey,'[]'));
+  const activity=buddyActivity(parties,profileId);
+  const hasBuddyUpdate=s.tab!=='Buddies'&&seenActivity!==activity;
+  React.useEffect(()=>{
+    if(s.tab!=='Buddies')return;
+    setSeenActivity(activity);
+    try{localStorage.setItem(activityKey,JSON.stringify(activity))}catch{}
+  },[s.tab,activity,activityKey]);
   const current=React.useRef(s);
   const refreshParties=React.useCallback(()=>setParties(readBuddyParties()),[]);
   const dispatch=React.useCallback(action=>{
@@ -454,13 +465,22 @@ function SkiApp({profileId,changeProfile}){
     }
   },[dispatch]);
   const lookup=useResortLocation(openLocatedResort);
+  const ownParty=parties.find(party=>s.active&&party.id===s.d.buddyPartyId);
+  const detectedResort=lookup.result.match;
+  React.useEffect(()=>{
+    if(!ownParty||ownParty.resort||!detectedResort)return;
+    try{
+      if(updateBuddyParty(ownParty.id,profileId,{resort:detectedResort}))refreshParties();
+    }catch{}
+  },[ownParty,detectedResort,profileId,refreshParties]);
   React.useEffect(()=>{
     const sync=event=>{
       if(event.key===null||event.key.startsWith(buddyPartyPrefix)||event.key.startsWith(buddyReplyPrefix))refreshParties();
+      if(event.key===null||event.key===activityKey)setSeenActivity(load(activityKey,'[]'));
     };
     window.addEventListener('storage',sync);
     return()=>window.removeEventListener('storage',sync);
-  },[refreshParties]);
+  },[refreshParties,activityKey]);
 
   function startWithBuddies(invitees) {
     if(current.current.active){setPickBuddies(false);return true}
@@ -476,11 +496,33 @@ function SkiApp({profileId,changeProfile}){
 
   function respond(party,status) {
     try{
-      const changed=replyToBuddyInvite(party.id,profileId,status);
+      const changed=replyToBuddyInvite(party,profileId,status);
       setBuddyMessage(changed?'':'That invitation is no longer awaiting a response.');
       if(changed&&status==='accepted')dispatch({type:'set',key:'tab',value:'Runs'});
     }catch{setBuddyMessage('Your response could not be saved. Try again.')}
     refreshParties();
+  }
+  function editBuddies(change) {
+    const session=current.current;
+    if(!session.active)return false;
+    try{
+      if(session.d.buddyPartyId){
+        if(!updateBuddyParty(session.d.buddyPartyId,profileId,change)){
+          setBuddyMessage('This buddy session is no longer available.');
+          refreshParties();
+          return false;
+        }
+      }else{
+        const id=createBuddyParty(profileId,change.invite,lookup.result.match);
+        dispatch({type:'buddyParty',id});
+      }
+      setBuddyMessage('');
+      refreshParties();
+      return true;
+    }catch{
+      setBuddyMessage('Buddy changes could not be saved. Try again.');
+      return false;
+    }
   }
   React.useEffect(()=>{
     const timer=setInterval(()=>dispatch({type:'tick'}),1000);
@@ -509,24 +551,27 @@ function SkiApp({profileId,changeProfile}){
 const welcome=s.open&&!s.active&&s.tab==='Session';
 const historyDays=[...s.history,...sampleSkiDays];
 const invitations=parties.filter(party=>party.members.some(member=>member.id===profileId&&member.status==='pending'));
-const buddyGroup=parties.find(party=>s.active&&party.id===s.d.buddyPartyId)||
-  parties.find(party=>party.members.some(member=>member.id===profileId&&member.status==='accepted'));
+const joinedParty=parties.find(party=>party.members.some(member=>member.id===profileId&&member.status==='accepted'));
+const buddyGroup=ownParty?.members.length?ownParty:joinedParty||ownParty;
 const buddies=buddyGroup?[buddyGroup.owner,...buddyGroup.members.filter(member=>member.status==='accepted').map(member=>member.id)]
   .filter(id=>id!==profileId):[];
 let d=s.p,w=s.d,cv=s.comp==='Runs'?w.runs.length:s.comp==='Top speed'?w.top.toFixed(1):s.comp==='Average speed'?avg(w).toFixed(1):s.comp==='Distance'?w.mi.toFixed(1):s.comp==='Vertical'?Math.round(w.ft):s.comp==='Session time'?time(w.sec):'▶',comp=h('button',{className:'comp',onClick:()=>set('tab','Simulator')},h('b',null,cv),h('small',null,s.comp)),v;
-if(s.tab==='Simulator')v=h('div',null,h('h2',null,'Developer Tools'),h('div',{className:'panel'},h('div',{className:'line'},h('b',null,'Prototype version'),h('small',null,'v'+PROTOTYPE_VERSION)),b('↻ Refresh App',()=>refreshPrototype(false),'full'),h('p',null,h('small',null,'Reload the latest available prototype.')),b('Force Update',()=>refreshPrototype(true),'full'),h('p',null,h('small',null,'Clear Slope Buddy’s downloaded app files and reload. Ski history and preferences are retained.'))),h('div',{className:'panel'},h('h3',null,'Apple Watch emulator'),h('div',{className:'watch'},brand(),h('div',null,s.active&&s.owner==='Watch'?'● Recording':'Ready'),h('b',null,w.speed.toFixed(1)),h('small',null,'MPH'),h('div',{className:'line'},w.runs.length+' runs',w.top.toFixed(1)+' top'),b(s.active?'End session':'Start',()=>send(s.active?'end':'start'),'hot',s.active&&s.owner==='Phone')),comp),h('div',{className:'panel'},h('h3',null,'Ski-day simulator'),h('div',{className:'controls'},...['Skiing','Chairlift','Waiting','Lunch','GPS error'].map(x=>b(x,()=>set('phase',x),s.phase===x?'active':''))),h('div',{className:'line'},'Simulation speed',opts([1,10,30,60],'rate')),b(s.auto?'Stop auto day':'Auto ski day',()=>{if(!s.active)send('start');set('auto',!s.auto)},'hot full'),h('p',null,'Elevation: '+Math.round(w.alt)+' ft · Rejected GPS: '+w.bad),h('div',{className:'controls'},b(s.open?'Force-close phone':'Reopen phone',()=>send('close')),b(s.connected?'Disconnect watch':'Connect watch',()=>send('connect')),b('Sync now',()=>send('sync'),' ',!s.open||!s.connected)),...s.log.map((x,i)=>h('p',{key:i},h('small',null,x)))));else if(!s.open)v=h('div',{className:'welcome'},h('h2',null,'iPhone app closed'),h('p',null,s.owner==='Watch'?'Watch continues recording':'Phone recording interrupted'),b('Reopen phone',()=>send('close'),'hot full'));else if(s.tab==='Runs'){
+if(s.tab==='Simulator')v=h('div',null,h('h2',null,'Developer Tools'),h('div',{className:'panel'},h('div',{className:'line'},h('b',null,'Prototype version'),h('small',null,'v'+PROTOTYPE_VERSION)),b('↻ Refresh App',()=>refreshPrototype(false),'full'),h('p',null,h('small',null,'Reload the latest available prototype.')),b('Force Update',()=>refreshPrototype(true),'full'),h('p',null,h('small',null,'Clear Slope Buddy’s downloaded app files and reload. Ski history and preferences are retained.'))),h('div',{className:'panel'},h('h3',null,'Apple Watch emulator'),h('div',{className:'watch'},brand(),h('div',null,s.active&&s.owner==='Watch'?'● Recording':'Ready'),h('b',null,w.speed.toFixed(1)),h('small',null,'MPH'),h('div',{className:'line'},w.runs.length+' runs',w.top.toFixed(1)+' top'),b(s.active?'End session':'Start',()=>send(s.active?'end':'start'),'hot',s.active&&s.owner==='Phone')),comp),h('div',{className:'panel'},h('h3',null,'Ski-day simulator'),h('div',{className:'controls'},...['Skiing','Chairlift','Waiting','Lunch','GPS error'].map(x=>b(x,()=>set('phase',x),s.phase===x?'active':''))),h('div',{className:'line'},'Simulation speed',opts([1,10,30,60],'rate')),b(s.auto?'Stop auto day':'Auto ski day',()=>{if(!s.active)send('start');set('auto',!s.auto)},'hot full'),h('p',null,'Elevation: '+Math.round(w.alt)+' ft · Rejected GPS: '+w.bad),h('div',{className:'controls'},b(s.open?'Force-close phone':'Reopen phone',()=>send('close')),b(s.connected?'Disconnect watch':'Connect watch',()=>send('connect')),b('Sync now',()=>send('sync'),' ',!s.open||!s.connected)),...s.log.map((x,i)=>h('p',{key:i},h('small',null,x)))));else if(!s.open)v=h('div',{className:'welcome'},h('h2',null,'iPhone app closed'),h('p',null,s.owner==='Watch'?'Watch continues recording':'Phone recording interrupted'),b('Reopen phone',()=>send('close'),'hot full'));else if(s.tab==='Runs'||s.tab==='BuddyMap'){
   const {status}=lookup.result;
-  const match=buddyGroup?buddyGroup.resort:lookup.result.match;
+  const match=buddyGroup?.resort||(!buddyGroup||buddyGroup.owner===profileId?lookup.result.match:undefined);
   const coords=match?.name===lookup.result.match?.name?lookup.result.coords:undefined;
   const resort=match&&skiResorts[match.key];
   v=h('div',null,h(ResortLocationControls,{lookup}),
-    h(BuddyGroup,{party:buddyGroup,profileId,buddies}),
+    buddies.length>0&&h('p',{className:'buddy-map-note'},'Simulated buddy locations · '+buddies.map(buddyName).join(', ')),
     match?h(React.Fragment,null,
       resort?h(ResortRuns,{key:match.key,resort,detected:true,buddies}):h(DetectedTerrain,{key:match.name,match,coords,buddies}),
       d.runs.length>0&&h('div',null,h('h3',null,'Session Runs'),runList(d))):
-    buddyGroup?h(ResortRuns,{resort:skiResorts.sugar,buddies}):
+    (buddyGroup||s.tab==='BuddyMap')?h(ResortRuns,{resort:skiResorts.sugar,buddies}):
       status!=='loading'&&status!=='ambiguous'&&
         (d.runs.length?h('div',null,title('Trail Map & Runs'),runs(d)):h(ResortRuns,{resort:skiResorts.sugar})));
+}else if(s.tab==='Buddies'){
+  v=h(BuddiesScreen,{profileId,ownParty,joinedParty,active:s.active,invitations,buddies,
+    onReply:respond,onEdit:editBuddies,onFind:()=>{set('tab','BuddyMap');window.scrollTo(0,0)}});
 }else if(s.tab==='Summary'){
   v=h('div',null,title('Session Summary',d.date),stats(d),
     h('h3',null,'Your tracks'),runs(d),b('Back to Home',()=>set('tab','Session'),'hot full'));
@@ -560,7 +605,6 @@ if(s.tab==='Simulator')v=h('div',null,h('h2',null,'Developer Tools'),h('div',{cl
       })));
 }else if(s.tab==='Profile'){
   v=h('div',null,title('Profile'),
-    invitations.length>0&&h(BuddyInvitations,{invitations,onReply:respond}),
     h('div',{className:'panel preferences'},
       h('label',{className:'line'},h('span',null,icon('user'),'Prototype profile'),
         h('select',{value:profileId,onChange:event=>changeProfile(event.target.value)},
@@ -585,7 +629,6 @@ if(s.tab==='Simulator')v=h('div',null,h('h2',null,'Developer Tools'),h('div',{cl
           h('div',{className:'welcome-feature',key:label},icon(symbol),label))),
       b([h('span',{key:'icon'},icon('play')),'Start Ski Session'],
         ()=>setPickBuddies(true),'hot welcome-start'),
-      invitations.length>0&&b('Invitations ('+invitations.length+')',()=>set('tab','Profile'),'buddy-inbox-link'),
       h(ResortLocationControls,{lookup})));
 }else{
   v=h('div',null,
@@ -598,14 +641,19 @@ if(s.tab==='Simulator')v=h('div',null,h('h2',null,'Developer Tools'),h('div',{cl
 }
 
 const recording=s.active&&s.tab==='Session';
-const tabs=[['Session','skier'],['Runs','route'],['History','clock'],['Profile','user']];
+const currentTab={HistoryDay:'History',BuddyMap:'Runs'}[s.tab]||s.tab;
+const tabs=[['Session','skier'],['Buddies','buddies'],['Runs','route'],['History','clock'],['Profile','user']];
 return h('div',{className:welcome?'welcome-shell':'app-shell'+(recording?' recording-shell':'')},
   !welcome&&h('header',{className:'app-header'},brand()),
   h('main',{className:recording?'dark':''},v,buddyMessage&&h('p',{role:'status',className:'resort-location-status'},buddyMessage)),
   pickBuddies&&h(BuddyPicker,{profileId,onStart:startWithBuddies,onClose:()=>setPickBuddies(false)}),
   h('nav',{className:'nav','aria-label':'Main navigation'},
-    ...tabs.map(([tab,symbol])=>h('button',{key:tab,onClick:()=>set('tab',tab),'aria-current':s.tab===tab||(s.tab==='HistoryDay'&&tab==='History')?'page':undefined},
-      icon(symbol),tab,tab==='Profile'&&invitations.length>0&&h('span',{className:'buddy-inbox-dot','aria-hidden':true})))));
+    ...tabs.map(([tab,symbol])=>{
+      const notify=tab==='Buddies'&&hasBuddyUpdate;
+      return h('button',{key:tab,onClick:()=>set('tab',tab),'aria-current':currentTab===tab?'page':undefined,
+        'aria-label':tab,'aria-describedby':notify?'buddy-invite-activity':undefined},
+        icon(symbol),tab,notify&&h('span',{className:'buddy-inbox-dot',id:'buddy-invite-activity','aria-label':'New invite activity'}));
+    })));
 }
 ReactDOM.createRoot(document.getElementById('root')).render(h(App));
 if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});

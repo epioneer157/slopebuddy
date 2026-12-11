@@ -307,11 +307,18 @@ html:has(.buddy-picker[open]) { overflow: hidden; }
 .buddy-reply-actions button:first-child { background: #07568f; color: #fff; }
 .buddy-group p { margin: 6px 0 0; font-size: .84rem; color: #345b78; }
 .buddy-group ul { display: grid; gap: 4px; list-style: none; margin: 0; padding: 0; }
-.buddy-group li { display: flex; justify-content: space-between; gap: 12px; font-size: .88rem; }
-.buddy-group li span { color: #345b78; }
-.buddy-inbox-link { margin-top: 8px; }
+.buddy-group li { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: .88rem; }
+.buddy-group li + li { border-top: 1px solid #c5e0ed; padding-top: 4px; }
+.buddy-group li > div { display: grid; gap: 3px; }
+.buddy-group li button { min-height: 44px; }
+.buddy-status { color: #345b78; }
+.buddy-status.accepted { color: #086350; }
+.buddy-status.declined { color: #a12339; }
+.buddy-find { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.buddy-find svg { width: 20px; height: 20px; }
+.buddy-map-note { margin: 0 0 12px; color: #345b78; font-size: .84rem; }
 .nav button { position: relative; }
 .buddy-inbox-dot {
-  position: absolute; top: 5px; left: calc(50% + 10px); width: 8px; height: 8px;
-  border: 1px solid #07314e; border-radius: 50%; background: #25f5ad;
+  position: absolute; top: 5px; left: calc(50% + 8px); width: 10px; height: 10px;
+  border: 1px solid #07314e; border-radius: 50%; background: #ff4a60;
 }
