@@ -1,4 +1,4 @@
-const PROTOTYPE_VERSION='0.5.8';
+const PROTOTYPE_VERSION='0.5.9';
 async function refreshPrototype(force){
  if(force&&!window.confirm('Clear downloaded app files and reload? Ski history and preferences will be kept.'))return;
  try{
@@ -71,22 +71,22 @@ function trailMap(runs) {
 const sugarOfficialMap='https://skisugar.com/wp-content/uploads/2024/06/WinterTrailmap2024-v4.jpg';
 
 function SugarMountainDemo({openSimulator}) {
-  const [view,setView]=React.useState('standard');
+  const [view,setView]=React.useState('official');
   const [selected,setSelected]=React.useState(null);
   const [officialUnavailable,setOfficialUnavailable]=React.useState(false);
   const ordered=selected===null?sugarRuns:[...sugarRuns.filter(run=>run.name!==selected),sugarRuns.find(run=>run.name===selected)];
   const official=view==='official';
   const mapAlt=official?'Sugar Mountain Resort’s official painted trail map':
-    view==='illustration'?'Illustrated terrain map of Sugar Mountain Resort':'Standard trail map of Sugar Mountain Resort';
+    'Illustrated terrain map of Sugar Mountain Resort';
   return h('section',{className:'sugar-demo'},
     title('Trail Map & Runs','Sugar Mountain Resort · 3 simulated runs'),
     h('div',{className:'map-toggle',role:'group','aria-label':'Map view'},
-      ...[['standard','Standard Map'],['illustration','Resort Illustration'],['official','Official Trail Map']].map(([key,label])=>
+      ...[['official','Official Trail Map'],['terrain','Terrain Map']].map(([key,label])=>
         h('button',{key,onClick:()=>{setOfficialUnavailable(false);setView(key)},'aria-pressed':view===key},label))),
     h('figure',{className:'trail-map'},
-      official&&officialUnavailable?h('p',{className:'empty',role:'status'},'The resort’s map could not load. You can still view all three runs on Standard Map.'):
+      official&&officialUnavailable?h('p',{className:'empty',role:'status'},'The resort’s map could not load. You can still view all three runs on Terrain Map.'):
       h('div',{className:'terrain sugar-terrain'+(official?' official-terrain':'')},
-        h('img',{key:view,src:official?sugarOfficialMap:'sugar-'+view+'.webp',alt:mapAlt,
+        h('img',{key:view,src:official?sugarOfficialMap:'sugar-illustration.webp',alt:mapAlt,
           referrerPolicy:official?'no-referrer':undefined,onError:official?()=>setOfficialUnavailable(true):undefined}),
         h('svg',{viewBox:official?'0 0 806 1200':'0 0 400 266.667','aria-hidden':true},
           ...ordered.map(run=>{
