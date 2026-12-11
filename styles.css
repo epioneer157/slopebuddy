@@ -214,6 +214,7 @@ select { min-height: 44px; border: 1px solid #a8cfe9; border-radius: 9px; backgr
 }
 .map-toggle button[aria-pressed="true"] { background: #07568f; color: #fff; box-shadow: 0 2px 4px #17497136; }
 .sugar-terrain { background: #d4e8f2; }
+.official-terrain img { aspect-ratio: 806/1200; }
 .sugar-demo figcaption a { color: #145b8b; }
 .sugar-run {
   display: grid; grid-template-columns: 12px minmax(0, 1fr) auto auto; gap: 9px;

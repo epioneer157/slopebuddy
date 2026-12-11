@@ -1,7 +1,7 @@
-const CACHE = 'slope-v5.7-alpine';
+const CACHE = 'slope-v5.8-alpine';
 const APP_FILES = [
-  './', './index.html', './app.js?v=0.5.7', './styles.css?v=0.5.7',
-  './sugar-runs.js', './sugar-standard.webp', './sugar-illustration.webp',
+  './', './index.html', './app.js?v=0.5.8', './styles.css?v=0.5.8',
+  './sugar-runs.js?v=0.5.8', './sugar-standard.webp', './sugar-illustration.webp',
   './manifest.json', './icon.png', './ski-hero.webp', './alpine-header.webp', './trail-terrain.webp',
 ];
 

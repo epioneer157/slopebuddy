@@ -1,4 +1,4 @@
-const PROTOTYPE_VERSION='0.5.7';
+const PROTOTYPE_VERSION='0.5.8';
 async function refreshPrototype(force){
  if(force&&!window.confirm('Clear downloaded app files and reload? Ski history and preferences will be kept.'))return;
  try{
@@ -68,31 +68,42 @@ function trailMap(runs) {
     h('figcaption',null,'Illustrated terrain · simulated routes'));
 }
 
+const sugarOfficialMap='https://skisugar.com/wp-content/uploads/2024/06/WinterTrailmap2024-v4.jpg';
+
 function SugarMountainDemo({openSimulator}) {
   const [view,setView]=React.useState('standard');
   const [selected,setSelected]=React.useState(null);
+  const [officialUnavailable,setOfficialUnavailable]=React.useState(false);
   const ordered=selected===null?sugarRuns:[...sugarRuns.filter(run=>run.name!==selected),sugarRuns.find(run=>run.name===selected)];
-  const illustration=view==='illustration';
+  const official=view==='official';
+  const mapAlt=official?'Sugar Mountain Resort’s official painted trail map':
+    view==='illustration'?'Illustrated terrain map of Sugar Mountain Resort':'Standard trail map of Sugar Mountain Resort';
   return h('section',{className:'sugar-demo'},
     title('Trail Map & Runs','Sugar Mountain Resort · 3 simulated runs'),
     h('div',{className:'map-toggle',role:'group','aria-label':'Map view'},
-      ...[['standard','Standard Map'],['illustration','Resort Illustration']].map(([key,label])=>
-        h('button',{key,onClick:()=>setView(key),'aria-pressed':view===key},label))),
+      ...[['standard','Standard Map'],['illustration','Resort Illustration'],['official','Official Trail Map']].map(([key,label])=>
+        h('button',{key,onClick:()=>{setOfficialUnavailable(false);setView(key)},'aria-pressed':view===key},label))),
     h('figure',{className:'trail-map'},
-      h('div',{className:'terrain sugar-terrain'},
-        h('img',{src:'sugar-'+view+'.webp',alt:illustration?'Illustrated terrain map of Sugar Mountain Resort':'Standard trail map of Sugar Mountain Resort'}),
-        h('svg',{viewBox:'0 0 400 266.667','aria-hidden':true},
+      official&&officialUnavailable?h('p',{className:'empty',role:'status'},'The resort’s map could not load. You can still view all three runs on Standard Map.'):
+      h('div',{className:'terrain sugar-terrain'+(official?' official-terrain':'')},
+        h('img',{key:view,src:official?sugarOfficialMap:'sugar-'+view+'.webp',alt:mapAlt,
+          referrerPolicy:official?'no-referrer':undefined,onError:official?()=>setOfficialUnavailable(true):undefined}),
+        h('svg',{viewBox:official?'0 0 806 1200':'0 0 400 266.667','aria-hidden':true},
           ...ordered.map(run=>{
-            const [startX,startY]=run.points[0];
-            const [endX,endY]=run.points.at(-1);
-            const points=run.points.map(([x,y])=>x+','+y).join(' ');
+            const track=official?run.officialPoints:run.points;
+            const [startX,startY]=track[0];
+            const [endX,endY]=track.at(-1);
+            const points=track.map(([x,y])=>x+','+y).join(' ');
+            const scale=official?2:1;
             return h('g',{key:run.name,fill:'none',strokeLinecap:'round',strokeLinejoin:'round',
               opacity:selected!==null&&selected!==run.name?0.35:1},
-              h('polyline',{points,stroke:'white',strokeWidth:6}),
-              h('polyline',{points,stroke:run.color,strokeWidth:3.5}),
-              h('circle',{cx:startX,cy:startY,r:4.5,fill:'white',stroke:run.color,strokeWidth:2.5}),
-              h('circle',{cx:endX,cy:endY,r:4.5,fill:run.color,stroke:'white',strokeWidth:2}));
+              h('polyline',{points,stroke:'white',strokeWidth:6*scale}),
+              h('polyline',{points,stroke:run.color,strokeWidth:3.5*scale}),
+              h('circle',{cx:startX,cy:startY,r:4.5*scale,fill:'white',stroke:run.color,strokeWidth:2.5*scale}),
+              h('circle',{cx:endX,cy:endY,r:4.5*scale,fill:run.color,stroke:'white',strokeWidth:2*scale}));
           }))),
+      official?h('figcaption',null,'Simulated tracks traced on the illustration · ',
+        h('a',{href:'https://skisugar.com/trailmap/',target:'_blank',rel:'noopener'},'Sugar Mountain Resort')):
       h('figcaption',null,'Simulated tracks · Map data ',
         h('a',{href:'https://www.openstreetmap.org/copyright'},'© OpenStreetMap contributors'),
         ' · Terrain ',
