@@ -1,4 +1,4 @@
-const PROTOTYPE_VERSION='0.5.5';
+const PROTOTYPE_VERSION='0.5.6';
 async function refreshPrototype(force){
  if(force&&!window.confirm('Clear downloaded app files and reload? Ski history and preferences will be kept.'))return;
  try{
@@ -20,7 +20,7 @@ const iconPaths = {
   speed: 'M4 18a9 9 0 1116 0m-8-5 4-5m-4 5h.01',
   bars: 'M4 20v-5h3v5zm6 0V9h3v11zm6 0V4h3v16z',
   pin: 'M19 9c0 5-7 11-7 11S5 14 5 9a7 7 0 1114 0zm-7-2a2 2 0 100 4 2 2 0 000-4z',
-  route: 'M7 3a3 3 0 100 6 3 3 0 000-6zm10 12a3 3 0 100 6 3 3 0 000-6zm-7-9h6a4 4 0 010 8H8a2 2 0 000 4h6',
+  route: 'M8 4h7a4 4 0 0 1 0 8H9a4 4 0 0 0 0 8h7 M8 4a2 2 0 1 0-4 0 2 2 0 1 0 4 0 M20 20a2 2 0 1 0-4 0 2 2 0 1 0 4 0',
   clock: 'M12 22a10 10 0 100-20 10 10 0 000 20zm0-16v6l4 2',
   user: 'M12 12a4 4 0 100-8 4 4 0 000 8zm-7 9v-2a5 5 0 015-5h4a5 5 0 015 5v2',
   mountain: 'M2 20L9 8l4 6 4-10 5 16M7 12l2 2 2-2m4-3 2 2 2-2',
