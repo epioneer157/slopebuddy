@@ -215,6 +215,20 @@ select { min-height: 44px; border: 1px solid #a8cfe9; border-radius: 9px; backgr
 .map-toggle button[aria-pressed="true"] { background: #07568f; color: #fff; box-shadow: 0 2px 4px #17497136; }
 .sugar-terrain { background: #d4e8f2; }
 .official-terrain img { aspect-ratio: 806/1200; }
+.terrain-window { overflow: hidden; touch-action: none; user-select: none; }
+.terrain-window[data-zoomed="true"] { cursor: grab; }
+.terrain-window[data-zoomed="true"]:active { cursor: grabbing; }
+.terrain-layer { transform-origin: top left; }
+.terrain-layer img { -webkit-user-drag: none; }
+.terrain-layer svg { pointer-events: none; }
+.terrain-tools {
+  display: flex; gap: 6px; align-items: center; padding: 5px 8px;
+  background: #e3f2fc; border-top: 1px solid #c1ddeb;
+}
+.terrain-tools button {
+  min-width: 44px; background: #f6fbff; color: #124f79; box-shadow: var(--tile-shadow);
+}
+.terrain-tools button:last-child { margin-left: auto; font-size: .875rem; }
 .sugar-demo figcaption a { color: #145b8b; }
 .sugar-run {
   display: grid; grid-template-columns: 12px minmax(0, 1fr) auto auto; gap: 9px;

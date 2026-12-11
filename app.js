@@ -1,4 +1,4 @@
-const PROTOTYPE_VERSION='0.5.9';
+const PROTOTYPE_VERSION='0.5.10';
 async function refreshPrototype(force){
  if(force&&!window.confirm('Clear downloaded app files and reload? Ski history and preferences will be kept.'))return;
  try{
@@ -70,6 +70,74 @@ function trailMap(runs) {
 
 const sugarOfficialMap='https://skisugar.com/wp-content/uploads/2024/06/WinterTrailmap2024-v4.jpg';
 
+const terrainFit={zoom:1,x:0,y:0};
+const terrainMaxZoom=4;
+
+function ZoomableTerrain({children}) {
+  const [position,setPosition]=React.useState(terrainFit);
+  const current=React.useRef(terrainFit);
+  const fingers=React.useRef(new Map());
+  const limit=(value,min,max)=>Math.min(max,Math.max(min,value));
+
+  function transform(zoom,from,to) {
+    const previous=current.current;
+    const nextZoom=limit(zoom,1,terrainMaxZoom);
+    const ratio=nextZoom/previous.zoom;
+    const next={
+      zoom:nextZoom,
+      x:limit(to.x-(from.x-previous.x)*ratio,1-nextZoom,0),
+      y:limit(to.y-(from.y-previous.y)*ratio,1-nextZoom,0),
+    };
+    current.current=next;
+    setPosition(next);
+  }
+
+  function pointerDown(event) {
+    if(event.button!==0)return;
+    fingers.current.set(event.pointerId,{x:event.clientX,y:event.clientY});
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+
+  function measure(bounds) {
+    const [first,second=first]=fingers.current.values();
+    return {
+      x:((first.x+second.x)/2-bounds.left)/bounds.width,
+      y:((first.y+second.y)/2-bounds.top)/bounds.height,
+      distance:Math.max(1,Math.hypot(first.x-second.x,first.y-second.y)),
+    };
+  }
+
+  function pointerMove(event) {
+    if(!fingers.current.has(event.pointerId))return;
+    const bounds=event.currentTarget.getBoundingClientRect();
+    const before=measure(bounds);
+    fingers.current.set(event.pointerId,{x:event.clientX,y:event.clientY});
+    const after=measure(bounds);
+    transform(current.current.zoom*after.distance/before.distance,before,after);
+  }
+
+  function pointerEnd(event) {
+    fingers.current.delete(event.pointerId);
+  }
+
+  function zoomBy(factor) {
+    const center={x:0.5,y:0.5};
+    transform(current.current.zoom*factor,center,center);
+  }
+
+  return h(React.Fragment,null,
+    h('div',{className:'terrain-window','data-zoomed':position.zoom>1,
+      onPointerDown:pointerDown,onPointerMove:pointerMove,onPointerUp:pointerEnd,
+      onPointerCancel:pointerEnd,onLostPointerCapture:pointerEnd},
+      h('div',{className:'terrain-layer',style:{
+        transform:'translate('+position.x*100+'%, '+position.y*100+'%) scale('+position.zoom+')',
+      }},children)),
+    h('div',{className:'terrain-tools',role:'group','aria-label':'Terrain map zoom'},
+      h('button',{'aria-label':'Zoom out',disabled:position.zoom<=1,onClick:()=>zoomBy(1/1.5)},'−'),
+      h('button',{'aria-label':'Zoom in',disabled:position.zoom>=terrainMaxZoom,onClick:()=>zoomBy(1.5)},'+'),
+      h('button',{disabled:position.zoom<=1,onClick:()=>transform(1,{x:0,y:0},{x:0,y:0})},'Reset map')));
+}
+
 function SugarMountainDemo({openSimulator}) {
   const [view,setView]=React.useState('official');
   const [selected,setSelected]=React.useState(null);
@@ -78,6 +146,23 @@ function SugarMountainDemo({openSimulator}) {
   const official=view==='official';
   const mapAlt=official?'Sugar Mountain Resort’s official painted trail map':
     'Illustrated terrain map of Sugar Mountain Resort';
+  const map=h('div',{className:'terrain sugar-terrain'+(official?' official-terrain':'')},
+    h('img',{key:view,src:official?sugarOfficialMap:'sugar-illustration.webp',alt:mapAlt,draggable:false,
+      referrerPolicy:official?'no-referrer':undefined,onError:official?()=>setOfficialUnavailable(true):undefined}),
+    h('svg',{viewBox:official?'0 0 806 1200':'0 0 400 266.667','aria-hidden':true},
+      ...ordered.map(run=>{
+        const track=official?run.officialPoints:run.points;
+        const [startX,startY]=track[0];
+        const [endX,endY]=track.at(-1);
+        const points=track.map(([x,y])=>x+','+y).join(' ');
+        const scale=official?2:1;
+        return h('g',{key:run.name,fill:'none',strokeLinecap:'round',strokeLinejoin:'round',
+          opacity:selected!==null&&selected!==run.name?0.35:1},
+          h('polyline',{points,stroke:'white',strokeWidth:6*scale}),
+          h('polyline',{points,stroke:run.color,strokeWidth:3.5*scale}),
+          h('circle',{cx:startX,cy:startY,r:4.5*scale,fill:'white',stroke:run.color,strokeWidth:2.5*scale}),
+          h('circle',{cx:endX,cy:endY,r:4.5*scale,fill:run.color,stroke:'white',strokeWidth:2*scale}));
+      })));
   return h('section',{className:'sugar-demo'},
     title('Trail Map & Runs','Sugar Mountain Resort · 3 simulated runs'),
     h('div',{className:'map-toggle',role:'group','aria-label':'Map view'},
@@ -85,23 +170,7 @@ function SugarMountainDemo({openSimulator}) {
         h('button',{key,onClick:()=>{setOfficialUnavailable(false);setView(key)},'aria-pressed':view===key},label))),
     h('figure',{className:'trail-map'},
       official&&officialUnavailable?h('p',{className:'empty',role:'status'},'The resort’s map could not load. You can still view all three runs on Terrain Map.'):
-      h('div',{className:'terrain sugar-terrain'+(official?' official-terrain':'')},
-        h('img',{key:view,src:official?sugarOfficialMap:'sugar-illustration.webp',alt:mapAlt,
-          referrerPolicy:official?'no-referrer':undefined,onError:official?()=>setOfficialUnavailable(true):undefined}),
-        h('svg',{viewBox:official?'0 0 806 1200':'0 0 400 266.667','aria-hidden':true},
-          ...ordered.map(run=>{
-            const track=official?run.officialPoints:run.points;
-            const [startX,startY]=track[0];
-            const [endX,endY]=track.at(-1);
-            const points=track.map(([x,y])=>x+','+y).join(' ');
-            const scale=official?2:1;
-            return h('g',{key:run.name,fill:'none',strokeLinecap:'round',strokeLinejoin:'round',
-              opacity:selected!==null&&selected!==run.name?0.35:1},
-              h('polyline',{points,stroke:'white',strokeWidth:6*scale}),
-              h('polyline',{points,stroke:run.color,strokeWidth:3.5*scale}),
-              h('circle',{cx:startX,cy:startY,r:4.5*scale,fill:'white',stroke:run.color,strokeWidth:2.5*scale}),
-              h('circle',{cx:endX,cy:endY,r:4.5*scale,fill:run.color,stroke:'white',strokeWidth:2*scale}));
-          }))),
+      official?map:h(ZoomableTerrain,null,map),
       official?h('figcaption',null,'Simulated tracks traced on the illustration · ',
         h('a',{href:'https://skisugar.com/trailmap/',target:'_blank',rel:'noopener'},'Sugar Mountain Resort')):
       h('figcaption',null,'Simulated tracks · Map data ',
