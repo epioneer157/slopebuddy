@@ -1,4 +1,4 @@
-const PROTOTYPE_VERSION='0.5.2';
+const PROTOTYPE_VERSION='0.5.3';
 async function refreshPrototype(force){
  if(force&&!window.confirm('Clear downloaded app files and reload? Ski history and preferences will be kept.'))return;
  try{
@@ -100,7 +100,7 @@ if(a.type==='sync')note('Synchronization requested');
 if(a.type==='history'){n.tab='Summary';n.selected=a.index;return n}
 if(a.type==='set'&&a.key==='tab')n.selected=null;
 sync();return n}
-function App(){const [s,dispatch]=React.useReducer(reducer,null,()=>({...init,...load('slope-state-v1',{}),open:true,tab:'Welcome',selected:null}));React.useEffect(()=>{let t=setInterval(()=>dispatch({type:'tick'}),1000);return()=>clearInterval(t)},[]);React.useEffect(()=>{try{localStorage.setItem('slope-state-v1',JSON.stringify(s))}catch{}},[s]);const send=type=>dispatch({type}),set=(key,value)=>dispatch({type:'set',key,value}),b=(label,fn,cls='',disabled=false)=>h('button',{onClick:fn,className:cls,disabled},label),opts=(values,key)=>h('select',{value:s[key],onChange:e=>set(key,key==='rate'?+e.target.value:e.target.value)},...values.map(v=>h('option',{value:v,key:v},key==='rate'?v+'×':v))),stats=x=>h('div',{className:'stats'},
+function App(){const [s,dispatch]=React.useReducer(reducer,null,()=>({...init,...load('slope-state-v1',{}),open:true,tab:'Session',selected:null}));React.useEffect(()=>{let t=setInterval(()=>dispatch({type:'tick'}),1000);return()=>clearInterval(t)},[]);React.useEffect(()=>{try{localStorage.setItem('slope-state-v1',JSON.stringify(s))}catch{}},[s]);const send=type=>dispatch({type}),set=(key,value)=>dispatch({type:'set',key,value}),b=(label,fn,cls='',disabled=false)=>h('button',{onClick:fn,className:cls,disabled},label),opts=(values,key)=>h('select',{value:s[key],onChange:e=>set(key,key==='rate'?+e.target.value:e.target.value)},...values.map(v=>h('option',{value:v,key:v},key==='rate'?v+'×':v))),stats=x=>h('div',{className:'stats'},
   tile('Top speed',x.top.toFixed(1)+' mph','speed'),
   tile('Avg downhill',avg(x).toFixed(1)+' mph','bars'),
   tile('Distance',x.mi.toFixed(2)+' mi','route'),
@@ -113,14 +113,14 @@ function App(){const [s,dispatch]=React.useReducer(reducer,null,()=>({...init,..
         h('b',null,'Run '+(i+1)),h('span',null,r.mi.toFixed(2)+' mi'),
         h('span',null,r.top.toFixed(1)+' mph'),h('span',null,Math.round(r.ft)+' ft')))):
     h('p',{className:'empty'},'No completed runs yet. Select Chairlift after a descent.'));
-const welcome=s.open&&(s.tab==='Welcome'||(!s.active&&s.tab==='Session'));
+const welcome=s.open&&!s.active&&s.tab==='Session';
 let d=s.p,w=s.d,cv=s.comp==='Runs'?w.runs.length:s.comp==='Top speed'?w.top.toFixed(1):s.comp==='Average speed'?avg(w).toFixed(1):s.comp==='Distance'?w.mi.toFixed(1):s.comp==='Vertical'?Math.round(w.ft):s.comp==='Session time'?time(w.sec):'▶',comp=h('button',{className:'comp',onClick:()=>set('tab','Simulator')},h('b',null,cv),h('small',null,s.comp)),v;
 if(s.tab==='Simulator')v=h('div',null,h('h2',null,'Developer Tools'),h('div',{className:'panel'},h('div',{className:'line'},h('b',null,'Prototype version'),h('small',null,'v'+PROTOTYPE_VERSION)),b('↻ Refresh App',()=>refreshPrototype(false),'full'),h('p',null,h('small',null,'Reload the latest available prototype.')),b('Force Update',()=>refreshPrototype(true),'full'),h('p',null,h('small',null,'Clear Slope Buddy’s downloaded app files and reload. Ski history and preferences are retained.'))),h('div',{className:'panel'},h('h3',null,'Apple Watch emulator'),h('div',{className:'watch'},brand(),h('div',null,s.active&&s.owner==='Watch'?'● Recording':'Ready'),h('b',null,w.speed.toFixed(1)),h('small',null,'MPH'),h('div',{className:'line'},w.runs.length+' runs',w.top.toFixed(1)+' top'),b(s.active?'End session':'Start',()=>send(s.active?'end':'start'),'hot',s.active&&s.owner==='Phone')),comp),h('div',{className:'panel'},h('h3',null,'Ski-day simulator'),h('div',{className:'controls'},...['Skiing','Chairlift','Waiting','Lunch','GPS error'].map(x=>b(x,()=>set('phase',x),s.phase===x?'active':''))),h('div',{className:'line'},'Simulation speed',opts([1,10,30,60],'rate')),b(s.auto?'Stop auto day':'Auto ski day',()=>{if(!s.active)send('start');set('auto',!s.auto)},'hot full'),h('p',null,'Elevation: '+Math.round(w.alt)+' ft · Rejected GPS: '+w.bad),h('div',{className:'controls'},b(s.open?'Force-close phone':'Reopen phone',()=>send('close')),b(s.connected?'Disconnect watch':'Connect watch',()=>send('connect')),b('Sync now',()=>send('sync'),' ',!s.open||!s.connected)),...s.log.map((x,i)=>h('p',{key:i},h('small',null,x)))));else if(!s.open)v=h('div',{className:'welcome'},h('h2',null,'iPhone app closed'),h('p',null,s.owner==='Watch'?'Watch continues recording':'Phone recording interrupted'),b('Reopen phone',()=>send('close'),'hot full'));else if(s.tab==='Runs'){
   v=h('div',null,title('Trail Map & Runs'),runs(d));
 }else if(s.tab==='Summary'){
   const x=s.selected!=null?s.history[s.selected]:d;
   v=h('div',null,title('Session Summary',x.date),stats(x),
-    h('h3',null,'Your tracks'),runs(x),b('Back to session',()=>set('tab','Session'),'hot full'));
+    h('h3',null,'Your tracks'),runs(x),b('Back to Home',()=>set('tab','Session'),'hot full'));
 }else if(s.tab==='History'){
   const total=s.history.reduce((a,x)=>({...a,runs:[...a.runs,...x.runs],mi:a.mi+x.mi,ft:a.ft+x.ft,top:Math.max(a.top,x.top),sec:a.sec+x.sec,down:a.down+x.down}),fresh());
   v=h('div',null,title('History & Season Stats'),
@@ -160,10 +160,9 @@ if(s.tab==='Simulator')v=h('div',null,h('h2',null,'Developer Tools'),h('div',{cl
         ...[['skier','Runs'],['speed','Speed'],['bars','Vertical'],['pin','Maps']].map(([symbol,label])=>
           h('div',{className:'welcome-feature',key:label},icon(symbol),label))),
       h('div',{className:'welcome-actions'},
-        s.active?b(s.paused?'Open Paused Ski Day':'Return to Ski Day',()=>set('tab','Session'),'hot welcome-start'):
-          b([h('span',{key:'icon'},icon('play')),'Start Ski Day'],()=>{set('device','Automatic');send('start')},'hot welcome-start'),
-        ...(!s.active?choices.map(([symbol,label,fn])=>h('button',{key:label,className:'welcome-choice',onClick:fn},
-          icon(symbol),h('span',null,label),icon('next'))):[])),
+        b([h('span',{key:'icon'},icon('play')),'Start Ski Day'],()=>{set('device','Automatic');send('start')},'hot welcome-start'),
+        ...choices.map(([symbol,label,fn])=>h('button',{key:label,className:'welcome-choice',onClick:fn},
+          icon(symbol),h('span',null,label),icon('next')))),
       b('History & Settings',()=>set('tab','Profile'),'welcome-settings')));
 }else{
   v=h('div',null,
