@@ -88,20 +88,13 @@ html:has(.welcome-shell) { background: var(--snow); }
 }
 .welcome-feature svg { width: 29px; height: 29px; color: #0867bf; }
 .welcome-feature:nth-child(odd) svg { color: #f96505; }
-.welcome-actions { display: grid; gap: 8px; }
 .welcome-start {
   display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%;
   min-height: 57px; font-size: clamp(20px, 5.6vw, 29px); letter-spacing: -.025em;
 }
 .welcome-start svg { width: 27px; height: 27px; }
-.welcome-choice {
-  display: grid; grid-template-columns: 48px 1fr 21px; align-items: center; text-align: left;
-  width: 100%; background: linear-gradient(105deg, #d3eafa, #edf7ff 38%, #d9eefb);
-  box-shadow: var(--tile-shadow); font-size: clamp(15px, 4.2vw, 20px); padding: 8px 14px;
-}
-.welcome-choice svg:first-child { margin-left: auto; margin-right: 13px; }
-.welcome-choice svg:last-child { width: 20px; }
-.welcome-settings { display: block; margin: 3px auto 0; min-height: 44px; background: none; color: #245679; font-size: .875rem; }
+.welcome-secondary { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 9px; }
+.welcome-secondary button { box-shadow: var(--tile-shadow); }
 
 .app-shell { background: linear-gradient(#c6e8ff, #edf7ff 245px, #e4f2fc); }
 .app-header {
