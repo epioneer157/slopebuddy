@@ -2,4 +2,27 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 sips -z 1024 1024 ../icon.png --out SlopeBuddy/Assets.xcassets/AppIcon.appiconset/AppIcon.png >/dev/null
+mkdir -p Web
+cp ../{alpine-header.webp,app.js,beech-official.webp,beech-terrain.webp,beech-thumb.webp,buddies.js,hatley-terrain.webp,hatley-thumb.webp,icon.png,manifest.json,resort-location.js,ski-hero.webp,styles.css,sugar-illustration.webp,sugar-runs.js,sugar-thumb.webp,trail-terrain.webp} Web/
+cp WebBridge/{native.css,native.js} Web/
+cp ../index.html Web/index.html
+python3 - <<'PY'
+from pathlib import Path
+target = Path("Web/index.html")
+html = target.read_text()
+html = html.replace("https://unpkg.com/react@18.3.1/umd/react.production.min.js", "react.js")
+html = html.replace("https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js", "react-dom.js")
+html = html.replace("</head>", '  <link rel="stylesheet" href="native.css">\n</head>')
+html = html.replace('  <script src="app.js', '  <script src="native.js"></script>\n  <script src="app.js')
+target.write_text(html)
+PY
+download() {
+  local target="$1" url="$2" digest="$3"
+  if ! printf '%s  %s\n' "$digest" "$target" | shasum -a 256 -c --status 2>/dev/null; then
+    curl --fail --silent --show-error --location --retry 3 "$url" --output "$target"
+    printf '%s  %s\n' "$digest" "$target" | shasum -a 256 -c
+  fi
+}
+download Web/react.js https://unpkg.com/react@18.3.1/umd/react.production.min.js d949f1c3687aedadcedac85261865f29b17cd273997e7f6b2bfc53b2f9d4c4dd
+download Web/react-dom.js https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js 35f4f974f4b2bcd44da73963347f8952e341f83909e4498227d4e26b98f66f0d
 xcodegen generate

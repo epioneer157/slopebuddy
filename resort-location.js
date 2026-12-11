@@ -76,8 +76,11 @@ function resortTerrain(match,coords) {
       });
     }
   }
-  const location=project(match.longitude+wrapLongitude(coords.longitude-match.longitude),coords.latitude);
-  return {images,marker:{x:(location.x-left)/width*400,y:(location.y-top)/height*266.667}};
+  function point(coords) {
+    const location=project(match.longitude+wrapLongitude(coords.longitude-match.longitude),coords.latitude);
+    return {x:(location.x-left)/width*400,y:(location.y-top)/height*266.667};
+  }
+  return {images,marker:point(coords),point};
 }
 
 const resortMapCache='slope-resort-maps-v1';

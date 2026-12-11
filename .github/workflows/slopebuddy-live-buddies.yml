@@ -1,0 +1,35 @@
+name: Deploy Live Buddies
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: live-buddies-deploy
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: buddy-service
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Check deployment credentials
+        run: |
+          : "${CLOUDFLARE_API_TOKEN:?Missing CLOUDFLARE_API_TOKEN repository secret}"
+          : "${CLOUDFLARE_ACCOUNT_ID:?Missing CLOUDFLARE_ACCOUNT_ID repository variable}"
+      - name: Deploy and exercise the Live Buddies API
+        run: |
+          set -euo pipefail
+          deployment="$(npx --yes wrangler@4.173.1 deploy | tee /dev/stderr)"
+          url="$(printf '%s\n' "$deployment" | sed -nE 's|^[[:space:]]*(https://slopebuddy-sessions\.[a-z0-9-]+\.workers\.dev).*$|\1|p' | head -n1)"
+          : "${url:?Workers deployment did not report a workers.dev URL}"
+          node check-live.mjs "$url"
+          printf 'Live Buddies endpoint: %s\n' "$url" >> "$GITHUB_STEP_SUMMARY"

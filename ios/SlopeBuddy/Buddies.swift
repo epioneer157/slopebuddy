@@ -128,6 +128,7 @@ final class BuddyService: ObservableObject {
         defer { busy = false }
         do {
             let value: Membership = try await request("", membership: nil, payload: Payload(name: name))
+            error = nil
             save(value)
             await refresh()
         } catch { self.error = "Could not start a buddy group." }
@@ -140,6 +141,7 @@ final class BuddyService: ObservableObject {
         do {
             let response: Invite = try await request("invite", membership: membership, payload: Payload(name: name))
             inviteCode = response.code
+            error = nil
             await refresh()
         } catch { self.error = "Could not create the invitation." }
     }
@@ -202,8 +204,19 @@ final class BuddyService: ObservableObject {
         lastPublish = fix.time
         sharing = true
         Task {
-            guard let _: Group = try? await request("location", membership: membership, payload: Payload(location: BuddyLocation(fix))) else { return }
+            do {
+                let result: Group = try await request("location", membership: membership, payload: Payload(location: BuddyLocation(fix)))
+                guard self.membership?.token == membership.token, sharing else { return }
+                apply(result)
+            } catch {}
         }
+    }
+
+    func pauseSharing() {
+        guard sharing else { return }
+        sharing = false
+        lastPublish = .distantPast
+        Task { await update("clear") }
     }
 
     func stopSharing() {
@@ -212,79 +225,4 @@ final class BuddyService: ObservableObject {
         lastPublish = .distantPast
         Task { await update(membership?.host == true ? "close" : "clear") }
     }
-}
-
-struct BuddiesView: View {
-    @ObservedObject var service: BuddyService
-    let recording: Bool
-    let onFind: () -> Void
-    @State private var name = ""
-    @State private var code = ""
-
-    var body: some View {
-        Form {
-            if !service.configured {
-                ContentUnavailableView("Buddies service unavailable", systemImage: "person.2")
-            } else if let membership = service.membership {
-                if let group = service.group {
-                    Section(group.owner + "’s Session") {
-                        ForEach(group.members.filter { $0.id != group.selfID }) { member in
-                            HStack {
-                                Text(member.name)
-                                Spacer()
-                                Text(member.status.capitalized).foregroundStyle(.secondary)
-                                if membership.host {
-                                    Button("Remove", role: .destructive) {
-                                        Task { await service.update("remove", status: member.id) }
-                                    }.buttonStyle(.borderless)
-                                }
-                            }
-                        }
-                        if service.myStatus == "invited" {
-                            Text("Accepting shares your recent location with this group while you record a ski session.").font(.footnote)
-                            Button("Accept Invite") { Task { await service.update("respond", status: "accepted") } }
-                            Button("Decline Invite", role: .destructive) {
-                                Task { await service.update("respond", status: "declined") }
-                            }
-                        }
-                        if service.myStatus == "accepted" {
-                            Button("Find Buddies", systemImage: "location.fill", action: onFind)
-                        }
-                    }
-                }
-                if membership.host {
-                    Section("Invite a Buddy") {
-                        TextField("Buddy’s name", text: $name)
-                        Button("Create Invitation") { Task { await service.invite(name: trimmedName) } }
-                            .disabled(trimmedName.isEmpty || service.busy)
-                        if let invite = service.inviteCode {
-                            ShareLink(item: "Join my SlopeBuddy session. Open Buddies, paste this invite code, then choose Accept Invite.\n\n" + invite) {
-                                Label("Share Invitation", systemImage: "square.and.arrow.up")
-                            }
-                            Button("Copy Invite Code") { UIPasteboard.general.string = invite }
-                        }
-                    }
-                }
-            } else {
-                if recording {
-                    Section("Ski Together") {
-                        Text("Share your recent location with accepted buddies during this ski session.").font(.footnote)
-                        TextField("Your name", text: $name)
-                        Button("Start Buddy Group") { Task { await service.create(name: trimmedName) } }
-                            .disabled(trimmedName.isEmpty || service.busy)
-                    }
-                }
-                Section("Join an Invitation") {
-                    TextField("Invite code", text: $code).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    Button("Open Invite") { Task { await service.join(code: code) } }.disabled(service.busy || code.isEmpty)
-                }
-            }
-            if let error = service.error { Text(error).foregroundStyle(.red) }
-            if service.myStatus == "accepted" && !recording {
-                Text("Start a ski session to share your location with this group.").font(.footnote)
-            }
-        }.navigationTitle("Buddies")
-    }
-
-    private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
 }

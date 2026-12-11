@@ -5,7 +5,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.1.0"
+    MARKETING_VERSION: "1.0"
     CURRENT_PROJECT_VERSION: 1
 targets:
   SlopeBuddy:
@@ -13,7 +13,8 @@ targets:
     platform: iOS
     sources:
       - path: SlopeBuddy
-      - path: ../ski-hero.webp
+      - path: Web
+        type: folder
         buildPhase: resources
       - path: ../resort-catalog.json
         buildPhase: resources
@@ -21,6 +22,9 @@ targets:
       path: Info.plist
       properties:
         CFBundleDisplayName: SlopeBuddy
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        ITSAppUsesNonExemptEncryption: false
         NSLocationWhenInUseUsageDescription: SlopeBuddy records ski runs when you start a session and uses your location to identify the resort.
         UIBackgroundModes: [location]
         UILaunchScreen: {}

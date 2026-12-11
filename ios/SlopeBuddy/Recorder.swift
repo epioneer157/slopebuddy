@@ -10,6 +10,7 @@ final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published private(set) var candidates: [Resort] = []
     @Published private(set) var resort: Resort?
     @Published private(set) var recordingStatus = ""
+    @Published private(set) var paused = false
 
     private struct Store: Codable {
         var active: SkiSession?
@@ -49,7 +50,7 @@ final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
 
     func resume() {
-        guard session != nil else { return }
+        guard session != nil, !paused else { return }
         switch manager.authorizationStatus {
         case .authorizedAlways, .authorizedWhenInUse:
             manager.allowsBackgroundLocationUpdates = true
@@ -80,6 +81,19 @@ final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
         if session != nil { save() }
     }
 
+    func togglePause() {
+        guard session != nil else { return }
+        paused.toggle()
+        if paused {
+            manager.stopUpdatingLocation()
+            manager.allowsBackgroundLocationUpdates = false
+            session?.finishRun()
+            save()
+        } else {
+            resume()
+        }
+    }
+
     func end() {
         guard var finished = session else { return }
         manager.stopUpdatingLocation()
@@ -88,6 +102,7 @@ final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
         finished.endedAt = .now
         history.insert(finished, at: 0)
         session = nil
+        paused = false
         recordingStatus = ""
         save()
     }
@@ -117,11 +132,12 @@ final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
                 elevation: item.altitude, speed: max(0, item.speed), time: item.timestamp,
                 accuracy: item.horizontalAccuracy, verticalAccuracy: item.verticalAccuracy)
             location = fix
-            if session != nil { session?.record(fix) }
+            if session != nil, !paused { session?.record(fix) }
             if (locating || resort == nil && fix.time.timeIntervalSince(lastDetection) >= 20) {
                 lastDetection = fix.time
                 candidates = Resort.nearby(fix)
                 if candidates.count == 1, let match = candidates.first { choose(match) }
+                if session == nil, candidates.isEmpty { recordingStatus = "No ski resort matched this location." }
                 locating = false
             }
         }
