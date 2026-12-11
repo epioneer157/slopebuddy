@@ -1,1 +1,1 @@
-{"name":"Slope Buddy","short_name":"Slope Buddy","start_url":"./","scope":"./","display":"standalone","background_color":"#e8f6ff","theme_color":"#07334f","icons":[{"src":"icon.svg","sizes":"any","type":"image/svg+xml","purpose":"any"}]}
+{"name":"Slope Buddy","short_name":"Slope Buddy","start_url":"./","scope":"./","display":"standalone","background_color":"#e8f6ff","theme_color":"#07334f","icons":[{"src":"icon.png","sizes":"180x180","type":"image/png","purpose":"any"}]}
