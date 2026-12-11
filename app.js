@@ -1,4 +1,4 @@
-const PROTOTYPE_VERSION='0.5.1';
+const PROTOTYPE_VERSION='0.5.2';
 async function refreshPrototype(force){
  if(force&&!window.confirm('Clear downloaded app files and reload? Ski history and preferences will be kept.'))return;
  try{
@@ -70,6 +70,10 @@ function trailMap(runs) {
 
 function speedGauge(speed) {
   const arc='M25 121a110 110 0 0 1 220 0';
+  const skier=h('svg',{viewBox:'0 0 56 39',fill:'currentColor','aria-hidden':true},
+    h('circle',{cx:43,cy:5,r:4.2}),
+    h('path',{d:'M38 11c-4-3-9-5-13-3-4 2-8 5-9 7-1 2 1 4 3 2l7-5 4 1c-3 3-4 6-6 10l-6 6-6 3c-2 1-1 3 2 2l7-2c4-2 7-5 11-9l4 3-4 4-6 3c-2 1-1 3 2 2l8-3 6-5c2-2 1-4-1-6l-5-4 3-4 6 4c3 1 6 0 9-3 2-2 0-5-2-3l-4 2c-1 1-2 0-3 0l-5-4z'}),
+    h('rect',{x:1,y:36,width:54,height:2.5,rx:1.25}));
   return h('div',{className:'speed-gauge'},
     h('svg',{viewBox:'0 0 270 135','aria-hidden':true},
       h('defs',null,h('linearGradient',{id:'gauge-orange',x2:'1',y2:'1'},
@@ -77,7 +81,7 @@ function speedGauge(speed) {
       h('path',{d:arc,fill:'none',stroke:'#18537e',strokeWidth:17,strokeLinecap:'round'}),
       speed>0&&h('path',{d:arc,pathLength:100,fill:'none',stroke:'url(#gauge-orange)',strokeWidth:17,
         strokeLinecap:'round',strokeDasharray:Math.min(speed/50*100,100)+' 100'})),
-    h('div',{className:'speed-reading'},icon('skier'),h('strong',null,speed.toFixed(1)),h('small',null,'mph')));
+    h('div',{className:'speed-reading'},skier,h('strong',null,speed.toFixed(1)),h('small',null,'mph')));
 }
 
 const fresh=()=>({runs:[],mi:0,ft:0,top:0,sec:0,down:0,speed:0,alt:5300,current:null,bad:0});
