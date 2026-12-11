@@ -75,7 +75,8 @@ export class SkiGroup {
       } else if (action === "remove" && isHost && body.status !== group.host) {
         group.members = group.members.filter(entry => entry.id !== body.status);
       } else if (action === "close" && isHost) {
-        await storage.deleteAll();
+        await storage.delete("group");
+        await storage.deleteAlarm();
         return json({ owner: caller.name, selfID: caller.id, members: [] });
       } else {
         return problem(403);
