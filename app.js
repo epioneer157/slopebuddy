@@ -1,4 +1,4 @@
-const PROTOTYPE_VERSION='0.4.1';
+const PROTOTYPE_VERSION='0.5.0';
 async function refreshPrototype(force){
  if(force&&!window.confirm('Clear downloaded app files and reload? Ski history and preferences will be kept.'))return;
  try{
@@ -10,6 +10,76 @@ async function refreshPrototype(force){
  const url=new URL(location.href);url.searchParams.set('refresh',Date.now().toString());location.replace(url.href);
 }
 const h=React.createElement;
+const iconPaths = {
+  play: 'M8 5l12 7-12 7z',
+  stop: 'M6 6h12v12H6z',
+  watch: 'M8 6l1-4h6l1 4m-8 12 1 4h6l1-4m-9 0h10a2 2 0 002-2V8a2 2 0 00-2-2H7a2 2 0 00-2 2v8a2 2 0 002 2z',
+  phone: 'M8 2h8a2 2 0 012 2v16a2 2 0 01-2 2H8a2 2 0 01-2-2V4a2 2 0 012-2zm3 17h2',
+  next: 'M9 5l7 7-7 7',
+  skier: 'M17 4a1.5 1.5 0 11-3 0 1.5 1.5 0 013 0zM4 16l6-2 2-4m-5 0 4-3 4 4 4-1m-7 0 4 5-3 4M2 20l18 2 2-2M4 13l17 5',
+  speed: 'M4 18a9 9 0 1116 0m-8-5 4-5m-4 5h.01',
+  bars: 'M4 20v-5h3v5zm6 0V9h3v11zm6 0V4h3v16z',
+  pin: 'M19 9c0 5-7 11-7 11S5 14 5 9a7 7 0 1114 0zm-7-2a2 2 0 100 4 2 2 0 000-4z',
+  route: 'M7 3a3 3 0 100 6 3 3 0 000-6zm10 12a3 3 0 100 6 3 3 0 000-6zm-7-9h6a4 4 0 010 8H8a2 2 0 000 4h6',
+  clock: 'M12 22a10 10 0 100-20 10 10 0 000 20zm0-16v6l4 2',
+  user: 'M12 12a4 4 0 100-8 4 4 0 000 8zm-7 9v-2a5 5 0 015-5h4a5 5 0 015 5v2',
+  mountain: 'M2 20L9 8l4 6 4-10 5 16M7 12l2 2 2-2m4-3 2 2 2-2',
+  flag: 'M5 22V3m0 1c5-4 8 4 14 0v10c-6 4-9-4-14 0',
+  calendar: 'M4 5h16v16H4zM4 10h16M8 3v4m8-4v4',
+};
+
+function icon(name) {
+  return h('svg', {
+    viewBox:'0 0 24 24', fill:['play','stop','bars'].includes(name)?'currentColor':'none',
+    stroke:'currentColor', strokeWidth:2, strokeLinecap:'round', strokeLinejoin:'round', 'aria-hidden':true,
+  }, h('path',{d:iconPaths[name]}));
+}
+
+function brand() {
+  return h('div',{className:'brand','aria-label':'Slope Buddy'},
+    h('svg',{viewBox:'0 0 128 31','aria-hidden':true},
+      h('path',{fill:'currentColor',d:'M3 28 38 8l16 7L78 1l47 27-34-11-9 4-6-12-26 15-14-8z'})),
+    h('span',null,'Slope'),h('em',null,'Buddy'));
+}
+
+function title(text, detail) {
+  return h('div',{className:'screen-title'},h('h2',null,text),detail&&h('p',null,detail));
+}
+
+function tile(label, value, symbol) {
+  return h('div',{className:'stat',key:label},icon(symbol),
+    h('div',null,h('small',null,label),h('b',null,value)));
+}
+
+function trailMap(runs) {
+  return h('figure',{className:'trail-map'},
+    h('div',{className:'terrain'},
+      h('img',{src:'trail-terrain.webp',alt:'Illustrated snowy ski terrain'}),
+      h('svg',{viewBox:'0 0 300 200','aria-hidden':true},
+        ...runs.slice(0,12).map((run,i,shown)=>{
+          const route='M'+(224-i*5)+' '+(32+i*3)+' Q'+(245-i*7)+' 69 '+(172-i*3)+' 85 T'+(146-i*6)+' 132 T'+(56+i*4)+' 173';
+          const latest=i===shown.length-1;
+          return h('g',{key:i,fill:'none',strokeLinecap:'round'},
+            h('path',{d:route,stroke:'white',strokeWidth:6.5}),
+            h('path',{d:route,stroke:latest?'#f86b08':'#0877d9',strokeWidth:3.2}),
+            latest&&h('circle',{cx:224-i*5,cy:32+i*3,r:5,fill:'#ff7709',stroke:'white',strokeWidth:2}),
+            latest&&h('circle',{cx:56+i*4,cy:173,r:5,fill:'#20aa70',stroke:'white',strokeWidth:2}));
+        }))),
+    h('figcaption',null,'Illustrated terrain · simulated routes'));
+}
+
+function speedGauge(speed) {
+  const arc='M25 121a110 110 0 0 1 220 0';
+  return h('div',{className:'speed-gauge'},
+    h('svg',{viewBox:'0 0 270 135','aria-hidden':true},
+      h('defs',null,h('linearGradient',{id:'gauge-orange',x2:'1',y2:'1'},
+        h('stop',{offset:'0%',stopColor:'#ffac17'}),h('stop',{offset:'100%',stopColor:'#ff5305'}))),
+      h('path',{d:arc,fill:'none',stroke:'#18537e',strokeWidth:17,strokeLinecap:'round'}),
+      speed>0&&h('path',{d:arc,pathLength:100,fill:'none',stroke:'url(#gauge-orange)',strokeWidth:17,
+        strokeLinecap:'round',strokeDasharray:Math.min(speed/50*100,100)+' 100'})),
+    h('div',{className:'speed-reading'},icon('skier'),h('strong',null,speed.toFixed(1)),h('small',null,'mph')));
+}
+
 const fresh=()=>({runs:[],mi:0,ft:0,top:0,sec:0,down:0,speed:0,alt:5300,current:null,bad:0});
 const copy=x=>JSON.parse(JSON.stringify(x)), avg=x=>x.down?x.mi*3600/x.down:0, time=n=>Math.floor(n/3600)+':'+String(Math.floor(n/60)%60).padStart(2,'0')+':'+String(n%60).padStart(2,'0');
 function finish(d){if(d.current&&d.current.ft>=50&&d.current.sec>=15)d.runs.push(d.current);d.current=null}
@@ -26,10 +96,89 @@ if(a.type==='sync')note('Synchronization requested');
 if(a.type==='history'){n.tab='Summary';n.selected=a.index;return n}
 if(a.type==='set'&&a.key==='tab')n.selected=null;
 sync();return n}
-function App(){const [s,dispatch]=React.useReducer(reducer,null,()=>({...init,...load('slope-state-v1',{}),open:true,tab:'Welcome',selected:null}));React.useEffect(()=>{let t=setInterval(()=>dispatch({type:'tick'}),1000);return()=>clearInterval(t)},[]);React.useEffect(()=>{try{localStorage.setItem('slope-state-v1',JSON.stringify(s))}catch{}},[s]);const send=type=>dispatch({type}),set=(key,value)=>dispatch({type:'set',key,value}),b=(label,fn,cls='',disabled=false)=>h('button',{onClick:fn,className:cls,disabled},label),opts=(values,key)=>h('select',{value:s[key],onChange:e=>set(key,key==='rate'?+e.target.value:e.target.value)},...values.map(v=>h('option',{value:v,key:v},key==='rate'?v+'×':v))),stats=x=>h('div',{className:'stats'},...[['Top speed',x.top.toFixed(1)+' mph'],['Avg downhill',avg(x).toFixed(1)+' mph'],['Distance',x.mi.toFixed(2)+' mi'],['Vertical',Math.round(x.ft).toLocaleString()+' ft'],['Runs',x.runs.length],['Elapsed',time(x.sec)]].map(([k,v])=>h('div',{className:'stat',key:k},h('small',null,k),h('b',null,v)))),mountain=h('svg',{viewBox:'0 0 340 80',preserveAspectRatio:'none'},h('path',{fill:'#0871ad',d:'M0 80L70 12 120 63 190 0 260 56 303 15 340 65V80Z'}),h('path',{fill:'#fff',d:'M0 80L70 12 120 63 190 0 260 56 190 24 150 60 120 63 70 36 35 66Z'}),h('path',{fill:'#b5e8ff',d:'M0 80L100 65 168 76 240 60 340 70V80Z'})),map=x=>h('svg',{className:'map',viewBox:'0 0 300 190'},h('path',{fill:'#8ebdde',d:'M0 150L70 25 130 75 210 3 300 130V190H0Z'}),h('path',{fill:'white',d:'M0 150L70 25 130 75 210 3 300 130 210 30 190 62 130 75 70 48Z'}),h('path',{d:'M45 165L204 27',stroke:'#52728a',strokeDasharray:'5 5',strokeWidth:2}),...x.runs.slice(0,12).map((r,i)=>h('path',{key:i,d:'M'+(200+i*3)+' 29 Q'+(245-i*6)+' 60 '+(154+i*4)+' 85 T'+(180-i*5)+' 120 T'+(45+i*9)+' 167',stroke:i===Math.min(x.runs.length,12)-1?'#ff7600':'#087ed0',strokeWidth:4,fill:'none',strokeLinecap:'round'})),h('text',{x:10,y:183,fontSize:10,fill:'#174260'},'Illustrative terrain · simulated routes')),runs=x=>h('div',null,map(x),...x.runs.map((r,i)=>h('div',{className:'run',key:i},h('b',null,'Run '+(i+1)), ' · '+r.mi.toFixed(2)+' mi · '+r.top.toFixed(1)+' mph · '+Math.round(r.ft)+' ft')),!x.runs.length&&h('p',null,'No completed runs yet. Select Chairlift after a descent.'));
+function App(){const [s,dispatch]=React.useReducer(reducer,null,()=>({...init,...load('slope-state-v1',{}),open:true,tab:'Welcome',selected:null}));React.useEffect(()=>{let t=setInterval(()=>dispatch({type:'tick'}),1000);return()=>clearInterval(t)},[]);React.useEffect(()=>{try{localStorage.setItem('slope-state-v1',JSON.stringify(s))}catch{}},[s]);const send=type=>dispatch({type}),set=(key,value)=>dispatch({type:'set',key,value}),b=(label,fn,cls='',disabled=false)=>h('button',{onClick:fn,className:cls,disabled},label),opts=(values,key)=>h('select',{value:s[key],onChange:e=>set(key,key==='rate'?+e.target.value:e.target.value)},...values.map(v=>h('option',{value:v,key:v},key==='rate'?v+'×':v))),stats=x=>h('div',{className:'stats'},
+  tile('Top speed',x.top.toFixed(1)+' mph','speed'),
+  tile('Avg downhill',avg(x).toFixed(1)+' mph','bars'),
+  tile('Distance',x.mi.toFixed(2)+' mi','route'),
+  tile('Vertical',Math.round(x.ft).toLocaleString()+' ft','mountain'),
+  tile('Runs',x.runs.length,'flag'),
+  tile('Elapsed',time(x.sec),'clock')),
+  runs=x=>h('div',null,trailMap(x.runs),
+    x.runs.length?h('div',{className:'run-list'},
+      ...x.runs.map((r,i)=>h('div',{className:'run',key:i},icon('route'),
+        h('b',null,'Run '+(i+1)),h('span',null,r.mi.toFixed(2)+' mi'),
+        h('span',null,r.top.toFixed(1)+' mph'),h('span',null,Math.round(r.ft)+' ft')))):
+    h('p',{className:'empty'},'No completed runs yet. Select Chairlift after a descent.'));
 const welcome=s.open&&(s.tab==='Welcome'||(!s.active&&s.tab==='Session'));
 let d=s.p,w=s.d,cv=s.comp==='Runs'?w.runs.length:s.comp==='Top speed'?w.top.toFixed(1):s.comp==='Average speed'?avg(w).toFixed(1):s.comp==='Distance'?w.mi.toFixed(1):s.comp==='Vertical'?Math.round(w.ft):s.comp==='Session time'?time(w.sec):'▶',comp=h('button',{className:'comp',onClick:()=>set('tab','Simulator')},h('b',null,cv),h('small',null,s.comp)),v;
-if(s.tab==='Simulator')v=h('div',null,h('h2',null,'Developer Tools'),h('div',{className:'panel'},h('div',{className:'line'},h('b',null,'Prototype version'),h('small',null,'v'+PROTOTYPE_VERSION)),b('↻ Refresh App',()=>refreshPrototype(false),'full'),h('p',null,h('small',null,'Reload the latest available prototype.')),b('Force Update',()=>refreshPrototype(true),'full'),h('p',null,h('small',null,'Clear Slope Buddy’s downloaded app files and reload. Ski history and preferences are retained.'))),h('div',{className:'panel'},h('h3',null,'Apple Watch emulator'),h('div',{className:'watch'},h('img',{src:'wordmark.webp',className:'watch-brand',alt:'Slope Buddy'}),h('div',null,s.active&&s.owner==='Watch'?'● Recording':'Ready'),h('b',null,w.speed.toFixed(1)),h('small',null,'MPH'),h('div',{className:'line'},w.runs.length+' runs',w.top.toFixed(1)+' top'),b(s.active?'End session':'Start',()=>send(s.active?'end':'start'),'hot',s.active&&s.owner==='Phone')),comp),h('div',{className:'panel'},h('h3',null,'Ski-day simulator'),h('div',{className:'controls'},...['Skiing','Chairlift','Waiting','Lunch','GPS error'].map(x=>b(x,()=>set('phase',x),s.phase===x?'active':''))),h('div',{className:'line'},'Simulation speed',opts([1,10,30,60],'rate')),b(s.auto?'Stop auto day':'Auto ski day',()=>{if(!s.active)send('start');set('auto',!s.auto)},'hot full'),h('p',null,'Elevation: '+Math.round(w.alt)+' ft · Rejected GPS: '+w.bad),h('div',{className:'controls'},b(s.open?'Force-close phone':'Reopen phone',()=>send('close')),b(s.connected?'Disconnect watch':'Connect watch',()=>send('connect')),b('Sync now',()=>send('sync'),' ',!s.open||!s.connected)),...s.log.map((x,i)=>h('p',{key:i},h('small',null,x)))));else if(!s.open)v=h('div',{className:'welcome'},h('h2',null,'iPhone app closed'),h('p',null,s.owner==='Watch'?'Watch continues recording':'Phone recording interrupted'),b('Reopen phone',()=>send('close'),'hot full'));else if(s.tab==='Runs')v=h('div',null,h('h2',null,'Trail map & runs'),runs(d));else if(s.tab==='Summary'){let x=s.selected!=null?s.history[s.selected]:d;v=h('div',null,h('h2',null,'Session summary'),stats(x),h('h3',null,'Your tracks'),runs(x),b('Back to session',()=>set('tab','Session'),'hot full'))}else if(s.tab==='History'){let total=s.history.reduce((a,x)=>({...a,runs:[...a.runs,...x.runs],mi:a.mi+x.mi,ft:a.ft+x.ft,top:Math.max(a.top,x.top),sec:a.sec+x.sec,down:a.down+x.down}),fresh());v=h('div',null,h('h2',null,'Season stats'),stats(total),h('h3',null,'Ski days · '+s.history.length),...s.history.map((x,i)=>h('div',{className:'line run',key:i},x.date+' · '+x.runs.length+' runs',b('View',()=>dispatch({type:'history',index:i})))))}else if(s.tab==='Profile')v=h('div',null,h('h2',null,'Preferences'),h('div',{className:'line'},'Recording device',opts(['Automatic','Watch only','Phone only'],'device')),h('h3',null,'Watch complication'),opts(['Runs','Top speed','Average speed','Distance','Vertical','Session time','Quick launch'],'comp'),comp,b('Developer Tools',()=>set('tab','Simulator'),'full'));else if(welcome)v=h('div',{className:'welcome'},h('img',{src:'welcome-art.webp',className:'hero-art',alt:'Slope Buddy logo above a skier carving down snowy alpine mountains'}),h('div',{className:'welcome-content'},h('h2',null,'Track, Analyze,',h('br'), 'Relive Your Ski Days'),h('div',{className:'welcome-features'},...[['⛷','Runs'],['◴','Speed'],['▴','Vertical'],['⌖','Maps']].map(([i,label])=>h('div',{className:'welcome-feature',key:label},h('span',null,i),label))),s.active?b(s.paused?'Open Paused Ski Day':'Return to Ski Day',()=>set('tab','Session'),'hot full'):b('▶  Start Ski Day',()=>{set('device','Automatic');send('start')},'hot full'),...(s.active?[]:[['⌚','Use Apple Watch',()=>{set('device','Watch only');send('start')}],['▯','Phone Only',()=>{set('device','Phone only');send('start')}],['▶','View Demo',()=>{set('device','Automatic');send('start');set('auto',true);set('tab','Simulator')}]].map(([i,label,fn])=>h('button',{key:label,className:'secondary full',onClick:fn},h('span',{className:'symbol'},i),h('span',{className:'button-label'},label),h('span',null,'›')))),b('History & Settings',()=>set('tab','Profile'),'minor full')));else v=h('div',null,h('div',{className:'status'},'● '+s.owner+' recording',h('br'),h('small',null,s.paused?'Paused':s.connected?'Simulated session':'Watch disconnected · last snapshot')),h('div',{className:'gauge'}),h('div',{className:'speed'},d.speed.toFixed(1),h('small',null,' mph')),stats(d),b('■ End Session',()=>send('end'),'hot full',s.owner==='Watch'&&!s.connected),b(s.paused?'Resume':'Pause',()=>set('paused',!s.paused),'full',s.owner==='Watch'&&!s.connected));
-return h('div',{className:welcome?'welcome-shell':'app-shell'},!welcome&&h('header',null,h('img',{src:'wordmark.webp',className:'brand',alt:'Slope Buddy'}),h('small',{className:'tag'},'WATCH-FIRST SKI TRACKING')),h('main',{className:s.active&&s.tab==='Session'?'dark':''},v),!welcome&&h('nav',{className:'nav'},...['Session','Runs','History','Profile'].map(t=>b(t,()=>set('tab',t),s.tab===t?'active':''))))}
+if(s.tab==='Simulator')v=h('div',null,h('h2',null,'Developer Tools'),h('div',{className:'panel'},h('div',{className:'line'},h('b',null,'Prototype version'),h('small',null,'v'+PROTOTYPE_VERSION)),b('↻ Refresh App',()=>refreshPrototype(false),'full'),h('p',null,h('small',null,'Reload the latest available prototype.')),b('Force Update',()=>refreshPrototype(true),'full'),h('p',null,h('small',null,'Clear Slope Buddy’s downloaded app files and reload. Ski history and preferences are retained.'))),h('div',{className:'panel'},h('h3',null,'Apple Watch emulator'),h('div',{className:'watch'},brand(),h('div',null,s.active&&s.owner==='Watch'?'● Recording':'Ready'),h('b',null,w.speed.toFixed(1)),h('small',null,'MPH'),h('div',{className:'line'},w.runs.length+' runs',w.top.toFixed(1)+' top'),b(s.active?'End session':'Start',()=>send(s.active?'end':'start'),'hot',s.active&&s.owner==='Phone')),comp),h('div',{className:'panel'},h('h3',null,'Ski-day simulator'),h('div',{className:'controls'},...['Skiing','Chairlift','Waiting','Lunch','GPS error'].map(x=>b(x,()=>set('phase',x),s.phase===x?'active':''))),h('div',{className:'line'},'Simulation speed',opts([1,10,30,60],'rate')),b(s.auto?'Stop auto day':'Auto ski day',()=>{if(!s.active)send('start');set('auto',!s.auto)},'hot full'),h('p',null,'Elevation: '+Math.round(w.alt)+' ft · Rejected GPS: '+w.bad),h('div',{className:'controls'},b(s.open?'Force-close phone':'Reopen phone',()=>send('close')),b(s.connected?'Disconnect watch':'Connect watch',()=>send('connect')),b('Sync now',()=>send('sync'),' ',!s.open||!s.connected)),...s.log.map((x,i)=>h('p',{key:i},h('small',null,x)))));else if(!s.open)v=h('div',{className:'welcome'},h('h2',null,'iPhone app closed'),h('p',null,s.owner==='Watch'?'Watch continues recording':'Phone recording interrupted'),b('Reopen phone',()=>send('close'),'hot full'));else if(s.tab==='Runs'){
+  v=h('div',null,title('Trail Map & Runs'),runs(d));
+}else if(s.tab==='Summary'){
+  const x=s.selected!=null?s.history[s.selected]:d;
+  v=h('div',null,title('Session Summary',x.date),stats(x),
+    h('h3',null,'Your tracks'),runs(x),b('Back to session',()=>set('tab','Session'),'hot full'));
+}else if(s.tab==='History'){
+  const total=s.history.reduce((a,x)=>({...a,runs:[...a.runs,...x.runs],mi:a.mi+x.mi,ft:a.ft+x.ft,top:Math.max(a.top,x.top),sec:a.sec+x.sec,down:a.down+x.down}),fresh());
+  v=h('div',null,title('History & Season Stats'),
+    h('div',{className:'stats season-stats'},
+      tile('Total days',s.history.length,'calendar'),tile('Total runs',total.runs.length,'flag'),
+      tile('Total vertical',Math.round(total.ft).toLocaleString()+' ft','mountain'),
+      tile('Best speed',total.top.toFixed(1)+' mph','speed')),
+    h('h3',null,'Recent Ski Days'),
+    s.history.length?h('div',{className:'history-list'},
+      ...s.history.map((x,i)=>h('button',{className:'history-row',key:i,onClick:()=>dispatch({type:'history',index:i})},
+        h('span',{className:'history-photo','aria-hidden':true}),
+        h('span',null,h('b',null,x.date),h('small',null,x.runs.length+' runs · '+x.mi.toFixed(2)+' mi')),icon('next')))):
+    h('p',{className:'empty'},'Your saved ski days will appear here.'));
+}else if(s.tab==='Profile'){
+  v=h('div',null,title('Profile'),
+    h('div',{className:'panel preferences'},
+      h('label',{className:'line'},h('span',null,icon('watch'),'Recording device'),opts(['Automatic','Watch only','Phone only'],'device')),
+      h('div',{className:'line'},h('span',null,icon('phone'),'Watch sync'),
+        h('b',{className:s.connected?'connected':'disconnected'},s.connected?'Connected':'Disconnected'))),
+    h('h3',null,'Apple Watch Complications'),
+    h('div',{className:'panel complication-panel'},comp,
+      h('label',null,'Complication',opts(['Runs','Top speed','Average speed','Distance','Vertical','Session time','Quick launch'],'comp'))),
+    b('Developer Tools',()=>set('tab','Simulator'),'full'));
+}else if(welcome){
+  const choices=[
+    ['watch','Use Apple Watch',()=>{set('device','Watch only');send('start')}],
+    ['phone','Phone Only',()=>{set('device','Phone only');send('start')}],
+    ['play','View Demo',()=>{set('device','Automatic');send('start');set('auto',true);set('tab','Simulator')}],
+  ];
+  v=h('div',{className:'welcome'},
+    h('div',{className:'welcome-artwork'},
+      h('img',{src:'ski-hero.webp',alt:'A skier in an orange jacket carving through snow below blue alpine peaks',fetchPriority:'high'}),
+      brand()),
+    h('div',{className:'welcome-content'},
+      h('h1',null,'Track, Analyze,',h('br'),'Relive Your Ski Days'),
+      h('div',{className:'welcome-features'},
+        ...[['skier','Runs'],['speed','Speed'],['bars','Vertical'],['pin','Maps']].map(([symbol,label])=>
+          h('div',{className:'welcome-feature',key:label},icon(symbol),label))),
+      h('div',{className:'welcome-actions'},
+        s.active?b(s.paused?'Open Paused Ski Day':'Return to Ski Day',()=>set('tab','Session'),'hot welcome-start'):
+          b([h('span',{key:'icon'},icon('play')),'Start Ski Day'],()=>{set('device','Automatic');send('start')},'hot welcome-start'),
+        ...(!s.active?choices.map(([symbol,label,fn])=>h('button',{key:label,className:'welcome-choice',onClick:fn},
+          icon(symbol),h('span',null,label),icon('next'))):[])),
+      b('History & Settings',()=>set('tab','Profile'),'welcome-settings')));
+}else{
+  v=h('div',null,
+    h('div',{className:'status'},icon(s.owner==='Watch'?'watch':'phone'),
+      h('div',null,h('b',null,h('span',{className:'recording-dot','aria-hidden':true}),s.owner==='Watch'?'Apple Watch Recording':'Phone Recording'),
+        h('small',null,s.paused?'Paused':s.connected||s.owner==='Phone'?'Simulated ski day in progress':'Watch disconnected · last snapshot'))),
+    speedGauge(d.speed),stats(d),
+    b('End Session',()=>send('end'),'hot full',s.owner==='Watch'&&!s.connected),
+    b(s.paused?'Resume':'Pause',()=>set('paused',!s.paused),'full session-pause',s.owner==='Watch'&&!s.connected));
+}
+
+const recording=s.active&&s.tab==='Session';
+const tabs=[['Session','skier'],['Runs','route'],['History','clock'],['Profile','user']];
+return h('div',{className:welcome?'welcome-shell':'app-shell'+(recording?' recording-shell':'')},
+  !welcome&&h('header',{className:'app-header'},brand()),
+  h('main',{className:recording?'dark':''},v),
+  !welcome&&h('nav',{className:'nav','aria-label':'Main navigation'},
+    ...tabs.map(([tab,symbol])=>h('button',{key:tab,onClick:()=>set('tab',tab),'aria-current':s.tab===tab?'page':undefined},
+      icon(symbol),tab))));
+}
 ReactDOM.createRoot(document.getElementById('root')).render(h(App));
-if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
+if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
