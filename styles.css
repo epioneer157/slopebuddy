@@ -260,3 +260,17 @@ html:has(.map-dialog[open]) { overflow: hidden; }
 .sugar-run[aria-pressed="true"] { background: #d1eafa; }
 .sugar-run > span { white-space: nowrap; }
 .run-swatch { width: 10px; height: 10px; border-radius: 50%; }
+
+.resort-location-panel { margin-bottom: 8px; }
+.welcome .resort-location-panel { margin: 4px 0 0; }
+.resort-location-button {
+  display: inline-flex; align-items: center; gap: 6px; color: #145b8b;
+  font-size: .875rem; background: transparent;
+}
+.resort-location-button svg { width: 17px; height: 17px; }
+.resort-location-status { margin: 2px 0 12px; color: #345b78; font-size: .875rem; }
+.resort-location-options { display: grid; gap: 6px; padding-bottom: 7px; }
+.resort-location-options button { text-align: left; box-shadow: var(--tile-shadow); }
+.terrain-map-title { margin-top: 8px; }
+.resort-terrain-tiles { aspect-ratio: 3/2; overflow: hidden; background: #d4e8f2; }
+.resort-terrain-tiles img { position: absolute; max-width: none; aspect-ratio: auto; }

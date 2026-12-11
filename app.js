@@ -1,10 +1,10 @@
-const PROTOTYPE_VERSION='0.5.14';
+const PROTOTYPE_VERSION='0.5.15';
 async function refreshPrototype(force){
  if(force&&!window.confirm('Clear downloaded app files and reload? Ski history and preferences will be kept.'))return;
  try{
   if(force){
    if('serviceWorker' in navigator){const regs=await navigator.serviceWorker.getRegistrations();await Promise.all(regs.filter(r=>r.scope===new URL('./',location.href).href).map(r=>r.unregister()));}
-   if('caches' in window){const keys=await caches.keys();await Promise.all(keys.filter(k=>k.startsWith('slope-')).map(k=>caches.delete(k)));}
+   if('caches' in window){const keys=await caches.keys();await Promise.all(keys.filter(k=>k.startsWith('slope-')&&k!==resortMapCache).map(k=>caches.delete(k)));}
   }else if('serviceWorker' in navigator){const reg=await navigator.serviceWorker.getRegistration();if(reg)await reg.update().catch(()=>{});}
  }catch(e){alert('Could not fully clear or update app files. A reload will still be attempted.');}
  const url=new URL(location.href);url.searchParams.set('refresh',Date.now().toString());location.replace(url.href);
@@ -186,11 +186,11 @@ function MapViewer({children,label,rotatable,aspect}) {
     map,controls):h(React.Fragment,null,map,controls);
 }
 
-function ResortRuns({resort,day}) {
+function ResortRuns({resort,day,detected=false}) {
   const [view,setView]=React.useState(resort.official?'official':'terrain');
   const [selected,setSelected]=React.useState(null);
   const [officialUnavailable,setOfficialUnavailable]=React.useState(false);
-  const {runs}=resort;
+  const runs=detected?[]:resort.runs;
   const ordered=selected===null?runs:[...runs.filter(run=>run.name!==selected),runs.find(run=>run.name===selected)];
   const official=view==='official';
   const [width,height]=official?resort.dimensions:[400,266.667];
@@ -198,7 +198,7 @@ function ResortRuns({resort,day}) {
   const map=h('div',{className:'terrain sugar-terrain'},
     h('img',{key:view,src:official?resort.official:resort.terrain,alt:mapAlt,draggable:false,
       style:{aspectRatio:width+'/'+height},referrerPolicy:official?'no-referrer':undefined,
-      onError:official?()=>setOfficialUnavailable(true):undefined}),
+      onError:official?()=>{discardResortMap(resort.official);setOfficialUnavailable(true);setView('terrain')}:undefined}),
     h('svg',{viewBox:'0 0 '+width+' '+height,'aria-hidden':true},
       ...ordered.map(run=>{
         const track=official?run.officialPoints:run.points;
@@ -214,27 +214,115 @@ function ResortRuns({resort,day}) {
           h('circle',{cx:endX,cy:endY,r:4.5*scale,fill:run.color,stroke:'white',strokeWidth:2*scale}));
       })));
   return h('section',{className:'sugar-demo'},
-    title('Trail Map & Runs',resort.name+' · '+runs.length+' simulated runs'),
+    title('Trail Map & Runs',resort.name+(detected?'':' · '+runs.length+' simulated runs')),
     day&&h('p',{className:'history-detail-date'},historyDate(day)),
     h('div',{className:'map-toggle',role:'group','aria-label':'Map view'},
-      ...[['official','Official Trail Map'],['terrain','Terrain Map']].filter(([key])=>key!=='official'||resort.official).map(([key,label])=>
-        h('button',{key,onClick:()=>{setOfficialUnavailable(false);setView(key)},'aria-pressed':view===key},label))),
+      ...[['official','Official Trail Map'],['terrain','Terrain Map']].filter(([key])=>key!=='official'||(resort.official&&!officialUnavailable)).map(([key,label])=>
+        h('button',{key,onClick:()=>setView(key),'aria-pressed':view===key},label))),
+    officialUnavailable&&h('p',{className:'resort-location-status',role:'status'},'The official map could not load. Showing Terrain Map.'),
     h('figure',{className:'trail-map'},
-      official&&officialUnavailable?h('p',{className:'empty',role:'status'},'The resort’s map could not load. You can still view all three runs on Terrain Map.'):
       h(MapViewer,{key:view,label:official?'Official Trail Map':'Terrain Map',
         rotatable:!official,aspect:width/height},map),
-      official?h('figcaption',null,'Simulated tracks traced on the illustration · ',
+      official?h('figcaption',null,detected?'Official map · ':'Simulated tracks traced on the illustration · ',
         h('a',{href:resort.source,target:'_blank',rel:'noopener'},resort.name)):
-      h('figcaption',null,'Simulated tracks · Map data ',
+      h('figcaption',null,detected?'Map data ':'Simulated tracks · Map data ',
         h('a',{href:'https://www.openstreetmap.org/copyright'},'© OpenStreetMap contributors'),
         ' · Terrain ',
         h('a',{href:'https://registry.opendata.aws/terrain-tiles/'},'Mapzen'))),
-    h('h3',null,'Previous Runs'),
-    h('div',{className:'run-list sugar-run-list'},
+    runs.length>0&&h('h3',null,'Previous Runs'),
+    runs.length>0&&h('div',{className:'run-list sugar-run-list'},
       ...runs.map(run=>h('button',{className:'run sugar-run',key:run.name,
         'aria-pressed':selected===run.name,onClick:()=>setSelected(selected===run.name?null:run.name)},
         h('span',{className:'run-swatch',style:{background:run.color},'aria-hidden':true}),
         h('b',null,run.name),h('span',null,run.distance),h('span',null,run.speed)))));
+}
+
+function DetectedTerrain({match,coords}) {
+  const {images,marker}=resortTerrain(match,coords);
+  const [tileError,setTileError]=React.useState(false);
+  return h('section',null,
+    title('Trail Map & Runs',match.name),
+    h('h3',{className:'terrain-map-title'},'Terrain Map'),
+    h('figure',{className:'trail-map'},
+      h(MapViewer,{label:'Terrain Map',rotatable:true,aspect:1.5},
+        h('div',{className:'terrain resort-terrain-tiles',role:'img','aria-label':'Terrain map of '+match.name},
+          ...images.map(tile=>h('img',{key:tile.url,src:tile.url,alt:'',draggable:false,style:tile.style,
+            onError:()=>{discardResortMap(tile.url);setTileError(true)}})),
+          h('svg',{viewBox:'0 0 400 266.667','aria-hidden':true},
+            h('circle',{cx:marker.x,cy:marker.y,r:5,fill:'#076fc6',stroke:'white',strokeWidth:2})))),
+      h('figcaption',null,
+        h('a',{href:'https://www.openstreetmap.org/copyright'},'© OpenStreetMap contributors'),
+        ' · ',
+        h('a',{href:'https://opentopomap.org/'},'OpenTopoMap'),
+        ' (CC BY-SA)')),
+    tileError&&h('p',{className:'resort-location-status',role:'status'},'Some terrain tiles could not load.'));
+}
+
+function useResortLocation(openRuns) {
+  const [result,setResult]=React.useState({status:'idle'});
+  const pending=React.useRef(false);
+  const lastLookup=React.useRef(0);
+  const locate=React.useCallback(async automatic=>{
+    if(pending.current||(automatic&&Date.now()-lastLookup.current<30000))return;
+    if(!navigator.geolocation){setResult({status:'unavailable'});return}
+    pending.current=true;
+    lastLookup.current=Date.now();
+    setResult({status:'loading'});
+    try{
+      const {coords:position}=await new Promise((resolve,reject)=>{
+        navigator.geolocation.getCurrentPosition(resolve,reject,{enableHighAccuracy:true,timeout:12000,maximumAge:5000});
+      });
+      try{localStorage.setItem('slope-location-enabled','true')}catch{}
+      const {latitude,longitude,accuracy}=position;
+      if(!Number.isFinite(accuracy)||accuracy>1800){setResult({status:'imprecise'});return}
+      const coords={latitude,longitude,accuracy};
+      const matches=await findNearbyResorts(coords);
+      if(!matches.length){setResult({status:'none'});return}
+      setResult(matches.length===1?{status:'matched',match:matches[0],coords}:{status:'ambiguous',matches,coords});
+      openRuns();
+    }catch(error){
+      setResult({status:error.code===1?'denied':'unavailable'});
+    }finally{
+      pending.current=false;
+    }
+  },[openRuns]);
+
+  React.useEffect(()=>{
+    let active=true;
+    async function locateIfGranted(){
+      if(document.visibilityState!=='visible')return;
+      let status;
+      try{status=(await navigator.permissions?.query({name:'geolocation'}))?.state}catch{}
+      if(active&&(status==='granted'||(!status&&load('slope-location-enabled',false))))locate(true);
+    }
+    locateIfGranted();
+    document.addEventListener('visibilitychange',locateIfGranted);
+    return()=>{active=false;document.removeEventListener('visibilitychange',locateIfGranted)};
+  },[locate]);
+
+  function choose(match) {
+    setResult({status:'matched',match,coords:result.coords});
+  }
+  return {result,locate,choose};
+}
+
+function ResortLocationControls({lookup}) {
+  const {result,locate,choose}=lookup;
+  const messages={
+    loading:'Finding your resort…',
+    none:'No ski resort matched this location.',
+    denied:'Location access is off. You can enable it in your browser settings.',
+    unavailable:'Location or resort information is unavailable. Try again.',
+    imprecise:'Your location is too imprecise to identify a resort. Try again.',
+  };
+  if(result.status==='ambiguous')return h('section',{className:'resort-location-panel'},
+    h('h3',null,'Which resort are you at?'),
+    h('div',{className:'resort-location-options'},
+      ...result.matches.map(match=>h('button',{key:match.name,onClick:()=>choose(match)},match.name))));
+  return h('div',{className:'resort-location-panel'},
+    h('button',{className:'resort-location-button',disabled:result.status==='loading',onClick:()=>locate(false)},
+      icon('pin'),result.status==='matched'?'Refresh resort location':'Find my resort'),
+    messages[result.status]&&h('p',{className:'resort-location-status',role:'status'},messages[result.status]));
 }
 
 function historyDate(day) {
@@ -314,6 +402,12 @@ function App(){
     try{localStorage.setItem('slope-state-v1',JSON.stringify(next))}catch{}
     setState(next);
   },[]);
+  const openLocatedResort=React.useCallback(()=>{
+    if(current.current.open&&!current.current.active&&current.current.tab==='Session'){
+      dispatch({type:'set',key:'tab',value:'Runs'});
+    }
+  },[dispatch]);
+  const lookup=useResortLocation(openLocatedResort);
   React.useEffect(()=>{
     const timer=setInterval(()=>dispatch({type:'tick'}),1000);
     const restoreSession=event=>{
@@ -332,17 +426,24 @@ function App(){
   tile('Vertical',Math.round(x.ft).toLocaleString()+' ft','mountain'),
   tile('Runs',x.runs.length,'flag'),
   tile('Elapsed',time(x.sec),'clock')),
-  runs=x=>h('div',null,trailMap(x.runs),
-    x.runs.length?h('div',{className:'run-list'},
+  runList=x=>x.runs.length?h('div',{className:'run-list'},
       ...x.runs.map((r,i)=>h('div',{className:'run',key:i},icon('route'),
         h('b',null,'Run '+(i+1)),h('span',null,r.mi.toFixed(2)+' mi'),
         h('span',null,r.top.toFixed(1)+' mph'),h('span',null,Math.round(r.ft)+' ft')))):
-    h('p',{className:'empty'},'No completed runs yet. Select Chairlift after a descent.'));
+    h('p',{className:'empty'},'No completed runs yet. Select Chairlift after a descent.'),
+  runs=x=>h('div',null,trailMap(x.runs),runList(x));
 const welcome=s.open&&!s.active&&s.tab==='Session';
 const historyDays=[...s.history,...sampleSkiDays];
 let d=s.p,w=s.d,cv=s.comp==='Runs'?w.runs.length:s.comp==='Top speed'?w.top.toFixed(1):s.comp==='Average speed'?avg(w).toFixed(1):s.comp==='Distance'?w.mi.toFixed(1):s.comp==='Vertical'?Math.round(w.ft):s.comp==='Session time'?time(w.sec):'▶',comp=h('button',{className:'comp',onClick:()=>set('tab','Simulator')},h('b',null,cv),h('small',null,s.comp)),v;
 if(s.tab==='Simulator')v=h('div',null,h('h2',null,'Developer Tools'),h('div',{className:'panel'},h('div',{className:'line'},h('b',null,'Prototype version'),h('small',null,'v'+PROTOTYPE_VERSION)),b('↻ Refresh App',()=>refreshPrototype(false),'full'),h('p',null,h('small',null,'Reload the latest available prototype.')),b('Force Update',()=>refreshPrototype(true),'full'),h('p',null,h('small',null,'Clear Slope Buddy’s downloaded app files and reload. Ski history and preferences are retained.'))),h('div',{className:'panel'},h('h3',null,'Apple Watch emulator'),h('div',{className:'watch'},brand(),h('div',null,s.active&&s.owner==='Watch'?'● Recording':'Ready'),h('b',null,w.speed.toFixed(1)),h('small',null,'MPH'),h('div',{className:'line'},w.runs.length+' runs',w.top.toFixed(1)+' top'),b(s.active?'End session':'Start',()=>send(s.active?'end':'start'),'hot',s.active&&s.owner==='Phone')),comp),h('div',{className:'panel'},h('h3',null,'Ski-day simulator'),h('div',{className:'controls'},...['Skiing','Chairlift','Waiting','Lunch','GPS error'].map(x=>b(x,()=>set('phase',x),s.phase===x?'active':''))),h('div',{className:'line'},'Simulation speed',opts([1,10,30,60],'rate')),b(s.auto?'Stop auto day':'Auto ski day',()=>{if(!s.active)send('start');set('auto',!s.auto)},'hot full'),h('p',null,'Elevation: '+Math.round(w.alt)+' ft · Rejected GPS: '+w.bad),h('div',{className:'controls'},b(s.open?'Force-close phone':'Reopen phone',()=>send('close')),b(s.connected?'Disconnect watch':'Connect watch',()=>send('connect')),b('Sync now',()=>send('sync'),' ',!s.open||!s.connected)),...s.log.map((x,i)=>h('p',{key:i},h('small',null,x)))));else if(!s.open)v=h('div',{className:'welcome'},h('h2',null,'iPhone app closed'),h('p',null,s.owner==='Watch'?'Watch continues recording':'Phone recording interrupted'),b('Reopen phone',()=>send('close'),'hot full'));else if(s.tab==='Runs'){
-  v=d.runs.length?h('div',null,title('Trail Map & Runs'),runs(d)):h(ResortRuns,{resort:skiResorts.sugar});
+  const {status,match,coords}=lookup.result;
+  const resort=match&&skiResorts[match.key];
+  v=h('div',null,h(ResortLocationControls,{lookup}),
+    match?h(React.Fragment,null,
+      resort?h(ResortRuns,{key:match.key,resort,detected:true}):h(DetectedTerrain,{key:match.name,match,coords}),
+      d.runs.length>0&&h('div',null,h('h3',null,'Session Runs'),runList(d))):
+    status!=='loading'&&status!=='ambiguous'&&
+      (d.runs.length?h('div',null,title('Trail Map & Runs'),runs(d)):h(ResortRuns,{resort:skiResorts.sugar})));
 }else if(s.tab==='Summary'){
   v=h('div',null,title('Session Summary',d.date),stats(d),
     h('h3',null,'Your tracks'),runs(d),b('Back to Home',()=>set('tab','Session'),'hot full'));
@@ -398,7 +499,8 @@ if(s.tab==='Simulator')v=h('div',null,h('h2',null,'Developer Tools'),h('div',{cl
         ()=>dispatch({type:'start',device:'Automatic'}),'hot welcome-start'),
       h('div',{className:'welcome-secondary'},
         ...[['History','clock'],['Profile','user']].map(([tab,symbol])=>
-          h('button',{key:tab,onClick:()=>set('tab',tab)},icon(symbol),tab)))));
+          h('button',{key:tab,onClick:()=>set('tab',tab)},icon(symbol),tab))),
+      h(ResortLocationControls,{lookup})));
 }else{
   v=h('div',null,
     h('div',{className:'status'},icon(s.owner==='Watch'?'watch':'phone'),
