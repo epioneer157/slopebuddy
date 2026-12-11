@@ -23,6 +23,10 @@ jobs:
         run: |
           brew install xcodegen
           bash generate-project.sh
+      - name: Check ski run detection
+        run: |
+          swiftc SlopeBuddy/SkiSession.swift SlopeBuddy/Resort.swift Checks/main.swift -o "$RUNNER_TEMP/check-ski-runs"
+          "$RUNNER_TEMP/check-ski-runs"
       - name: Compile simulator app
         run: xcodebuild -project SlopeBuddy.xcodeproj -scheme SlopeBuddy -configuration Debug -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
       - name: Archive and upload to TestFlight

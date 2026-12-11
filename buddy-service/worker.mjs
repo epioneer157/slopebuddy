@@ -65,7 +65,10 @@ export class SkiGroup {
         caller.status = body.status;
       } else if (action === "location" && caller.status === "accepted") {
         if (!validLocation(body.location) || body.location.time <= (caller.clearedAt ?? 0)) return problem(400);
-        if (!caller.location || body.location.time > caller.location.time) caller.location = body.location;
+        if (!caller.location || body.location.time > caller.location.time) {
+          const { latitude, longitude, time, accuracy } = body.location;
+          caller.location = { latitude, longitude, time, accuracy };
+        }
       } else if (action === "clear" && caller.status === "accepted") {
         delete caller.location;
         caller.clearedAt = Date.now() / 1000;
@@ -102,7 +105,7 @@ function snapshot(group, caller) {
 }
 
 function validLocation(point) {
-  return point && ["latitude", "longitude", "elevation", "speed", "time", "accuracy", "verticalAccuracy"]
+  return point && ["latitude", "longitude", "time", "accuracy"]
     .every(field => Number.isFinite(point[field])) &&
     Math.abs(point.latitude) <= 90 && Math.abs(point.longitude) <= 180 &&
     point.accuracy > 0 && point.accuracy <= 45 && Math.abs(Date.now() / 1000 - point.time) < 90;

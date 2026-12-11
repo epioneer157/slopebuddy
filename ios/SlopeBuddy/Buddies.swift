@@ -1,11 +1,25 @@
 import Foundation
 import SwiftUI
 
+struct BuddyLocation: Codable {
+    let latitude: Double
+    let longitude: Double
+    let time: Date
+    let accuracy: Double
+
+    init(_ fix: SkiFix) {
+        latitude = fix.latitude
+        longitude = fix.longitude
+        time = fix.time
+        accuracy = fix.accuracy
+    }
+}
+
 struct BuddyMember: Codable, Identifiable {
     let id: String
     let name: String
     let status: String
-    let location: SkiFix?
+    let location: BuddyLocation?
     var isStale: Bool { location.map { Date.now.timeIntervalSince($0.time) > 90 } ?? true }
 }
 
@@ -27,7 +41,7 @@ final class BuddyService: ObservableObject {
     private struct Payload: Encodable {
         var name: String? = nil
         var status: String? = nil
-        var location: SkiFix? = nil
+        var location: BuddyLocation? = nil
     }
 
     @Published private(set) var membership: Membership?
@@ -188,7 +202,7 @@ final class BuddyService: ObservableObject {
         lastPublish = fix.time
         sharing = true
         Task {
-            guard let _: Group = try? await request("location", membership: membership, payload: Payload(location: fix)) else { return }
+            guard let _: Group = try? await request("location", membership: membership, payload: Payload(location: BuddyLocation(fix))) else { return }
         }
     }
 
@@ -227,6 +241,7 @@ struct BuddiesView: View {
                             }
                         }
                         if service.myStatus == "invited" {
+                            Text("Accepting shares your recent location with this group while you record a ski session.").font(.footnote)
                             Button("Accept Invite") { Task { await service.update("respond", status: "accepted") } }
                             Button("Decline Invite", role: .destructive) {
                                 Task { await service.update("respond", status: "declined") }
@@ -253,6 +268,7 @@ struct BuddiesView: View {
             } else {
                 if recording {
                     Section("Ski Together") {
+                        Text("Share your recent location with accepted buddies during this ski session.").font(.footnote)
                         TextField("Your name", text: $name)
                         Button("Start Buddy Group") { Task { await service.create(name: trimmedName) } }
                             .disabled(trimmedName.isEmpty || service.busy)

@@ -36,7 +36,7 @@ struct RootView: View {
             NavigationStack {
                 RunsView(session: savedSession ?? recorder.session ?? recorder.history.first,
                     resort: savedSession?.resort ?? recorder.resort ?? recorder.history.first?.resort,
-                    location: recorder.location, maps: maps, buddies: buddies.visibleMembers)
+                    location: recorder.location, maps: maps, buddies: savedSession == nil ? buddies.visibleMembers : [])
             }
             .tabItem { Label("Runs", systemImage: "point.bottomleft.forward.to.point.topright.scurvepath") }.tag(2)
             NavigationStack {
@@ -274,7 +274,7 @@ struct RunsView: View {
             }
             ForEach(buddies) { buddy in
                 if let point = buddy.location {
-                    Annotation(buddy.name, coordinate: point.coordinate, anchor: .bottom) {
+                    Annotation(buddy.name, coordinate: CLLocationCoordinate2D(latitude: point.latitude, longitude: point.longitude), anchor: .bottom) {
                         VStack(spacing: 2) {
                             Text(buddy.name).font(.caption.bold()).padding(4)
                                 .foregroundStyle(.white).background(navy, in: Capsule())
