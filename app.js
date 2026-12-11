@@ -1,4 +1,4 @@
-const PROTOTYPE_VERSION='0.5.3';
+const PROTOTYPE_VERSION='0.5.4';
 async function refreshPrototype(force){
  if(force&&!window.confirm('Clear downloaded app files and reload? Ski history and preferences will be kept.'))return;
  try{
@@ -94,13 +94,39 @@ if(a.type==='start'){if(n.active)return s;n.owner=n.device==='Phone only'||(n.de
 if(a.type==='tick'){if(!n.active||n.paused||(n.owner==='Phone'&&!n.open))return s;if(n.auto){if(d.alt<=4100)n.phase='Chairlift';if(d.alt>=5300)n.phase='Skiing'}d.sec+=n.rate;if(n.phase==='GPS error'){d.bad++;d.speed=0}else if(n.phase==='Skiing'){let v=Math.min(d.alt-4100,n.rate*9);if(v>0){let dt=v/9;d.speed=24+8*Math.sin(d.sec/17)+4*Math.cos(d.sec/9);let mi=d.speed*dt/3600;d.alt-=v;d.mi+=mi;d.ft+=v;d.top=Math.max(d.top,d.speed);d.down+=dt;if(!d.current)d.current={mi:0,ft:0,sec:0,top:0};d.current.mi+=mi;d.current.ft+=v;d.current.sec+=dt;d.current.top=Math.max(d.current.top,d.speed)}else d.speed=0}else{d.speed=0;if(n.phase==='Chairlift'){finish(d);d.alt=Math.min(5300,d.alt+n.rate*6)}}}
 if(a.type==='end'){if(!n.active)return s;finish(d);d.speed=0;n.active=false;n.auto=false;n.paused=false;n.history.unshift({...copy(d),date:new Date().toLocaleString()});n.tab='Summary';note('Session saved')}
 if(a.type==='set'){n[a.key]=a.value;if(a.key==='phase')n.auto=false}
-if(a.type==='close'){n.open=!n.open;note(n.open?'Phone reopened':'Phone closed; '+n.owner+' is recording')}
+if(a.type==='close'){
+  n.open=!n.open;
+  if(n.open){n.tab='Session';n.selected=null}
+  note(n.open?'Phone reopened':'Phone closed; '+n.owner+' is recording');
+}
 if(a.type==='connect'){n.connected=!n.connected;note(n.connected?'Watch connected':'Watch disconnected')}
 if(a.type==='sync')note('Synchronization requested');
 if(a.type==='history'){n.tab='Summary';n.selected=a.index;return n}
 if(a.type==='set'&&a.key==='tab')n.selected=null;
 sync();return n}
-function App(){const [s,dispatch]=React.useReducer(reducer,null,()=>({...init,...load('slope-state-v1',{}),open:true,tab:'Session',selected:null}));React.useEffect(()=>{let t=setInterval(()=>dispatch({type:'tick'}),1000);return()=>clearInterval(t)},[]);React.useEffect(()=>{try{localStorage.setItem('slope-state-v1',JSON.stringify(s))}catch{}},[s]);const send=type=>dispatch({type}),set=(key,value)=>dispatch({type:'set',key,value}),b=(label,fn,cls='',disabled=false)=>h('button',{onClick:fn,className:cls,disabled},label),opts=(values,key)=>h('select',{value:s[key],onChange:e=>set(key,key==='rate'?+e.target.value:e.target.value)},...values.map(v=>h('option',{value:v,key:v},key==='rate'?v+'×':v))),stats=x=>h('div',{className:'stats'},
+function App(){
+  const [s,setState]=React.useState(()=>({...init,...load('slope-state-v1',{}),open:true,tab:'Session',selected:null}));
+  const current=React.useRef(s);
+  const dispatch=React.useCallback(action=>{
+    const next=reducer(current.current,action);
+    if(next===current.current)return;
+    current.current=next;
+    // Save before iOS can suspend the page after the action.
+    try{localStorage.setItem('slope-state-v1',JSON.stringify(next))}catch{}
+    setState(next);
+  },[]);
+  React.useEffect(()=>{
+    const timer=setInterval(()=>dispatch({type:'tick'}),1000);
+    const restoreSession=event=>{
+      if(event.persisted&&current.current.active)dispatch({type:'set',key:'tab',value:'Session'});
+    };
+    window.addEventListener('pageshow',restoreSession);
+    return()=>{
+      clearInterval(timer);
+      window.removeEventListener('pageshow',restoreSession);
+    };
+  },[dispatch]);
+  const send=type=>dispatch({type}),set=(key,value)=>dispatch({type:'set',key,value}),b=(label,fn,cls='',disabled=false)=>h('button',{onClick:fn,className:cls,disabled},label),opts=(values,key)=>h('select',{value:s[key],onChange:e=>set(key,key==='rate'?+e.target.value:e.target.value)},...values.map(v=>h('option',{value:v,key:v},key==='rate'?v+'×':v))),stats=x=>h('div',{className:'stats'},
   tile('Top speed',x.top.toFixed(1)+' mph','speed'),
   tile('Avg downhill',avg(x).toFixed(1)+' mph','bars'),
   tile('Distance',x.mi.toFixed(2)+' mi','route'),

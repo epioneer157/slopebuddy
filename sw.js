@@ -1,6 +1,6 @@
-const CACHE = 'slope-v5.3-alpine';
+const CACHE = 'slope-v5.4-alpine';
 const APP_FILES = [
-  './', './index.html', './app.js?v=0.5.3', './styles.css?v=0.5.3',
+  './', './index.html', './app.js?v=0.5.4', './styles.css?v=0.5.4',
   './manifest.json', './icon.png', './ski-hero.webp', './alpine-header.webp', './trail-terrain.webp',
 ];
 
@@ -20,7 +20,8 @@ self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET') return;
 
-  const cacheUpdate = fetch(request).then((response) => {
+  const responsePromise = request.mode === "navigate" ? fetch(request, { cache: "no-cache" }) : fetch(request);
+  const cacheUpdate = responsePromise.then((response) => {
     if (!response.ok && response.type !== 'opaque') return { response, update: Promise.resolve() };
     const copy = response.clone();
     const update = caches.open(CACHE).then((cache) => cache.put(request, copy));
