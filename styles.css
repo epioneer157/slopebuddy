@@ -204,3 +204,22 @@ select { min-height: 44px; border: 1px solid #a8cfe9; border-radius: 9px; backgr
 .watch { background: #071521; color: white; border: 6px solid #7a8791; border-radius: 35px; width: 190px; margin: 12px auto; padding: 14px; text-align: center; }
 .watch .brand { font-size: 23px; margin-bottom: 10px; }
 .watch > b { display: block; font-size: 40px; }
+
+.map-toggle {
+  display: flex; gap: 4px; margin-bottom: 12px; padding: 4px;
+  border-radius: 13px; background: #c6e1f4;
+}
+.map-toggle button {
+  flex: 1; padding: 7px 5px; background: transparent; border-radius: 9px; font-size: .875rem;
+}
+.map-toggle button[aria-pressed="true"] { background: #07568f; color: #fff; box-shadow: 0 2px 4px #17497136; }
+.sugar-terrain { background: #d4e8f2; }
+.sugar-demo figcaption a { color: #145b8b; }
+.sugar-run {
+  display: grid; grid-template-columns: 12px minmax(0, 1fr) auto auto; gap: 9px;
+  width: 100%; border-radius: 0; text-align: left; padding-inline: 11px;
+}
+.sugar-run:last-child { border-bottom: 0; }
+.sugar-run[aria-pressed="true"] { background: #d1eafa; }
+.sugar-run > span { white-space: nowrap; }
+.run-swatch { width: 10px; height: 10px; border-radius: 50%; }

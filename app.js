@@ -1,4 +1,4 @@
-const PROTOTYPE_VERSION='0.5.6';
+const PROTOTYPE_VERSION='0.5.7';
 async function refreshPrototype(force){
  if(force&&!window.confirm('Clear downloaded app files and reload? Ski history and preferences will be kept.'))return;
  try{
@@ -66,6 +66,44 @@ function trailMap(runs) {
             latest&&h('circle',{cx:56+i*4,cy:173,r:5,fill:'#20aa70',stroke:'white',strokeWidth:2}));
         }))),
     h('figcaption',null,'Illustrated terrain · simulated routes'));
+}
+
+function SugarMountainDemo({openSimulator}) {
+  const [view,setView]=React.useState('standard');
+  const [selected,setSelected]=React.useState(null);
+  const ordered=selected===null?sugarRuns:[...sugarRuns.filter(run=>run.name!==selected),sugarRuns.find(run=>run.name===selected)];
+  const illustration=view==='illustration';
+  return h('section',{className:'sugar-demo'},
+    title('Trail Map & Runs','Sugar Mountain Resort · 3 simulated runs'),
+    h('div',{className:'map-toggle',role:'group','aria-label':'Map view'},
+      ...[['standard','Standard Map'],['illustration','Resort Illustration']].map(([key,label])=>
+        h('button',{key,onClick:()=>setView(key),'aria-pressed':view===key},label))),
+    h('figure',{className:'trail-map'},
+      h('div',{className:'terrain sugar-terrain'},
+        h('img',{src:'sugar-'+view+'.webp',alt:illustration?'Illustrated terrain map of Sugar Mountain Resort':'Standard trail map of Sugar Mountain Resort'}),
+        h('svg',{viewBox:'0 0 400 266.667','aria-hidden':true},
+          ...ordered.map(run=>{
+            const [startX,startY]=run.points[0];
+            const [endX,endY]=run.points.at(-1);
+            const points=run.points.map(([x,y])=>x+','+y).join(' ');
+            return h('g',{key:run.name,fill:'none',strokeLinecap:'round',strokeLinejoin:'round',
+              opacity:selected!==null&&selected!==run.name?0.35:1},
+              h('polyline',{points,stroke:'white',strokeWidth:6}),
+              h('polyline',{points,stroke:run.color,strokeWidth:3.5}),
+              h('circle',{cx:startX,cy:startY,r:4.5,fill:'white',stroke:run.color,strokeWidth:2.5}),
+              h('circle',{cx:endX,cy:endY,r:4.5,fill:run.color,stroke:'white',strokeWidth:2}));
+          }))),
+      h('figcaption',null,'Simulated tracks · Map data ',
+        h('a',{href:'https://www.openstreetmap.org/copyright'},'© OpenStreetMap contributors'),
+        ' · Terrain ',
+        h('a',{href:'https://registry.opendata.aws/terrain-tiles/'},'Mapzen'))),
+    h('h3',null,'Previous Runs'),
+    h('div',{className:'run-list sugar-run-list'},
+      ...sugarRuns.map(run=>h('button',{className:'run sugar-run',key:run.name,
+        'aria-pressed':selected===run.name,onClick:()=>setSelected(selected===run.name?null:run.name)},
+        h('span',{className:'run-swatch',style:{background:run.color},'aria-hidden':true}),
+        h('b',null,run.name),h('span',null,run.distance),h('span',null,run.speed)))),
+    h('button',{className:'full',onClick:openSimulator},'Open Ski-Day Simulator'));
 }
 
 function speedGauge(speed) {
@@ -142,7 +180,9 @@ function App(){
 const welcome=s.open&&!s.active&&s.tab==='Session';
 let d=s.p,w=s.d,cv=s.comp==='Runs'?w.runs.length:s.comp==='Top speed'?w.top.toFixed(1):s.comp==='Average speed'?avg(w).toFixed(1):s.comp==='Distance'?w.mi.toFixed(1):s.comp==='Vertical'?Math.round(w.ft):s.comp==='Session time'?time(w.sec):'▶',comp=h('button',{className:'comp',onClick:()=>set('tab','Simulator')},h('b',null,cv),h('small',null,s.comp)),v;
 if(s.tab==='Simulator')v=h('div',null,h('h2',null,'Developer Tools'),h('div',{className:'panel'},h('div',{className:'line'},h('b',null,'Prototype version'),h('small',null,'v'+PROTOTYPE_VERSION)),b('↻ Refresh App',()=>refreshPrototype(false),'full'),h('p',null,h('small',null,'Reload the latest available prototype.')),b('Force Update',()=>refreshPrototype(true),'full'),h('p',null,h('small',null,'Clear Slope Buddy’s downloaded app files and reload. Ski history and preferences are retained.'))),h('div',{className:'panel'},h('h3',null,'Apple Watch emulator'),h('div',{className:'watch'},brand(),h('div',null,s.active&&s.owner==='Watch'?'● Recording':'Ready'),h('b',null,w.speed.toFixed(1)),h('small',null,'MPH'),h('div',{className:'line'},w.runs.length+' runs',w.top.toFixed(1)+' top'),b(s.active?'End session':'Start',()=>send(s.active?'end':'start'),'hot',s.active&&s.owner==='Phone')),comp),h('div',{className:'panel'},h('h3',null,'Ski-day simulator'),h('div',{className:'controls'},...['Skiing','Chairlift','Waiting','Lunch','GPS error'].map(x=>b(x,()=>set('phase',x),s.phase===x?'active':''))),h('div',{className:'line'},'Simulation speed',opts([1,10,30,60],'rate')),b(s.auto?'Stop auto day':'Auto ski day',()=>{if(!s.active)send('start');set('auto',!s.auto)},'hot full'),h('p',null,'Elevation: '+Math.round(w.alt)+' ft · Rejected GPS: '+w.bad),h('div',{className:'controls'},b(s.open?'Force-close phone':'Reopen phone',()=>send('close')),b(s.connected?'Disconnect watch':'Connect watch',()=>send('connect')),b('Sync now',()=>send('sync'),' ',!s.open||!s.connected)),...s.log.map((x,i)=>h('p',{key:i},h('small',null,x)))));else if(!s.open)v=h('div',{className:'welcome'},h('h2',null,'iPhone app closed'),h('p',null,s.owner==='Watch'?'Watch continues recording':'Phone recording interrupted'),b('Reopen phone',()=>send('close'),'hot full'));else if(s.tab==='Runs'){
-  v=h('div',null,title('Trail Map & Runs'),runs(d));
+  v=h('div',null,title('Trail Map & Runs'),runs(d),b('View Sugar Mountain Demo',()=>set('tab','SugarDemo'),'full'));
+}else if(s.tab==='SugarDemo'){
+  v=h(SugarMountainDemo,{openSimulator:()=>set('tab','Simulator')});
 }else if(s.tab==='Summary'){
   const x=s.selected!=null?s.history[s.selected]:d;
   v=h('div',null,title('Session Summary',x.date),stats(x),
@@ -174,7 +214,7 @@ if(s.tab==='Simulator')v=h('div',null,h('h2',null,'Developer Tools'),h('div',{cl
   const choices=[
     ['watch','Use Apple Watch',()=>{set('device','Watch only');send('start')}],
     ['phone','Phone Only',()=>{set('device','Phone only');send('start')}],
-    ['play','View Demo',()=>{set('device','Automatic');send('start');set('auto',true);set('tab','Simulator')}],
+    ['play','View Demo',()=>set('tab','SugarDemo')],
   ];
   v=h('div',{className:'welcome'},
     h('div',{className:'welcome-artwork'},
@@ -206,7 +246,7 @@ return h('div',{className:welcome?'welcome-shell':'app-shell'+(recording?' recor
   !welcome&&h('header',{className:'app-header'},brand()),
   h('main',{className:recording?'dark':''},v),
   !welcome&&h('nav',{className:'nav','aria-label':'Main navigation'},
-    ...tabs.map(([tab,symbol])=>h('button',{key:tab,onClick:()=>set('tab',tab),'aria-current':s.tab===tab?'page':undefined},
+    ...tabs.map(([tab,symbol])=>h('button',{key:tab,onClick:()=>set('tab',tab),'aria-current':s.tab===tab||(tab==='Runs'&&s.tab==='SugarDemo')?'page':undefined},
       icon(symbol),tab))));
 }
 ReactDOM.createRoot(document.getElementById('root')).render(h(App));
