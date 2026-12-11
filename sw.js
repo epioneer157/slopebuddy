@@ -1,11 +1,11 @@
-const CACHE = 'slope-v5.15-alpine';
+const CACHE = 'slope-v5.16-alpine';
 const MAP_CACHE = 'slope-resort-maps-v1';
 const RESORT_MAPS = new Set([
   'sugar-illustration.webp', 'beech-official.webp', 'beech-terrain.webp', 'hatley-terrain.webp',
 ]);
 const APP_FILES = [
-  './', './index.html', './app.js?v=0.5.15', './styles.css?v=0.5.15',
-  './sugar-runs.js?v=0.5.15', './resort-location.js?v=0.5.15',
+  './', './index.html', './app.js?v=0.5.16', './styles.css?v=0.5.16',
+  './sugar-runs.js?v=0.5.16', './resort-location.js?v=0.5.16',
   './sugar-thumb.webp', './beech-thumb.webp', './hatley-thumb.webp',
   './manifest.json', './icon.png', './ski-hero.webp', './alpine-header.webp', './trail-terrain.webp',
 ];

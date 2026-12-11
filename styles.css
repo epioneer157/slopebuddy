@@ -38,13 +38,16 @@ button svg, .stat svg, .welcome-feature svg, .status svg, .line svg, .run svg { 
   margin-inline: auto; overflow: hidden;
 }
 html:has(.welcome-shell) { background: var(--snow); }
-.welcome-shell { position: relative; background: var(--snow); }
+.welcome-shell {
+  --welcome-nav-height: calc(58px + env(safe-area-inset-bottom));
+  position: relative; background: var(--snow);
+}
 @media (display-mode: standalone) {
   .welcome-shell { min-height: 100vh; min-height: 100lvh; }
 }
 .welcome-shell::after {
-  content: ""; position: absolute; inset: auto 0 0;
-  height: calc(76px + env(safe-area-inset-bottom, 0px)); pointer-events: none;
+  content: ""; position: absolute; inset: auto 0 var(--welcome-nav-height);
+  height: 76px; pointer-events: none;
   background: linear-gradient(to top, var(--snow), transparent 24px),
     url('alpine-header.webp') left bottom / 100% auto no-repeat;
   mask-image: radial-gradient(ellipse 72% 85% at 5% 105%, #0009, transparent);
@@ -71,7 +74,7 @@ html:has(.welcome-shell) { background: var(--snow); }
 }
 .welcome-content {
   position: relative; z-index: 1; margin-top: clamp(-16px, -2.6vw, -8px);
-  padding: 0 5% calc(5px + env(safe-area-inset-bottom)); text-align: center;
+  padding: 0 5% calc(12px + var(--welcome-nav-height)); text-align: center;
 }
 .welcome h1 {
   font-size: clamp(23px, 7vw, 37px); font-weight: 900; font-style: italic;
@@ -93,12 +96,6 @@ html:has(.welcome-shell) { background: var(--snow); }
   min-height: 57px; font-size: clamp(20px, 5.6vw, 29px); letter-spacing: -.025em;
 }
 .welcome-start svg { width: 27px; height: 27px; }
-.welcome-secondary { display: grid; gap: 8px; margin-top: 9px; }
-.welcome-secondary button {
-  display: flex; align-items: center; gap: 12px; width: 100%; padding-inline: 18px;
-  text-align: left; box-shadow: var(--tile-shadow);
-}
-
 .app-shell { background: linear-gradient(#c6e8ff, #edf7ff 245px, #e4f2fc); }
 .app-header {
   position: relative; display: grid; place-content: center; min-height: calc(94px + env(safe-area-inset-top));
@@ -219,7 +216,7 @@ select { min-height: 44px; border: 1px solid #a8cfe9; border-radius: 9px; backgr
 .sugar-terrain { background: #d4e8f2; }
 .terrain-window {
   display: grid; place-items: center; overflow: hidden; touch-action: pan-y;
-  user-select: none; background: #d4e8f2;
+  user-select: none; background: #d4e8f2; cursor: zoom-in;
 }
 .terrain-window[data-adjusted="true"] { touch-action: none; cursor: grab; }
 .terrain-window[data-adjusted="true"]:active { cursor: grabbing; }
@@ -239,18 +236,29 @@ html:has(.map-dialog[open]) { overflow: hidden; }
 .map-dialog[open] {
   display: flex; flex-direction: column; inset: 0; margin: 0; border: 0;
   width: 100%; max-width: none; height: 100vh; height: 100dvh; max-height: none;
-  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
-  background: #e3f2fc; color: var(--ink); overflow: hidden;
-}
-.map-dialog-header {
-  display: flex; flex: none; justify-content: space-between; align-items: center;
-  gap: 10px; padding: 6px 12px;
+  padding: 0; background: #d4e8f2; color: var(--ink); overflow: hidden;
 }
 .map-dialog .terrain-window {
   flex: 1; min-height: 0; container-type: size; touch-action: none;
-  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr); cursor: grab;
 }
 .map-dialog .terrain-layer { width: min(100cqw, calc(100cqh * var(--map-aspect))); }
+.close-button, .map-reset-overlay {
+  background: #000; color: #fff; border: 2px solid #fff; border-radius: 999px;
+  box-shadow: 0 2px 8px #0005;
+}
+.close-button {
+  display: grid; place-items: center; width: 44px; height: 44px; padding: 0;
+}
+.close-button svg { width: 21px; height: 21px; }
+.map-close {
+  position: absolute; top: calc(12px + env(safe-area-inset-top));
+  right: calc(12px + env(safe-area-inset-right));
+}
+.map-reset-overlay {
+  position: absolute; bottom: calc(14px + env(safe-area-inset-bottom));
+  left: 50%; transform: translateX(-50%); padding-inline: 21px;
+}
 .sugar-demo figcaption a { color: #145b8b; }
 .sugar-run {
   display: grid; grid-template-columns: 12px minmax(0, 1fr) auto auto; gap: 9px;

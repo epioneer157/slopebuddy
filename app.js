@@ -1,4 +1,4 @@
-const PROTOTYPE_VERSION='0.5.15';
+const PROTOTYPE_VERSION='0.5.16';
 async function refreshPrototype(force){
  if(force&&!window.confirm('Clear downloaded app files and reload? Ski history and preferences will be kept.'))return;
  try{
@@ -16,6 +16,7 @@ const iconPaths = {
   watch: 'M8 6l1-4h6l1 4m-8 12 1 4h6l1-4m-9 0h10a2 2 0 002-2V8a2 2 0 00-2-2H7a2 2 0 00-2 2v8a2 2 0 002 2z',
   phone: 'M8 2h8a2 2 0 012 2v16a2 2 0 01-2 2H8a2 2 0 01-2-2V4a2 2 0 012-2zm3 17h2',
   next: 'M9 5l7 7-7 7',
+  close: 'M6 6l12 12M18 6 6 18',
   skier: 'M17 4a1.5 1.5 0 11-3 0 1.5 1.5 0 013 0zM4 16l6-2 2-4m-5 0 4-3 4 4 4-1m-7 0 4 5-3 4M2 20l18 2 2-2M4 13l17 5',
   speed: 'M4 18a9 9 0 1116 0m-8-5 4-5m-4 5h.01',
   bars: 'M4 20v-5h3v5zm6 0V9h3v11zm6 0V4h3v16z',
@@ -33,6 +34,11 @@ function icon(name) {
     viewBox:'0 0 24 24', fill:['play','stop','bars'].includes(name)?'currentColor':'none',
     stroke:'currentColor', strokeWidth:2, strokeLinecap:'round', strokeLinejoin:'round', 'aria-hidden':true,
   }, h('path',{d:iconPaths[name]}));
+}
+
+function CloseButton({label='Close',onClick,className='',autoFocus=false}) {
+  return h('button',{type:'button',className:'close-button '+className,
+    'aria-label':label,onClick,autoFocus},icon('close'));
 }
 
 function brand() {
@@ -90,6 +96,7 @@ function MapViewer({children,label,rotatable,aspect}) {
   const dialog=React.useRef(null);
   const fullScreenButton=React.useRef(null);
   const fingers=React.useRef(new Map());
+  const tap=React.useRef(null);
   const wasFullScreen=React.useRef(false);
 
   React.useLayoutEffect(()=>{
@@ -97,6 +104,7 @@ function MapViewer({children,label,rotatable,aspect}) {
     else if(wasFullScreen.current)fullScreenButton.current.focus();
     wasFullScreen.current=fullScreen;
     fingers.current.clear();
+    tap.current=null;
     const observer=new ResizeObserver(()=>{
       if(!layer.current?.offsetWidth||!layer.current.offsetHeight)return;
       const next=constrainMap(current.current,viewport.current,layer.current);
@@ -132,7 +140,9 @@ function MapViewer({children,label,rotatable,aspect}) {
 
   function pointerDown(event) {
     if(event.button!==0)return;
-    fingers.current.set(event.pointerId,{x:event.clientX,y:event.clientY});
+    const point={x:event.clientX,y:event.clientY};
+    tap.current=!fullScreen&&fingers.current.size===0?{id:event.pointerId,...point}:null;
+    fingers.current.set(event.pointerId,point);
     event.currentTarget.setPointerCapture(event.pointerId);
   }
 
@@ -148,6 +158,7 @@ function MapViewer({children,label,rotatable,aspect}) {
 
   function pointerMove(event) {
     if(!fingers.current.has(event.pointerId))return;
+    if(tap.current&&Math.hypot(event.clientX-tap.current.x,event.clientY-tap.current.y)>8)tap.current=null;
     const bounds=event.currentTarget.getBoundingClientRect();
     const before=measure(bounds);
     fingers.current.set(event.pointerId,{x:event.clientX,y:event.clientY});
@@ -158,6 +169,14 @@ function MapViewer({children,label,rotatable,aspect}) {
 
   function pointerEnd(event) {
     fingers.current.delete(event.pointerId);
+    if(tap.current?.id===event.pointerId)tap.current=null;
+  }
+
+  function pointerUp(event) {
+    const start=tap.current;
+    const open=start?.id===event.pointerId&&Math.hypot(event.clientX-start.x,event.clientY-start.y)<=8;
+    pointerEnd(event);
+    if(open)setFullScreen(true);
   }
 
   function adjust(factor,turn=0) {
@@ -167,7 +186,7 @@ function MapViewer({children,label,rotatable,aspect}) {
 
   const adjusted=position.zoom>1||Math.abs(position.angle)>.001;
   const map=h('div',{className:'terrain-window',ref:viewport,'data-adjusted':adjusted,
-    onPointerDown:pointerDown,onPointerMove:pointerMove,onPointerUp:pointerEnd,
+    onPointerDown:pointerDown,onPointerMove:pointerMove,onPointerUp:pointerUp,
     onPointerCancel:pointerEnd,onLostPointerCapture:pointerEnd},
     h('div',{className:'terrain-layer',ref:layer,style:{
       '--map-aspect':aspect,
@@ -178,12 +197,13 @@ function MapViewer({children,label,rotatable,aspect}) {
     h('button',{'aria-label':'Zoom in',disabled:position.zoom>=mapMaxZoom,onClick:()=>adjust(1.5)},'+'),
     rotatable&&h('button',{'aria-label':'Rotate map 90 degrees clockwise',onClick:()=>adjust(1,Math.PI/2)},'↻'),
     h('button',{className:'map-reset',disabled:!adjusted,onClick:()=>update(mapFit)},'Reset map'),
-    !fullScreen&&h('button',{className:'map-fullscreen-toggle',ref:fullScreenButton,onClick:()=>setFullScreen(true)},'Full screen'));
+    h('button',{className:'map-fullscreen-toggle',ref:fullScreenButton,onClick:()=>setFullScreen(true)},'Full screen'));
 
   return fullScreen?h('dialog',{className:'map-dialog',ref:dialog,'aria-label':label,onClose:()=>setFullScreen(false)},
-    h('div',{className:'map-dialog-header'},h('strong',null,label),
-      h('button',{autoFocus:true,onClick:()=>dialog.current.close()},'Done')),
-    map,controls):h(React.Fragment,null,map,controls);
+    map,
+    h(CloseButton,{label:'Close full-screen map',className:'map-close',autoFocus:true,onClick:()=>dialog.current.close()}),
+    h('button',{type:'button',className:'map-reset-overlay',onClick:()=>update(mapFit)},'Reset')):
+    h(React.Fragment,null,map,controls);
 }
 
 function ResortRuns({resort,day,detected=false}) {
@@ -497,9 +517,6 @@ if(s.tab==='Simulator')v=h('div',null,h('h2',null,'Developer Tools'),h('div',{cl
           h('div',{className:'welcome-feature',key:label},icon(symbol),label))),
       b([h('span',{key:'icon'},icon('play')),'Start Ski Session'],
         ()=>dispatch({type:'start',device:'Automatic'}),'hot welcome-start'),
-      h('div',{className:'welcome-secondary'},
-        ...[['History','clock'],['Profile','user']].map(([tab,symbol])=>
-          h('button',{key:tab,onClick:()=>set('tab',tab)},icon(symbol),tab))),
       h(ResortLocationControls,{lookup})));
 }else{
   v=h('div',null,
@@ -516,7 +533,7 @@ const tabs=[['Session','skier'],['Runs','route'],['History','clock'],['Profile',
 return h('div',{className:welcome?'welcome-shell':'app-shell'+(recording?' recording-shell':'')},
   !welcome&&h('header',{className:'app-header'},brand()),
   h('main',{className:recording?'dark':''},v),
-  !welcome&&h('nav',{className:'nav','aria-label':'Main navigation'},
+  h('nav',{className:'nav','aria-label':'Main navigation'},
     ...tabs.map(([tab,symbol])=>h('button',{key:tab,onClick:()=>set('tab',tab),'aria-current':s.tab===tab||(s.tab==='HistoryDay'&&tab==='History')?'page':undefined},
       icon(symbol),tab))));
 }
