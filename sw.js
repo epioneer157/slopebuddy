@@ -1,6 +1,6 @@
-const CACHE = 'slope-v5-alpine';
+const CACHE = 'slope-v5.1-alpine';
 const APP_FILES = [
-  './', './index.html', './app.js?v=0.5.0', './styles.css?v=0.5.0',
+  './', './index.html', './app.js?v=0.5.1', './styles.css?v=0.5.1',
   './manifest.json', './icon.png', './ski-hero.webp', './alpine-header.webp', './trail-terrain.webp',
 ];
 

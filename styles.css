@@ -37,10 +37,16 @@ button svg, .stat svg, .welcome-feature svg, .status svg, .line svg, .run svg { 
   width: 100%; max-width: 530px; min-height: 100vh; min-height: 100dvh;
   margin-inline: auto; overflow: hidden;
 }
+html:has(.welcome-shell) { background: var(--snow); }
 .welcome-shell { position: relative; background: var(--snow); }
+@media (display-mode: standalone) {
+  .welcome-shell { min-height: 100vh; min-height: 100lvh; }
+}
 .welcome-shell::after {
-  content: ""; position: absolute; inset: auto 0 0; height: 76px; pointer-events: none;
-  background: url('alpine-header.webp') left bottom / 100% auto no-repeat;
+  content: ""; position: absolute; inset: auto 0 0;
+  height: calc(76px + env(safe-area-inset-bottom, 0px)); pointer-events: none;
+  background: linear-gradient(to top, var(--snow), transparent 24px),
+    url('alpine-header.webp') left bottom / 100% auto no-repeat;
   mask-image: radial-gradient(ellipse 72% 85% at 5% 105%, #0009, transparent);
 }
 .welcome-artwork { position: relative; background: #06428a; }

@@ -1,4 +1,4 @@
-const PROTOTYPE_VERSION='0.5.0';
+const PROTOTYPE_VERSION='0.5.1';
 async function refreshPrototype(force){
  if(force&&!window.confirm('Clear downloaded app files and reload? Ski history and preferences will be kept.'))return;
  try{
