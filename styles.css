@@ -138,10 +138,18 @@ html:has(.welcome-shell) { background: var(--snow); }
 .nav button[aria-current="page"] { color: #ff8913; }
 .nav button svg { width: 22px; height: 22px; }
 
-.recording-shell { color: #f4faff; background: radial-gradient(ellipse at center 200px, #104976 0%, #062b49 48%, #021b33 77%); }
-.recording-shell .app-header {
-  background-image: linear-gradient(#00295166 37%, #07528c30 61%, #07304c 100%), url('alpine-header.webp');
+.recording-shell {
+  position: relative; isolation: isolate; color: #f4faff;
+  background: radial-gradient(ellipse at center 200px, #104976 0%, #062b49 48%, #021b33 77%);
 }
+.recording-shell::before {
+  content: ""; position: absolute; inset: 0 0 auto; z-index: -1; pointer-events: none;
+  height: calc(166px + env(safe-area-inset-top));
+  background: linear-gradient(#00295166 15%, #07528c22 55%, #062b4977 90%),
+    url('alpine-header.webp') center bottom / 100% calc(100% + 95px) no-repeat;
+  mask-image: linear-gradient(#000 46%, #000d 62%, transparent);
+}
+.recording-shell .app-header { background: none; }
 .status {
   display: flex; align-items: center; gap: 10px; padding: 11px;
   background: linear-gradient(145deg,#113e5f,#041d32); border: 1px solid #4285b6;
