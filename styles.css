@@ -93,8 +93,11 @@ html:has(.welcome-shell) { background: var(--snow); }
   min-height: 57px; font-size: clamp(20px, 5.6vw, 29px); letter-spacing: -.025em;
 }
 .welcome-start svg { width: 27px; height: 27px; }
-.welcome-secondary { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 9px; }
-.welcome-secondary button { box-shadow: var(--tile-shadow); }
+.welcome-secondary { display: grid; gap: 8px; margin-top: 9px; }
+.welcome-secondary button {
+  display: flex; align-items: center; gap: 12px; width: 100%; padding-inline: 18px;
+  text-align: left; box-shadow: var(--tile-shadow);
+}
 
 .app-shell { background: linear-gradient(#c6e8ff, #edf7ff 245px, #e4f2fc); }
 .app-header {

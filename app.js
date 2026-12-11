@@ -1,4 +1,4 @@
-const PROTOTYPE_VERSION='0.5.12';
+const PROTOTYPE_VERSION='0.5.13';
 async function refreshPrototype(force){
  if(force&&!window.confirm('Clear downloaded app files and reload? Ski history and preferences will be kept.'))return;
  try{
@@ -358,8 +358,8 @@ if(s.tab==='Simulator')v=h('div',null,h('h2',null,'Developer Tools'),h('div',{cl
       b([h('span',{key:'icon'},icon('play')),'Start Ski Session'],
         ()=>dispatch({type:'start',device:'Automatic'}),'hot welcome-start'),
       h('div',{className:'welcome-secondary'},
-        b('History',()=>set('tab','History')),
-        b('Profile',()=>set('tab','Profile')))));
+        ...[['History','clock'],['Profile','user']].map(([tab,symbol])=>
+          h('button',{key:tab,onClick:()=>set('tab',tab)},icon(symbol),tab)))));
 }else{
   v=h('div',null,
     h('div',{className:'status'},icon(s.owner==='Watch'?'watch':'phone'),
