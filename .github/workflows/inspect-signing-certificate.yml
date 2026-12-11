@@ -1,0 +1,24 @@
+name: Inspect Apple signing certificate
+
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/inspect-signing-certificate.yml']
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Report public certificate metadata
+        env:
+          CERTIFICATE_BASE64: ${{ secrets.IOS_DISTRIBUTION_P12_BASE64 }}
+          CERTIFICATE_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_P12_PASSWORD }}
+        run: |
+          set -euo pipefail
+          : "${CERTIFICATE_BASE64:?Missing IOS_DISTRIBUTION_P12_BASE64}"
+          printf '%s' "$CERTIFICATE_BASE64" | base64 --decode \
+            | openssl pkcs12 -legacy -clcerts -nokeys -passin env:CERTIFICATE_PASSWORD \
+            | openssl x509 -noout -subject -enddate -serial
