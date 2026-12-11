@@ -1,0 +1,138 @@
+import CoreLocation
+import SwiftUI
+
+@MainActor
+final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
+    @Published private(set) var session: SkiSession?
+    @Published private(set) var history: [SkiSession] = []
+    @Published private(set) var authorization: CLAuthorizationStatus = .notDetermined
+    @Published private(set) var location: SkiFix?
+    @Published private(set) var candidates: [Resort] = []
+    @Published private(set) var resort: Resort?
+    @Published private(set) var recordingStatus = ""
+
+    private struct Store: Codable {
+        var active: SkiSession?
+        var history: [SkiSession]
+    }
+
+    private let manager = CLLocationManager()
+    private let storeURL = URL.applicationSupportDirectory.appending(path: "SkiSessions.json")
+    private var lastDetection: Date = .distantPast
+    private var locating = false
+
+    override init() {
+        super.init()
+        if let data = try? Data(contentsOf: storeURL), let stored = try? JSONDecoder().decode(Store.self, from: data) {
+            session = stored.active
+            history = stored.history
+            resort = stored.active?.resort
+        }
+        manager.delegate = self
+        manager.activityType = .fitness
+        manager.desiredAccuracy = kCLLocationAccuracyBest
+        manager.distanceFilter = 4
+        manager.pausesLocationUpdatesAutomatically = false
+        manager.showsBackgroundLocationIndicator = true
+    }
+
+    func start() {
+        guard session == nil else { return }
+        if authorization == .denied || authorization == .restricted {
+            recordingStatus = "Allow location access in Settings to record a ski session."
+            return
+        }
+        session = SkiSession()
+        session?.resort = resort
+        save()
+        resume()
+    }
+
+    func resume() {
+        guard session != nil else { return }
+        switch manager.authorizationStatus {
+        case .authorizedAlways, .authorizedWhenInUse:
+            manager.allowsBackgroundLocationUpdates = true
+            manager.startUpdatingLocation()
+            recordingStatus = "Waiting for a GPS fix…"
+        case .notDetermined:
+            manager.requestWhenInUseAuthorization()
+        default:
+            recordingStatus = "Allow location access in Settings to record a ski session."
+        }
+    }
+
+    func locate() {
+        locating = true
+        if manager.authorizationStatus == .notDetermined { manager.requestWhenInUseAuthorization() }
+        else if manager.authorizationStatus == .authorizedWhenInUse || manager.authorizationStatus == .authorizedAlways {
+            manager.requestLocation()
+        } else {
+            locating = false
+            recordingStatus = "Allow location access in Settings to identify the resort."
+        }
+    }
+
+    func choose(_ resort: Resort) {
+        self.resort = resort
+        candidates = []
+        session?.resort = resort
+        if session != nil { save() }
+    }
+
+    func end() {
+        guard var finished = session else { return }
+        manager.stopUpdatingLocation()
+        manager.allowsBackgroundLocationUpdates = false
+        finished.finishRun()
+        finished.endedAt = .now
+        history.insert(finished, at: 0)
+        session = nil
+        recordingStatus = ""
+        save()
+    }
+
+    private func save() {
+        do {
+            try FileManager.default.createDirectory(at: storeURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let data = try JSONEncoder().encode(Store(active: session, history: history))
+            try data.write(to: storeURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        } catch {
+            recordingStatus = "Could not save the current recording."
+        }
+    }
+
+    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        authorization = manager.authorizationStatus
+        if session != nil { resume() }
+        else if locating, authorization != .notDetermined { locate() }
+        else if authorization == .authorizedWhenInUse || authorization == .authorizedAlways { locate() }
+    }
+
+    func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        for item in locations.sorted(by: { $0.timestamp < $1.timestamp }) {
+            guard CLLocationCoordinate2DIsValid(item.coordinate), item.horizontalAccuracy > 0,
+                  item.horizontalAccuracy <= 90, abs(item.timestamp.timeIntervalSinceNow) < 90 else { continue }
+            let fix = SkiFix(latitude: item.coordinate.latitude, longitude: item.coordinate.longitude,
+                elevation: item.altitude, speed: max(0, item.speed), time: item.timestamp,
+                accuracy: item.horizontalAccuracy, verticalAccuracy: item.verticalAccuracy)
+            location = fix
+            if session != nil { session?.record(fix) }
+            if (locating || resort == nil && fix.time.timeIntervalSince(lastDetection) >= 20) {
+                lastDetection = fix.time
+                candidates = Resort.nearby(fix)
+                if candidates.count == 1, let match = candidates.first { choose(match) }
+                locating = false
+            }
+        }
+        if session != nil, let fix = session?.lastFix {
+            recordingStatus = fix.time.formatted(date: .omitted, time: .standard)
+            save()
+        }
+    }
+
+    func locationManager(_ manager: CLLocationManager, didFailWithError error: any Error) {
+        locating = false
+        recordingStatus = "Waiting for a usable location…"
+    }
+}

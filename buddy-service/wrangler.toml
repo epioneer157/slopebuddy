@@ -1,0 +1,10 @@
+name = "slopebuddy-sessions"
+main = "worker.mjs"
+compatibility_date = "2025-06-01"
+
+[durable_objects]
+bindings = [{ name = "GROUPS", class_name = "SkiGroup" }]
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["SkiGroup"]

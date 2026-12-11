@@ -1,0 +1,81 @@
+import Foundation
+
+struct Resort: Codable, Identifiable, Equatable {
+    let name: String
+    let latitude: Double
+    let longitude: Double
+    let radius: Double
+    let key: String?
+
+    var id: String { key ?? name }
+    var officialMap: URL? {
+        guard key == "sugar" else { return nil }
+        return URL(string: "https://skisugar.com/wp-content/uploads/2024/06/WinterTrailmap2024-v4.jpg")
+    }
+    static let sugar = Resort(name: "Sugar Mountain Resort", latitude: 36.1299,
+        longitude: -81.8634, radius: 1900, key: "sugar")
+
+    private struct Catalog: Decodable { let areas: [Area] }
+    private struct Area: Decodable {
+        let resort: Resort
+        let rings: [[Double]]
+
+        init(from decoder: Decoder) throws {
+            var fields = try decoder.unkeyedContainer()
+            let name = try fields.decode(String.self)
+            let x = try fields.decode(Double.self)
+            let y = try fields.decode(Double.self)
+            let radius = try fields.decode(Double.self)
+            let key = try fields.decodeIfPresent(String.self)
+            rings = try fields.decode([[Double]].self)
+            resort = Resort(name: name, latitude: y, longitude: x, radius: radius, key: key)
+        }
+
+        func distance(from fix: SkiFix) -> Double {
+            let xScale = 111_195 * cos(resort.latitude * .pi / 180)
+            let delta = (fix.longitude - resort.longitude + 540).truncatingRemainder(dividingBy: 360) - 180
+            let x = delta * xScale
+            let y = (fix.latitude - resort.latitude) * 111_195
+            let centerDistance = hypot(x, y)
+            guard !rings.isEmpty, centerDistance <= resort.radius + 2500 else {
+                return max(0, centerDistance - resort.radius)
+            }
+            var nearest = Double.infinity
+            for ring in rings where ring.count >= 6 {
+                var inside = false
+                var previous = ring.count - 2
+                for index in stride(from: 0, to: ring.count, by: 2) {
+                    let ax = ring[previous] * xScale / 10_000
+                    let ay = ring[previous + 1] * 111_195 / 10_000
+                    let bx = ring[index] * xScale / 10_000
+                    let by = ring[index + 1] * 111_195 / 10_000
+                    if (ay > y) != (by > y), x < (bx - ax) * (y - ay) / (by - ay) + ax {
+                        inside.toggle()
+                    }
+                    let dx = bx - ax
+                    let dy = by - ay
+                    let fraction = min(1, max(0, ((x - ax) * dx + (y - ay) * dy) / max(1, dx * dx + dy * dy)))
+                    nearest = min(nearest, hypot(x - ax - fraction * dx, y - ay - fraction * dy))
+                    previous = index
+                }
+                if inside { return 0 }
+            }
+            return nearest
+        }
+    }
+
+    private static let areas: [Area] = {
+        guard let url = Bundle.main.url(forResource: "resort-catalog", withExtension: "json"),
+              let data = try? Data(contentsOf: url),
+              let catalog = try? JSONDecoder().decode(Catalog.self, from: data) else { return [] }
+        return catalog.areas
+    }()
+
+    static func nearby(_ fix: SkiFix) -> [Resort] {
+        let tolerance = min(1000, max(160, fix.accuracy + 90))
+        var names = Set<String>()
+        return areas.map { ($0.resort, $0.distance(from: fix)) }
+            .filter { $0.1 <= tolerance }.sorted { $0.1 < $1.1 }
+            .compactMap { names.insert($0.0.name.lowercased()).inserted ? $0.0 : nil }
+    }
+}

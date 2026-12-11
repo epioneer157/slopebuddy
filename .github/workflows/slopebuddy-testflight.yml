@@ -1,0 +1,81 @@
+name: SlopeBuddy TestFlight
+on:
+  push:
+    branches: [main]
+    paths: ["ios/**", ".github/workflows/slopebuddy-testflight.yml"]
+  workflow_dispatch:
+    inputs:
+      upload:
+        description: Archive and upload to TestFlight
+        type: boolean
+        default: true
+permissions:
+  contents: read
+jobs:
+  build:
+    defaults:
+      run:
+        working-directory: ios
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate Xcode project
+        run: |
+          brew install xcodegen
+          bash generate-project.sh
+      - name: Compile simulator app
+        run: xcodebuild -project SlopeBuddy.xcodeproj -scheme SlopeBuddy -configuration Debug -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+      - name: Archive and upload to TestFlight
+        if: ${{ (github.event_name == 'workflow_dispatch' && inputs.upload) || (github.event_name == 'push' && vars.SLOPEBUDDY_AUTO_UPLOAD == 'true') }}
+        env:
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+          KEY_P8: ${{ secrets.ASC_PRIVATE_KEY }}
+          DIST_P12: ${{ secrets.IOS_DISTRIBUTION_P12_BASE64 }}
+          DIST_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_P12_PASSWORD }}
+          APP_PROFILE: ${{ secrets.SLOPEBUDDY_APPSTORE_PROFILE_BASE64 }}
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+          BUDDY_URL: ${{ vars.SLOPEBUDDY_BUDDY_SERVICE_URL }}
+        run: |
+          set -euo pipefail
+          : "${KEY_ID:?Configure ASC_KEY_ID}" "${ISSUER:?Configure ASC_ISSUER_ID}" "${KEY_P8:?Configure ASC_PRIVATE_KEY}" "${TEAM:?Configure APPLE_TEAM_ID}"
+          umask 077
+          key="$RUNNER_TEMP/AuthKey_$KEY_ID.p8"
+          printf '%s\n' "$KEY_P8" > "$key"
+          trap 'rm -f "$key"' EXIT
+          auth=(-allowProvisioningUpdates -authenticationKeyPath "$key" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER")
+          archive="$RUNNER_TEMP/SlopeBuddy.xcarchive"
+          archive_signing=("${auth[@]}")
+          options="$RUNNER_TEMP/export.plist"
+          /usr/bin/plutil -create xml1 "$options"
+          /usr/bin/plutil -insert method -string app-store-connect "$options"
+          /usr/bin/plutil -insert destination -string upload "$options"
+          /usr/bin/plutil -insert teamID -string "$TEAM" "$options"
+          if [[ -n "$DIST_P12" || -n "$APP_PROFILE" ]]; then
+            : "${DIST_P12:?Missing iOS distribution certificate}" "${APP_PROFILE:?Missing SlopeBuddy App Store profile}"
+            signing="$RUNNER_TEMP/slopebuddy-signing"
+            mkdir -m 700 "$signing"
+            keychain="$signing/distribution.keychain-db"
+            password="$(openssl rand -hex 24)"
+            trap 'rm -f "$key"; security delete-keychain "$keychain" || true; rm -rf "$signing"' EXIT
+            printf '%s' "$DIST_P12" | base64 -D > "$signing/id.p12"
+            printf '%s' "$APP_PROFILE" | base64 -D > "$signing/profile.mobileprovision"
+            security create-keychain -p "$password" "$keychain"
+            security unlock-keychain -p "$password" "$keychain"
+            security import "$signing/id.p12" -k "$keychain" -P "$DIST_PASSWORD" -T /usr/bin/codesign
+            security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
+            security list-keychains -d user -s "$keychain" "$HOME/Library/Keychains/login.keychain-db"
+            security cms -D -i "$signing/profile.mobileprovision" > "$signing/profile.plist"
+            uuid="$(plutil -extract UUID raw "$signing/profile.plist")"
+            profiles="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
+            mkdir -p "$profiles"
+            cp "$signing/profile.mobileprovision" "$profiles/$uuid.mobileprovision"
+            plutil -insert signingStyle -string manual "$options"
+            fingerprint="$(python3 -c 'import hashlib, plistlib, sys; print(hashlib.sha1(plistlib.loads(open(sys.argv[1], "rb").read())["DeveloperCertificates"][0]).hexdigest().upper())' "$signing/profile.plist")"
+            archive_signing=(CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="$fingerprint" PROVISIONING_PROFILE_SPECIFIER="$uuid")
+            plutil -insert signingCertificate -string "$fingerprint" "$options"
+            /usr/libexec/PlistBuddy -c 'Add :provisioningProfiles dict' "$options"
+            /usr/libexec/PlistBuddy -c "Add :provisioningProfiles:com.epioneer.slopebuddy string $uuid" "$options"
+          fi
+          xcodebuild -project SlopeBuddy.xcodeproj -scheme SlopeBuddy -configuration Release -destination 'generic/platform=iOS' -archivePath "$archive" DEVELOPMENT_TEAM="$TEAM" CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" BUDDY_SERVICE_URL="$BUDDY_URL" "${archive_signing[@]}" archive
+          xcodebuild -exportArchive -archivePath "$archive" -exportOptionsPlist "$options" -exportPath "$RUNNER_TEMP/export" "${auth[@]}"
