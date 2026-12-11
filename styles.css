@@ -282,3 +282,36 @@ html:has(.map-dialog[open]) { overflow: hidden; }
 .terrain-map-title { margin-top: 8px; }
 .resort-terrain-tiles { aspect-ratio: 3/2; overflow: hidden; background: #d4e8f2; }
 .resort-terrain-tiles img { position: absolute; max-width: none; aspect-ratio: auto; }
+
+html:has(.buddy-picker[open]) { overflow: hidden; }
+.buddy-picker {
+  width: min(calc(100% - 32px), 410px); max-height: calc(100dvh - 42px);
+  padding: 22px; border: 1px solid #bcdef2; border-radius: 18px;
+  background: #f2faff; color: var(--ink); box-shadow: 0 12px 44px #06284255;
+}
+.buddy-picker::backdrop { background: #02233b9c; }
+.buddy-picker h2 { margin: 4px 45px 16px 0; font-size: 1.35rem; }
+.buddy-picker-close { position: absolute; top: 10px; right: 10px; }
+.buddy-options { display: grid; gap: 6px; padding: 0; margin: 0 0 12px; border: 0; }
+.buddy-options legend { padding: 0; margin-bottom: 8px; color: #345b78; font-size: .875rem; }
+.buddy-options label {
+  display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 6px 10px;
+  border-radius: 8px; background: #dff0fc; font-weight: 700;
+}
+.buddy-options input { width: 20px; height: 20px; accent-color: #0765a8; }
+.buddy-picker-actions, .buddy-reply-actions { display: flex; gap: 8px; }
+.buddy-picker-actions button, .buddy-reply-actions button { flex: 1; }
+.buddy-invitations h3, .buddy-group h3 { margin: 0 0 8px; }
+.buddy-invitation + .buddy-invitation { margin-top: 10px; border-top: 1px solid #bfdff2; padding-top: 10px; }
+.buddy-invitation p { margin: 0 0 8px; }
+.buddy-reply-actions button:first-child { background: #07568f; color: #fff; }
+.buddy-group p { margin: 6px 0 0; font-size: .84rem; color: #345b78; }
+.buddy-group ul { display: grid; gap: 4px; list-style: none; margin: 0; padding: 0; }
+.buddy-group li { display: flex; justify-content: space-between; gap: 12px; font-size: .88rem; }
+.buddy-group li span { color: #345b78; }
+.buddy-inbox-link { margin-top: 8px; }
+.nav button { position: relative; }
+.buddy-inbox-dot {
+  position: absolute; top: 5px; left: calc(50% + 10px); width: 8px; height: 8px;
+  border: 1px solid #07314e; border-radius: 50%; background: #25f5ad;
+}
