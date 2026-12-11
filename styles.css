@@ -107,8 +107,12 @@ html:has(.welcome-shell) { background: var(--snow); }
 .app-header {
   position: relative; display: grid; place-content: center; min-height: calc(94px + env(safe-area-inset-top));
   padding: calc(8px + env(safe-area-inset-top)) 18px 18px;
-  background: linear-gradient(#002a5a38 36%, #087bc800 65%, #c6e8ff 100%),
+}
+.app-shell:not(.recording-shell) .app-header::before {
+  content: ""; position: absolute; inset: 0 0 -27px; pointer-events: none;
+  background: linear-gradient(#002a5a38 35%, #087bc800 59%, #d9effb88 80%),
     #105b94 url('alpine-header.webp') center 68% / 100% auto no-repeat;
+  mask-image: linear-gradient(#000 56%, #000a 72%, transparent);
 }
 .app-header .brand { font-size: clamp(28px, 8vw, 40px); }
 .app-shell main { position: relative; padding: 0 15px calc(84px + env(safe-area-inset-bottom)); }
@@ -144,12 +148,11 @@ html:has(.welcome-shell) { background: var(--snow); }
 }
 .recording-shell::before {
   content: ""; position: absolute; inset: 0 0 auto; z-index: -1; pointer-events: none;
-  height: calc(166px + env(safe-area-inset-top));
+  height: calc(186px + env(safe-area-inset-top));
   background: linear-gradient(#00295166 15%, #07528c22 55%, #062b4977 90%),
-    url('alpine-header.webp') center bottom / 100% calc(100% + 95px) no-repeat;
-  mask-image: linear-gradient(#000 46%, #000d 62%, transparent);
+    url('alpine-header.webp') center bottom / 100% calc(100% + 115px) no-repeat;
+  mask-image: linear-gradient(#000 44%, #000d 58%, transparent);
 }
-.recording-shell .app-header { background: none; }
 .status {
   display: flex; align-items: center; gap: 10px; padding: 11px;
   background: linear-gradient(145deg,#113e5f,#041d32); border: 1px solid #4285b6;
@@ -215,10 +218,13 @@ select { min-height: 44px; border: 1px solid #a8cfe9; border-radius: 9px; backgr
 .map-toggle button[aria-pressed="true"] { background: #07568f; color: #fff; box-shadow: 0 2px 4px #17497136; }
 .sugar-terrain { background: #d4e8f2; }
 .official-terrain img { aspect-ratio: 806/1200; }
-.terrain-window { overflow: hidden; touch-action: none; user-select: none; }
-.terrain-window[data-zoomed="true"] { cursor: grab; }
-.terrain-window[data-zoomed="true"]:active { cursor: grabbing; }
-.terrain-layer { transform-origin: top left; }
+.terrain-window {
+  display: grid; place-items: center; overflow: hidden; touch-action: pan-y;
+  user-select: none; background: #d4e8f2;
+}
+.terrain-window[data-adjusted="true"] { touch-action: none; cursor: grab; }
+.terrain-window[data-adjusted="true"]:active { cursor: grabbing; }
+.terrain-layer { width: 100%; transform-origin: center; }
 .terrain-layer img { -webkit-user-drag: none; }
 .terrain-layer svg { pointer-events: none; }
 .terrain-tools {
@@ -228,7 +234,24 @@ select { min-height: 44px; border: 1px solid #a8cfe9; border-radius: 9px; backgr
 .terrain-tools button {
   min-width: 44px; background: #f6fbff; color: #124f79; box-shadow: var(--tile-shadow);
 }
-.terrain-tools button:last-child { margin-left: auto; font-size: .875rem; }
+.terrain-tools .map-reset, .terrain-tools .map-fullscreen-toggle { font-size: .875rem; }
+.map-fullscreen-toggle { margin-left: auto; white-space: nowrap; }
+html:has(.map-dialog[open]) { overflow: hidden; }
+.map-dialog[open] {
+  display: flex; flex-direction: column; inset: 0; margin: 0; border: 0;
+  width: 100%; max-width: none; height: 100vh; height: 100dvh; max-height: none;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  background: #e3f2fc; color: var(--ink); overflow: hidden;
+}
+.map-dialog-header {
+  display: flex; flex: none; justify-content: space-between; align-items: center;
+  gap: 10px; padding: 6px 12px;
+}
+.map-dialog .terrain-window {
+  flex: 1; min-height: 0; container-type: size; touch-action: none;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+.map-dialog .terrain-layer { width: min(100cqw, calc(100cqh * var(--map-aspect))); }
 .sugar-demo figcaption a { color: #145b8b; }
 .sugar-run {
   display: grid; grid-template-columns: 12px minmax(0, 1fr) auto auto; gap: 9px;

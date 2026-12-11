@@ -1,4 +1,4 @@
-const PROTOTYPE_VERSION='0.5.10';
+const PROTOTYPE_VERSION='0.5.11';
 async function refreshPrototype(force){
  if(force&&!window.confirm('Clear downloaded app files and reload? Ski history and preferences will be kept.'))return;
  try{
@@ -70,26 +70,66 @@ function trailMap(runs) {
 
 const sugarOfficialMap='https://skisugar.com/wp-content/uploads/2024/06/WinterTrailmap2024-v4.jpg';
 
-const terrainFit={zoom:1,x:0,y:0};
-const terrainMaxZoom=4;
+const mapFit={zoom:1,x:0,y:0,angle:0};
+const mapMaxZoom=4;
+const clamp=(value,min,max)=>Math.min(max,Math.max(min,value));
 
-function ZoomableTerrain({children}) {
-  const [position,setPosition]=React.useState(terrainFit);
-  const current=React.useRef(terrainFit);
+function constrainMap(position,window,layer) {
+  const {zoom,angle}=position;
+  const width=layer.offsetWidth,height=layer.offsetHeight;
+  const cos=Math.abs(Math.cos(angle)),sin=Math.abs(Math.sin(angle));
+  const maxX=Math.max(0,((width*cos+height*sin)*zoom-window.clientWidth)/(2*width));
+  const maxY=Math.max(0,((width*sin+height*cos)*zoom-window.clientHeight)/(2*height));
+  return {...position,x:clamp(position.x,-maxX,maxX),y:clamp(position.y,-maxY,maxY)};
+}
+
+function MapViewer({children,label,rotatable,aspect}) {
+  const [position,setPosition]=React.useState(mapFit);
+  const [fullScreen,setFullScreen]=React.useState(false);
+  const current=React.useRef(mapFit);
+  const viewport=React.useRef(null);
+  const layer=React.useRef(null);
+  const dialog=React.useRef(null);
+  const fullScreenButton=React.useRef(null);
   const fingers=React.useRef(new Map());
-  const limit=(value,min,max)=>Math.min(max,Math.max(min,value));
+  const wasFullScreen=React.useRef(false);
 
-  function transform(zoom,from,to) {
+  React.useLayoutEffect(()=>{
+    if(fullScreen)dialog.current.showModal();
+    else if(wasFullScreen.current)fullScreenButton.current.focus();
+    wasFullScreen.current=fullScreen;
+    fingers.current.clear();
+    const observer=new ResizeObserver(()=>{
+      if(!layer.current?.offsetWidth||!layer.current.offsetHeight)return;
+      const next=constrainMap(current.current,viewport.current,layer.current);
+      if(next.x!==current.current.x||next.y!==current.current.y){
+        current.current=next;
+        setPosition(next);
+      }
+    });
+    observer.observe(viewport.current);
+    observer.observe(layer.current);
+    return()=>observer.disconnect();
+  },[fullScreen]);
+
+  function update(next) {
+    current.current=constrainMap(next,viewport.current,layer.current);
+    setPosition(current.current);
+  }
+
+  function transform(zoom,turn,from,to) {
     const previous=current.current;
-    const nextZoom=limit(zoom,1,terrainMaxZoom);
+    const width=layer.current.offsetWidth,height=layer.current.offsetHeight;
+    if(!width||!height)return;
+    const nextZoom=clamp(zoom,1,mapMaxZoom);
     const ratio=nextZoom/previous.zoom;
-    const next={
-      zoom:nextZoom,
-      x:limit(to.x-(from.x-previous.x)*ratio,1-nextZoom,0),
-      y:limit(to.y-(from.y-previous.y)*ratio,1-nextZoom,0),
-    };
-    current.current=next;
-    setPosition(next);
+    const cos=Math.cos(turn),sin=Math.sin(turn);
+    // Keep the point under the gesture midpoint anchored while scaling and rotating.
+    const x=(from.x-previous.x*width)*ratio;
+    const y=(from.y-previous.y*height)*ratio;
+    const angle=previous.angle+turn;
+    update({zoom:nextZoom,angle:Math.atan2(Math.sin(angle),Math.cos(angle)),
+      x:(to.x-x*cos+y*sin)/width,y:(to.y-x*sin-y*cos)/height});
   }
 
   function pointerDown(event) {
@@ -100,10 +140,11 @@ function ZoomableTerrain({children}) {
 
   function measure(bounds) {
     const [first,second=first]=fingers.current.values();
+    const dx=second.x-first.x,dy=second.y-first.y;
     return {
-      x:((first.x+second.x)/2-bounds.left)/bounds.width,
-      y:((first.y+second.y)/2-bounds.top)/bounds.height,
-      distance:Math.max(1,Math.hypot(first.x-second.x,first.y-second.y)),
+      x:(first.x+second.x)/2-bounds.left-bounds.width/2,
+      y:(first.y+second.y)/2-bounds.top-bounds.height/2,
+      distance:Math.max(1,Math.hypot(dx,dy)),angle:Math.atan2(dy,dx),
     };
   }
 
@@ -113,29 +154,38 @@ function ZoomableTerrain({children}) {
     const before=measure(bounds);
     fingers.current.set(event.pointerId,{x:event.clientX,y:event.clientY});
     const after=measure(bounds);
-    transform(current.current.zoom*after.distance/before.distance,before,after);
+    transform(current.current.zoom*after.distance/before.distance,
+      rotatable?after.angle-before.angle:0,before,after);
   }
 
   function pointerEnd(event) {
     fingers.current.delete(event.pointerId);
   }
 
-  function zoomBy(factor) {
-    const center={x:0.5,y:0.5};
-    transform(current.current.zoom*factor,center,center);
+  function adjust(factor,turn=0) {
+    const center={x:0,y:0};
+    transform(current.current.zoom*factor,turn,center,center);
   }
 
-  return h(React.Fragment,null,
-    h('div',{className:'terrain-window','data-zoomed':position.zoom>1,
-      onPointerDown:pointerDown,onPointerMove:pointerMove,onPointerUp:pointerEnd,
-      onPointerCancel:pointerEnd,onLostPointerCapture:pointerEnd},
-      h('div',{className:'terrain-layer',style:{
-        transform:'translate('+position.x*100+'%, '+position.y*100+'%) scale('+position.zoom+')',
-      }},children)),
-    h('div',{className:'terrain-tools',role:'group','aria-label':'Terrain map zoom'},
-      h('button',{'aria-label':'Zoom out',disabled:position.zoom<=1,onClick:()=>zoomBy(1/1.5)},'−'),
-      h('button',{'aria-label':'Zoom in',disabled:position.zoom>=terrainMaxZoom,onClick:()=>zoomBy(1.5)},'+'),
-      h('button',{disabled:position.zoom<=1,onClick:()=>transform(1,{x:0,y:0},{x:0,y:0})},'Reset map')));
+  const adjusted=position.zoom>1||Math.abs(position.angle)>.001;
+  const map=h('div',{className:'terrain-window',ref:viewport,'data-adjusted':adjusted,
+    onPointerDown:pointerDown,onPointerMove:pointerMove,onPointerUp:pointerEnd,
+    onPointerCancel:pointerEnd,onLostPointerCapture:pointerEnd},
+    h('div',{className:'terrain-layer',ref:layer,style:{
+      '--map-aspect':aspect,
+      transform:'translate('+position.x*100+'%, '+position.y*100+'%) rotate('+position.angle+'rad) scale('+position.zoom+')',
+    }},children));
+  const controls=h('div',{className:'terrain-tools',role:'group','aria-label':label+' controls'},
+    h('button',{'aria-label':'Zoom out',disabled:position.zoom<=1,onClick:()=>adjust(1/1.5)},'−'),
+    h('button',{'aria-label':'Zoom in',disabled:position.zoom>=mapMaxZoom,onClick:()=>adjust(1.5)},'+'),
+    rotatable&&h('button',{'aria-label':'Rotate map 90 degrees clockwise',onClick:()=>adjust(1,Math.PI/2)},'↻'),
+    h('button',{className:'map-reset',disabled:!adjusted,onClick:()=>update(mapFit)},'Reset map'),
+    !fullScreen&&h('button',{className:'map-fullscreen-toggle',ref:fullScreenButton,onClick:()=>setFullScreen(true)},'Full screen'));
+
+  return fullScreen?h('dialog',{className:'map-dialog',ref:dialog,'aria-label':label,onClose:()=>setFullScreen(false)},
+    h('div',{className:'map-dialog-header'},h('strong',null,label),
+      h('button',{autoFocus:true,onClick:()=>dialog.current.close()},'Done')),
+    map,controls):h(React.Fragment,null,map,controls);
 }
 
 function SugarMountainDemo({openSimulator}) {
@@ -170,7 +220,8 @@ function SugarMountainDemo({openSimulator}) {
         h('button',{key,onClick:()=>{setOfficialUnavailable(false);setView(key)},'aria-pressed':view===key},label))),
     h('figure',{className:'trail-map'},
       official&&officialUnavailable?h('p',{className:'empty',role:'status'},'The resort’s map could not load. You can still view all three runs on Terrain Map.'):
-      official?map:h(ZoomableTerrain,null,map),
+      h(MapViewer,{key:view,label:official?'Official Trail Map':'Terrain Map',
+        rotatable:!official,aspect:official?806/1200:1.5},map),
       official?h('figcaption',null,'Simulated tracks traced on the illustration · ',
         h('a',{href:'https://skisugar.com/trailmap/',target:'_blank',rel:'noopener'},'Sugar Mountain Resort')):
       h('figcaption',null,'Simulated tracks · Map data ',
