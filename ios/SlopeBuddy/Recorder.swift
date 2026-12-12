@@ -15,6 +15,7 @@ final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
     private struct Store: Codable {
         var active: SkiSession?
         var history: [SkiSession]
+        var paused: Bool?
     }
 
     private let manager = CLLocationManager()
@@ -25,6 +26,7 @@ final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
         return manager
     }()
     private var requestingSharingLocation = false
+    private var sharingLocation = false
     private let storeURL = URL.applicationSupportDirectory.appending(path: "SkiSessions.json")
     private var lastDetection: Date = .distantPast
     private var locating = false
@@ -36,6 +38,7 @@ final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
             session = stored.active
             history = stored.history
             resort = stored.active?.resort
+            paused = stored.active != nil && stored.paused == true
         }
         manager.delegate = self
         manager.activityType = .fitness
@@ -53,7 +56,7 @@ final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
     private func importWatchSession(_ recording: SkiSession) -> Bool {
         guard let updated = WatchTransfer.inserting(recording, into: history) else { return true }
         do {
-            try write(Store(active: session, history: updated))
+            try write(Store(active: session, history: updated, paused: paused))
             history = updated
             return true
         } catch {
@@ -75,9 +78,10 @@ final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
 
     func resume() {
-        guard session != nil, !paused else { return }
+        guard session != nil, !paused || sharingLocation else { return }
         switch manager.authorizationStatus {
         case .authorizedAlways, .authorizedWhenInUse:
+            manager.distanceFilter = paused ? kCLDistanceFilterNone : 4
             manager.allowsBackgroundLocationUpdates = true
             manager.startUpdatingLocation()
             recordingStatus = "Waiting for a GPS fix…"
@@ -99,8 +103,17 @@ final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
         }
     }
 
+    func setBuddySharing(_ enabled: Bool) {
+        guard sharingLocation != enabled else { return }
+        sharingLocation = enabled
+        if paused {
+            if enabled { resume() }
+            else { stopLocationUpdates() }
+        }
+    }
+
     func requestSharingLocation() {
-        guard !requestingSharingLocation, session != nil, !paused,
+        guard !requestingSharingLocation, session != nil, sharingLocation,
               authorization == .authorizedAlways || authorization == .authorizedWhenInUse else { return }
         // The recording manager filters by distance. Get a fresh fix while stopped
         // without changing which samples feed downhill run detection.
@@ -119,19 +132,21 @@ final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
         guard session != nil else { return }
         paused.toggle()
         if paused {
-            manager.stopUpdatingLocation()
-            manager.allowsBackgroundLocationUpdates = false
-            session?.finishRun()
-            save()
-        } else {
-            resume()
+            session?.pauseTracking()
+            if !sharingLocation { stopLocationUpdates() }
         }
+        resume()
+        save()
+    }
+
+    private func stopLocationUpdates() {
+        manager.stopUpdatingLocation()
+        manager.allowsBackgroundLocationUpdates = false
     }
 
     func end() {
         guard var finished = session else { return }
-        manager.stopUpdatingLocation()
-        manager.allowsBackgroundLocationUpdates = false
+        stopLocationUpdates()
         finished.finishRun()
         finished.endedAt = .now
         history.insert(finished, at: 0)
@@ -143,7 +158,7 @@ final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
 
     private func save() {
         do {
-            try write(Store(active: session, history: history))
+            try write(Store(active: session, history: history, paused: paused))
         } catch {
             recordingStatus = "Could not save the current recording."
         }
@@ -165,7 +180,7 @@ final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         if manager !== self.manager {
             requestingSharingLocation = false
-            guard session != nil, !paused,
+            guard session != nil, sharingLocation,
                   let fix = locations.compactMap(skiFix).max(by: { $0.time < $1.time }),
                   fix.accuracy <= 45, abs(fix.time.timeIntervalSinceNow) < 30,
                   fix.time >= (location?.time ?? .distantPast) else { return }
@@ -184,7 +199,7 @@ final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
                 locating = false
             }
         }
-        if session != nil, let fix = session?.lastFix {
+        if !paused, let fix = session?.lastFix {
             recordingStatus = fix.time.formatted(date: .omitted, time: .standard)
             save()
         }

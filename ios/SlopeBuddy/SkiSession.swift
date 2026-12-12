@@ -25,19 +25,31 @@ struct SkiRun: Codable, Identifiable {
     private(set) var distance = 0.0
     private(set) var vertical = 0.0
     private(set) var topSpeed = 0.0
+    private var segmentStarts: [Int]?
     private var high = -Double.greatestFiniteMagnitude
 
-    enum CodingKeys: String, CodingKey { case fixes, distance, vertical, topSpeed, high }
+    enum CodingKeys: String, CodingKey { case fixes, distance, vertical, topSpeed, high, segmentStarts }
+
+    var segments: [ArraySlice<SkiFix>] {
+        let starts = [0] + (segmentStarts ?? [])
+        let ends = starts.dropFirst() + [fixes.count]
+        return zip(starts, ends).map { start, end in fixes[start..<end] }
+    }
 
     var duration: TimeInterval {
-        guard let first = fixes.first, let last = fixes.last else { return 0 }
-        return last.time.timeIntervalSince(first.time)
+        segments.reduce(0) { total, segment in
+            guard let first = segment.first, let last = segment.last else { return total }
+            return total + last.time.timeIntervalSince(first.time)
+        }
     }
 
     var isRun: Bool { vertical >= 15 && distance >= 40 && duration >= 10 }
 
-    mutating func append(_ fix: SkiFix, elevation: Double) {
-        if let last = fixes.last {
+    mutating func append(_ fix: SkiFix, elevation: Double, startsSegment: Bool = false) {
+        if startsSegment, !fixes.isEmpty {
+            if segmentStarts == nil { segmentStarts = [] }
+            segmentStarts?.append(fixes.count)
+        } else if let last = fixes.last {
             let step = last.distance(to: fix)
             if step >= 3 { distance += step }
         }
@@ -59,6 +71,7 @@ struct SkiSession: Codable, Identifiable {
     private var recent: [SkiFix] = []
     private var low: SkiFix?
     private var lowElevation = Double.greatestFiniteMagnitude
+    private var startNewSegment: Bool?
 
     init(startedAt: Date = .now) {
         id = UUID()
@@ -77,7 +90,7 @@ struct SkiSession: Codable, Identifiable {
         if let last = lastFix {
             let elapsed = fix.time.timeIntervalSince(last.time)
             guard elapsed > 0 else { return }
-            if elapsed > 45 { finishRun(); recent.removeAll() }
+            if elapsed > 45 { pauseTracking() }
             else if last.distance(to: fix) > 50 * elapsed + fix.accuracy + last.accuracy { return }
         }
         lastFix = fix
@@ -97,17 +110,29 @@ struct SkiSession: Codable, Identifiable {
             return
         }
 
-        if elevation < lowElevation - 2 {
-            for sample in recent where sample.time > (current.fixes.last?.time ?? startedAt) && sample.time < fix.time {
-                current.append(sample, elevation: lowElevation)
-            }
-            current.append(fix, elevation: elevation)
-            low = fix
-            lowElevation = elevation
-        } else if let low, elevation - lowElevation >= 15 || fix.time.timeIntervalSince(low.time) >= 65 {
+        if let low, elevation - lowElevation >= 15, low.distance(to: fix) >= 25 {
             finishRun()
             recent = [fix]
+        } else if elevation < lowElevation - 2 {
+            let wasStopped = low.map { fix.time.timeIntervalSince($0.time) > 45 } ?? false
+            var startsSegment = startNewSegment == true || wasStopped
+            if !wasStopped || startNewSegment == true {
+                let lastRecorded = current.fixes.last?.time ?? startedAt
+                for sample in recent where sample.time > lastRecorded && sample.time < fix.time {
+                    current.append(sample, elevation: lowElevation, startsSegment: startsSegment)
+                    startsSegment = false
+                }
+            }
+            current.append(fix, elevation: elevation, startsSegment: startsSegment)
+            startNewSegment = nil
+            low = fix
+            lowElevation = elevation
         }
+    }
+
+    mutating func pauseTracking() {
+        recent.removeAll()
+        startNewSegment = current.fixes.isEmpty ? nil : true
     }
 
     mutating func finishRun() {
@@ -115,5 +140,6 @@ struct SkiSession: Codable, Identifiable {
         current = SkiRun()
         low = nil
         lowElevation = .greatestFiniteMagnitude
+        startNewSegment = nil
     }
 }

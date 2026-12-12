@@ -41,3 +41,35 @@ guard let history = WatchTransfer.inserting(imported, into: [newer]) else {
 precondition(history.map(\.id) == [newer.id, day.id], "Import offline days by completion date")
 precondition(WatchTransfer.inserting(imported, into: history) == nil, "Retrying transfer must not duplicate history")
 print("Validated Watch import, route round-trip, history ordering, and duplicate protection")
+
+var stopped = SkiSession(startedAt: start)
+for second in 0...42 { stopped.record(sample(second, 1580 - Double(second) * 2, speed: 12)) }
+precondition(stopped.visibleRuns.count == 1)
+for second in 43...158 {
+    let standing = sample(42, 1496, speed: 0)
+    stopped.record(SkiFix(latitude: standing.latitude, longitude: standing.longitude,
+        elevation: standing.elevation + Double(second % 5) - 2, speed: 0,
+        time: start.addingTimeInterval(Double(second)), accuracy: 6, verticalAccuracy: 8))
+}
+precondition(stopped.runs.isEmpty && stopped.visibleRuns.count == 1, "A long stop must keep the descent open")
+for second in 159...201 { stopped.record(sample(second - 116, 1496 - Double(second - 158) * 2, speed: 12).at(second)) }
+stopped.finishRun()
+precondition(stopped.runs.count == 1 && stopped.runs[0].segments.count == 2, "Continuing downhill after a stop is one run")
+precondition(stopped.runs[0].duration < 110, "Stopped minutes must not count as downhill time")
+
+var paused = SkiSession(startedAt: start)
+for second in 0...42 { paused.record(sample(second, 1580 - Double(second) * 2, speed: 12)) }
+paused.pauseTracking()
+paused = try JSONDecoder().decode(SkiSession.self, from: JSONEncoder().encode(paused))
+for second in 150...192 { paused.record(sample(second - 107, 1496 - Double(second - 149) * 2, speed: 12).at(second)) }
+precondition(paused.visibleRuns.count == 1 && paused.current.segments.count == 2, "An app pause and GPS gap must preserve the run")
+for second in 193...245 { paused.record(sample(second - 107, 1408 + Double(second - 192) * 3, speed: 4).at(second)) }
+precondition(paused.runs.count == 1 && paused.current.fixes.isEmpty, "A sustained climb after resuming should still finish the run")
+print("Validated stationary stops, recording pause, GPS gaps, and uphill run separation")
+
+private extension SkiFix {
+    func at(_ second: Int) -> SkiFix {
+        SkiFix(latitude: latitude, longitude: longitude, elevation: elevation, speed: speed,
+               time: start.addingTimeInterval(Double(second)), accuracy: accuracy, verticalAccuracy: verticalAccuracy)
+    }
+}

@@ -209,11 +209,13 @@ function ResortRuns({resort,day,detected=false,buddies,nativeMap}) {
   const official=view==='official';
   const [width,height]=official?resort.dimensions:[400,266.667];
   const mapAlt=official?resort.name+' official trail map':'Terrain map of '+resort.name;
-  const map=!official&&nativeMap?h(NativeTerrainImage,{...nativeMap,match:nativeMap.match,art:resort===skiResorts.sugar?resort.terrain:undefined}):h('div',{className:'terrain sugar-terrain'},
+  const officialProjection=official&&nativeMap?nativeOfficialProjection(nativeMap.match.key):null;
+  const map=!official&&nativeMap?h(NativeTerrainImage,nativeMap):h('div',{className:'terrain sugar-terrain'},
     h('img',{key:official?officialSource:view,src:official?officialSource:resort.terrain,alt:mapAlt,draggable:false,
       style:{aspectRatio:width+'/'+height},referrerPolicy:official?'no-referrer':undefined,
       onError:official?()=>{discardResortMap(resort.official);setOfficialUnavailable(true);setView('terrain')}:undefined}),
     h('svg',{viewBox:'0 0 '+width+' '+height,'aria-hidden':true},
+      ...(officialProjection?nativeRunTracks(nativeMap.runs,officialProjection,width/400):[]),
       ...ordered.map(run=>{
         const track=official?run.officialPoints:run.points;
         const [startX,startY]=track[0];
@@ -244,9 +246,11 @@ function ResortRuns({resort,day,detected=false,buddies,nativeMap}) {
     h('figure',{className:'trail-map'},
       h(MapViewer,{key:view,label:official?'Official Trail Map':'Terrain Map',
         rotatable:!official,aspect:width/height},map),
-      official?h('figcaption',null,detected?'Official map · ':'Simulated tracks traced on the illustration · ',
+      official?h('figcaption',null,nativeMap?.runs.length?
+        (officialProjection?'Approximate GPS overlay · ':'Recorded routes are on Terrain Map · '):
+        detected?'Official map · ':'Simulated tracks traced on the illustration · ',
         h('a',{href:resort.source,target:'_blank',rel:'noopener'},resort.name)):
-      nativeMap?h(NativeTerrainCredit,{art:resort===skiResorts.sugar}):
+      nativeMap?h(NativeTerrainCredit,{art:nativeMap.art}):
       h('figcaption',null,detected?'Map data ':'Simulated tracks · Map data ',
         h('a',{href:'https://www.openstreetmap.org/copyright'},'© OpenStreetMap contributors'),
         ' · Terrain ',

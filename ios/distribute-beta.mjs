@@ -52,7 +52,7 @@ async function assign(group) {
 await assign(fieldTest);
 console.log("Verified build "+buildNumber+" in SlopeBuddy Field Test.");
 const notes=requireOK(await request("builds/"+build.id+"/betaBuildLocalizations"),"Read test notes");
-const watchNotes = "Install SlopeBuddy on your Watch from the iPhone TestFlight details. Record and end a Watch ski day away from the phone. Reconnect and verify it appears once in iPhone History with the full route. Add Ski Day Stats and Open SlopeBuddy to your watch face. Verify a phone-only ski day still records and saves.";
+const watchNotes = "On a downhill run, stop for over a minute, then continue downhill. Confirm it stays one run. Compare runs on Terrain Map and Official Trail Map in Runs and History, with the summit toward the top. With a buddy, pause recording and check that your pin stays visible. Use Stop Sharing to hide it and Share My Location to bring it back."
 const whatToTest=watchInternal ? watchNotes : "In Buddies, add a friend and share the one-time link by email, text, or QR. On a second iPhone, join the group. On both devices, start a session with buddies and check Find Buddies on Terrain Map. End and start another ski session to verify the group persists. Remove a friend to verify that either member can disconnect.";
 if(!notes.data.some(entry=>entry.attributes.locale.toLowerCase()==="en-us")){
   requireOK(await request("betaBuildLocalizations",{data:{type:"betaBuildLocalizations",attributes:{locale:"en-US",whatsNew:whatToTest},relationships:{build:{data:{type:"builds",id:build.id}}}}}),"Set beta test notes");

@@ -68,12 +68,13 @@ struct PrototypeView: UIViewRepresentable {
 
         private func setSharing(_ enabled: Bool) {
             UserDefaults.standard.set(enabled ? recorder.session?.id.uuidString : nil, forKey: "slope.friends.sharingSession")
+            recorder.setBuddySharing(sharing)
             if enabled { refreshBuddyLocation() }
             else { buddies.stopSharing() }
         }
 
         private func refreshBuddyLocation() {
-            guard sharing, !recorder.paused, buddies.selectedGroup != nil else { return }
+            guard sharing, buddies.selectedGroup != nil else { return }
             if let fix = recorder.location, buddies.canShare(fix) {
                 buddies.publish(fix)
             } else {
@@ -84,10 +85,11 @@ struct PrototypeView: UIViewRepresentable {
         init(recorder: Recorder) {
             self.recorder = recorder
             super.init()
+            recorder.setBuddySharing(sharing)
             Publishers.Merge3(recorder.objectWillChange, buddies.objectWillChange, maps.objectWillChange)
                 .sink { [weak self] _ in self?.scheduleSnapshot() }.store(in: &subscriptions)
             recorder.$location.compactMap { $0 }.removeDuplicates().sink { [weak self] fix in
-                guard let self, self.sharing, !self.recorder.paused else { return }
+                guard let self, self.sharing else { return }
                 self.buddies.publish(fix)
             }.store(in: &subscriptions)
             recorder.$resort.removeDuplicates().sink { [weak self] resort in
@@ -154,8 +156,7 @@ struct PrototypeView: UIViewRepresentable {
             case "end": setSharing(false); recorder.end()
             case "pause":
                 recorder.togglePause()
-                if recorder.paused { buddies.stopSharing() }
-                else { refreshBuddyLocation() }
+                refreshBuddyLocation()
             case "locate": recorder.locate()
             case "retryMap": Task { await maps.load(.sugar) }
             case "choose":
@@ -177,7 +178,7 @@ struct PrototypeView: UIViewRepresentable {
             case "sharing": setSharing(text == "yes")
             case "selectGroup": buddies.select(text); refreshBuddyLocation()
             case "buddySafety":
-                if sharing, !recorder.paused { Task { await buddies.reportSafety(text) } }
+                if sharing { Task { await buddies.reportSafety(text) } }
             case "buddyFound":
                 if sharing, let incident = body["incident"] as? String {
                     Task { await buddies.found(text, incident: incident) }
@@ -320,7 +321,7 @@ private struct Day: Encodable {
         let ft: Double
         let top: Double
         let sec: Double
-        let points: [Point]
+        let segments: [[Point]]
 
         init(_ run: SkiRun) {
             mi = run.distance / 1609.344
@@ -328,8 +329,10 @@ private struct Day: Encodable {
             top = run.topSpeed * 2.23694
             sec = run.duration
             let step = max(1, run.fixes.count / 240)
-            points = run.fixes.enumerated().compactMap { index, fix in
-                index % step == 0 || index == run.fixes.count - 1 ? Point(fix) : nil
+            segments = run.segments.map { segment in
+                segment.enumerated().compactMap { index, fix in
+                    index % step == 0 || index == segment.count - 1 ? Point(fix) : nil
+                }
             }
         }
     }

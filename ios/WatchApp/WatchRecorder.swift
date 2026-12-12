@@ -48,7 +48,7 @@ final class WatchRecorder: NSObject, ObservableObject, @preconcurrency CLLocatio
                 return
             }
             var current = session ?? SkiSession()
-            if session != nil { current.finishRun() }
+            if session != nil { current.pauseTracking() }
             do { try saveActive(current) }
             catch {
                 status = "Could not save the ski day. Try again."
