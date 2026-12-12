@@ -1,0 +1,25 @@
+name: Distribute SlopeBuddy TestFlight
+on:
+  workflow_dispatch:
+    inputs:
+      build:
+        description: Build number already uploaded to App Store Connect
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  distribute:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Assign build to SlopeBuddy groups
+        env:
+          BUILD_NUMBER: ${{ inputs.build }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: node ios/distribute-beta.mjs "$BUILD_NUMBER"
