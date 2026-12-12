@@ -284,7 +284,7 @@ final class BuddyService: ObservableObject {
             let result: Roster = try await request(action, payload: payload)
             apply(result)
             error = nil
-        } catch { error = failure }
+        } catch { self.error = failure }
     }
 
     func select(_ group: String?) {
