@@ -522,6 +522,39 @@ function nativeRunTracks(runs, project, scale=1) {
   });
 }
 
+function useTerrainTiles(tileURLs) {
+  const [loaded,setLoaded]=React.useState('');
+  React.useEffect(()=>{
+    if(!tileURLs)return;
+    let probes=[];
+    const cancel=()=>{
+      for(const image of probes){image.onload=null;image.onerror=null}
+      probes=[];
+    };
+    const load=()=>{
+      cancel();
+      const urls=[...new Set(tileURLs.split('\n'))];
+      let remaining=urls.length;
+      for(const url of urls){
+        const image=new Image();
+        probes.push(image);
+        image.onload=()=>{
+          if(--remaining===0)setLoaded(tileURLs);
+        };
+        image.onerror=()=>setLoaded(value=>value===tileURLs?'':value);
+        image.src=url;
+      }
+    };
+    load();
+    window.addEventListener('online',load);
+    return ()=>{
+      cancel();
+      window.removeEventListener('online',load);
+    };
+  },[tileURLs]);
+  return tileURLs!==''&&loaded===tileURLs;
+}
+
 function NativeTerrainImage({match,coordinate,buddies=[],buddy,runs=[],features=[],art,alignment}) {
   const [found,setFound]=React.useState(null);
   const [size,setSize]=React.useState({width:360,height:240});
@@ -535,14 +568,17 @@ function NativeTerrainImage({match,coordinate,buddies=[],buddy,runs=[],features=
     return()=>observer.disconnect();
   },[]);
   const tileMap=resortTerrain(match,coordinate||match,features,alignment);
+  const tileURLs=tileMap.images.map(tile=>tile.url).join('\n');
+  const ready=useTerrainTiles(art?tileURLs:'');
+  const useArtwork=art&&(!ready||!tileMap.images.length);
   const project=tileMap.point;
   const own=coordinate&&project(coordinate);
   const buddiesWithLocations=buddies.map(member=>({...member,...project(member.location)}));
   const markers=placeBuddyCards(buddiesWithLocations.filter(insideTerrain),size.width,size.height);
   return h('div',{ref:surface,className:'terrain resort-terrain-tiles',role:'group','aria-label':'Terrain map of '+match.name},
-    ...tileMap.images.map((tile,index)=>h('img',{key:index,src:tile.url,alt:'',draggable:false,style:tile.style})),
-    art&&h('img',{src:art,alt:'',draggable:false,style:tileMap.mappedImage(
-      {longitude:-81.879,latitude:36.135},{longitude:-81.855,latitude:36.135})}),
+    useArtwork?h('img',{src:art,alt:'',draggable:false,style:tileMap.mappedImage(
+      {longitude:-81.879,latitude:36.135},{longitude:-81.855,latitude:36.135})}):
+      tileMap.images.map((tile,index)=>h('img',{key:tile.url+':'+index,src:tile.url,alt:'',draggable:false,style:tile.style})),
     h('svg',{viewBox:'0 0 400 266.667','aria-hidden':true},
       ...nativeRunTracks(runs,project),
       own&&insideTerrain(own)&&h('circle',{cx:own.x,cy:own.y,r:5,fill:'#076fc6',stroke:'#fff',strokeWidth:2})),

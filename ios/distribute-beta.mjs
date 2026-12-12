@@ -52,7 +52,7 @@ async function assign(group) {
 await assign(fieldTest);
 console.log("Verified build "+buildNumber+" in SlopeBuddy Field Test.");
 const notes=requireOK(await request("builds/"+build.id+"/betaBuildLocalizations"),"Read test notes");
-const watchNotes = "Open a saved Sugar Mountain ski day in History and switch to Official Trail Map. Compare the route at Northridge, Switchback, and Flying Mile with Terrain Map."
+const watchNotes = "Open a saved Sugar Mountain ski day in History and switch to Official Trail Map. Compare the route at Northridge, Switchback, and Flying Mile with Terrain Map. Open Terrain Map full screen and check for one summit-up basemap."
 const whatToTest=watchInternal ? watchNotes : "In Buddies, add a friend and share the one-time link by email, text, or QR. On a second iPhone, join the group. On both devices, start a session with buddies and check Find Buddies on Terrain Map. End and start another ski session to verify the group persists. Remove a friend to verify that either member can disconnect.";
 if(!notes.data.some(entry=>entry.attributes.locale.toLowerCase()==="en-us")){
   requireOK(await request("betaBuildLocalizations",{data:{type:"betaBuildLocalizations",attributes:{locale:"en-US",whatsNew:whatToTest},relationships:{build:{data:{type:"builds",id:build.id}}}}}),"Set beta test notes");
