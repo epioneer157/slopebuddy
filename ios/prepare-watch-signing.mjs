@@ -18,11 +18,9 @@ function token() {
   return message + "." + sign("sha256", Buffer.from(message), {key, dsaEncoding:"ieee-p1363"}).toString("base64url");
 }
 
-async function request(path, body) {
+async function request(path) {
   const response = await fetch("https://api.appstoreconnect.apple.com/v1/" + path, {
-    method: body ? "POST" : "GET",
     headers: {Authorization:"Bearer " + token(), "Content-Type":"application/json"},
-    body: body && JSON.stringify(body),
     signal: AbortSignal.timeout(20000)
   });
   const payload = await response.json();
@@ -58,13 +56,6 @@ async function installProfile(file, bundleID, requiresAppGroup = false) {
 await mkdir(profilesDirectory, {recursive:true});
 const phoneID = "com.epioneer.slopebuddy";
 const phone = await installProfile(phoneProfile, phoneID);
-const certificates = await request("certificates?limit=200");
-const certificate = certificates.find(entry =>
-  entry.attributes.certificateContent &&
-  fingerprint(Buffer.from(entry.attributes.certificateContent, "base64")) === phone.certificate
-);
-if (!certificate) throw Error("The certificate used by the existing SlopeBuddy profile was not found in Apple Developer");
-
 const targets = [
   ["WATCH_APP_PROFILE", phoneID + ".watchkitapp", "SlopeBuddy Watch App Store"],
   ["WATCH_WIDGETS_PROFILE", phoneID + ".watchkitapp.widgets", "SlopeBuddy Watch Complications App Store"]
@@ -74,23 +65,12 @@ const plistBuddy = (...args) => execFileSync("/usr/libexec/PlistBuddy", [...args
 plistBuddy("-c", "Add :provisioningProfiles dict");
 plistBuddy("-c", "Add :provisioningProfiles:" + phoneID + " string " + phone.uuid);
 for (const [setting, bundleID, name] of targets) {
-  const bundleIDs = await request("bundleIds?" + new URLSearchParams({"filter[identifier]":bundleID}));
-  const bundle = bundleIDs.find(item => item.attributes.identifier === bundleID);
-  if (!bundle) throw Error("Register " + bundleID + " and assign its App Group in Apple Developer first");
   const profiles = await request("profiles?" + new URLSearchParams({
-    "filter[name]":name, "filter[profileState]":"ACTIVE", include:"certificates"
+    "filter[name]":name, "filter[profileState]":"ACTIVE"
   }));
-  let profile = profiles.find(item => item.relationships?.certificates?.data?.some(cert => cert.id === certificate.id));
-  if (!profile) {
-    const link = (type, id) => ({type, id});
-    profile = await request("profiles", {data:{
-      type:"profiles", attributes:{name, profileType:"IOS_APP_STORE"},
-      relationships:{
-        bundleId:{data:link("bundleIds", bundle.id)},
-        certificates:{data:[link("certificates", certificate.id)]}
-      }
-    }});
-  }
+  const matches = profiles.filter(item => item.attributes.name === name);
+  if (matches.length !== 1) throw Error("Expected one active distribution profile named " + name);
+  const [profile] = matches;
   const file = join(directory, bundleID + ".mobileprovision");
   await writeFile(file, Buffer.from(profile.attributes.profileContent, "base64"), {mode:0o600});
   const saved = await installProfile(file, bundleID, true);
