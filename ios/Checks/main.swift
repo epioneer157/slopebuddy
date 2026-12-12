@@ -23,3 +23,21 @@ precondition(day.runs[0].topSpeed == 12 && day.bestSpeed == 15, "Preserve downhi
 precondition(day.distance > 600 && day.vertical > 135, "Accumulate distance and vertical across both descents")
 precondition(day.runs.allSatisfy { $0.duration >= 30 }, "Keep approximate downhill duration")
 print("Validated two descents, lift separation, invalid-speed rejection, run statistics, and session restoration")
+
+let active = try JSONEncoder().encode(day)
+precondition(WatchTransfer.decode(active, expectedID: day.id) == nil, "Import only finished Watch recordings")
+day.endedAt = start.addingTimeInterval(140)
+let payload = try JSONEncoder().encode(day)
+precondition(WatchTransfer.decode(payload, expectedID: UUID()) == nil, "Require matching transfer and recording IDs")
+guard let imported = WatchTransfer.decode(payload, expectedID: day.id) else {
+    fatalError("A completed Watch recording must round-trip")
+}
+precondition(imported.runs.map(\.fixes) == day.runs.map(\.fixes), "Retain GPS points for iPhone maps")
+var newer = SkiSession(startedAt: start.addingTimeInterval(600))
+newer.endedAt = start.addingTimeInterval(900)
+guard let history = WatchTransfer.inserting(imported, into: [newer]) else {
+    fatalError("The Watch recording is new")
+}
+precondition(history.map(\.id) == [newer.id, day.id], "Import offline days by completion date")
+precondition(WatchTransfer.inserting(imported, into: history) == nil, "Retrying transfer must not duplicate history")
+print("Validated Watch import, route round-trip, history ordering, and duplicate protection")

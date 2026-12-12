@@ -2,3 +2,8 @@
 /SlopeBuddy.xcodeproj/
 /SlopeBuddy/Assets.xcassets/AppIcon.appiconset/AppIcon.png
 /Web/
+/WatchApp/Info.plist
+/WatchWidgets/Info.plist
+/WatchApp/Assets.xcassets/AppIcon.appiconset/AppIcon.png
+/WatchApp/Watch.entitlements
+/WatchWidgets/Widgets.entitlements

@@ -21,6 +21,7 @@ final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
     private let storeURL = URL.applicationSupportDirectory.appending(path: "SkiSessions.json")
     private var lastDetection: Date = .distantPast
     private var locating = false
+    private var watchReceiver: WatchReceiver?
 
     override init() {
         super.init()
@@ -35,6 +36,23 @@ final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
         manager.distanceFilter = 4
         manager.pausesLocationUpdatesAutomatically = false
         manager.showsBackgroundLocationIndicator = true
+    }
+
+    func receiveWatchRecordings() {
+        guard watchReceiver == nil else { return }
+        watchReceiver = WatchReceiver { [weak self] in self?.importWatchSession($0) ?? false }
+    }
+
+    private func importWatchSession(_ recording: SkiSession) -> Bool {
+        guard let updated = WatchTransfer.inserting(recording, into: history) else { return true }
+        do {
+            try write(Store(active: session, history: updated))
+            history = updated
+            return true
+        } catch {
+            recordingStatus = "Could not import the Watch recording. It is still saved on your Watch."
+            return false
+        }
     }
 
     func start() {
@@ -109,12 +127,15 @@ final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
 
     private func save() {
         do {
-            try FileManager.default.createDirectory(at: storeURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-            let data = try JSONEncoder().encode(Store(active: session, history: history))
-            try data.write(to: storeURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            try write(Store(active: session, history: history))
         } catch {
             recordingStatus = "Could not save the current recording."
         }
+    }
+
+    private func write(_ store: Store) throws {
+        try FileManager.default.createDirectory(at: storeURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try JSONEncoder().encode(store).write(to: storeURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {

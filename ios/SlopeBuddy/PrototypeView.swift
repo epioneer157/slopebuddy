@@ -7,13 +7,14 @@ import WebKit
 
 struct PrototypeView: UIViewRepresentable {
     let invitation: SlopeInvitation?
+    let recorder: Recorder
 
     struct SlopeInvitation {
         let id = UUID()
         let code: String
     }
 
-    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeCoordinator() -> Coordinator { Coordinator(recorder: recorder) }
 
     func makeUIView(context: Context) -> WKWebView {
         let coordinator = context.coordinator
@@ -42,7 +43,7 @@ struct PrototypeView: UIViewRepresentable {
     @MainActor
     final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKURLSchemeHandler, MFMessageComposeViewControllerDelegate {
         weak var webView: WKWebView?
-        private let recorder = Recorder()
+        private let recorder: Recorder
         private let buddies = BuddyService()
         private let maps = OfficialMapStore()
         private var subscriptions = Set<AnyCancellable>()
@@ -70,7 +71,8 @@ struct PrototypeView: UIViewRepresentable {
             if !enabled { buddies.stopSharing() }
         }
 
-        override init() {
+        init(recorder: Recorder) {
+            self.recorder = recorder
             super.init()
             Publishers.Merge3(recorder.objectWillChange, buddies.objectWillChange, maps.objectWillChange)
                 .sink { [weak self] _ in self?.scheduleSnapshot() }.store(in: &subscriptions)
