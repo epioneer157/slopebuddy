@@ -1,6 +1,7 @@
 import CoreImage.CIFilterBuiltins
 import Combine
 import CoreLocation
+import MessageUI
 import SwiftUI
 import WebKit
 
@@ -39,7 +40,7 @@ struct PrototypeView: UIViewRepresentable {
     }
 
     @MainActor
-    final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKURLSchemeHandler {
+    final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKURLSchemeHandler, MFMessageComposeViewControllerDelegate {
         weak var webView: WKWebView?
         private let recorder = Recorder()
         private let buddies = BuddyService()
@@ -111,7 +112,7 @@ struct PrototypeView: UIViewRepresentable {
             let value = Snapshot(
                 session: recorder.session.map(Day.init),
                 history: recorder.history.map(Day.init),
-                resort: recorder.resort, candidates: recorder.candidates, location: recorder.location.map(Point.init),
+                resort: recorder.resort, candidates: recorder.candidates, location: recorder.location.map(BuddyLocation.init),
                 paused: recorder.paused, status: recorder.recordingStatus,
                 buddy: BuddyState(configured: buddies.configured, hasIdentity: buddies.hasIdentity,
                     roster: buddies.roster, selectedGroup: buddies.selectedGroup, pendingCode: buddies.pendingCode, inviter: buddies.inviter, joinOnOpen: buddies.joinOnOpen,
@@ -156,8 +157,16 @@ struct PrototypeView: UIViewRepresentable {
             case "handleInvitation": showingInvitation = false
             case "sharing": setSharing(text == "yes")
             case "selectGroup": buddies.select(text)
+            case "buddySafety":
+                if sharing { Task { await buddies.reportSafety(text) } }
+            case "buddyFound":
+                if sharing, let incident = body["incident"] as? String {
+                    Task { await buddies.found(text, incident: incident) }
+                }
+            case "buddyDismiss": Task { await buddies.dismissReceipt(text) }
             case "copyInvite":
                 if let url = buddies.inviteLink { UIPasteboard.general.string = url.absoluteString }
+            case "textInvite": textInvite()
             case "emailInvite":
                 if let url = buddies.inviteLink, let email = buddies.inviteEmail {
                     var mail = URLComponents()
@@ -182,6 +191,25 @@ struct PrototypeView: UIViewRepresentable {
             default: break
             }
             scheduleSnapshot()
+        }
+
+        private func textInvite() {
+            guard let link = buddies.inviteLink, let presenter = webView?.window?.rootViewController,
+                  presenter.presentedViewController == nil else { return }
+            let message = "Join my SlopeBuddy friends list: " + link.absoluteString
+            if MFMessageComposeViewController.canSendText() {
+                let composer = MFMessageComposeViewController()
+                composer.body = message
+                composer.messageComposeDelegate = self
+                presenter.present(composer, animated: true)
+            } else {
+                let share = UIActivityViewController(activityItems: [message], applicationActivities: nil)
+                presenter.present(share, animated: true)
+            }
+        }
+
+        func messageComposeViewController(_ controller: MFMessageComposeViewController, didFinishWith result: MessageComposeResult) {
+            controller.dismiss(animated: true)
         }
 
         func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
@@ -229,7 +257,7 @@ private struct Snapshot: Encodable {
     let history: [Day]
     let resort: Resort?
     let candidates: [Resort]
-    let location: Point?
+    let location: BuddyLocation?
     let paused: Bool
     let status: String
     let buddy: BuddyState

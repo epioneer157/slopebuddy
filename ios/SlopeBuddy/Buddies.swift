@@ -7,12 +7,16 @@ struct BuddyLocation: Codable {
     let longitude: Double
     let time: Date
     let accuracy: Double
+    let speed: Double?
+    let elevation: Double?
 
     init(_ fix: SkiFix) {
         latitude = fix.latitude
         longitude = fix.longitude
         time = fix.time
         accuracy = fix.accuracy
+        speed = fix.speed.isFinite && fix.speed >= 0 ? fix.speed : nil
+        elevation = fix.elevation.isFinite && (0...35).contains(fix.verticalAccuracy) ? fix.elevation : nil
     }
 }
 
@@ -21,6 +25,9 @@ struct BuddyMember: Codable, Identifiable {
     let name: String
     let status: String
     let location: BuddyLocation?
+    let safety: String?
+    let incident: String?
+    let foundBy: String?
     var isStale: Bool { location.map { Date.now.timeIntervalSince($0.time) > 90 } ?? true }
 }
 
@@ -31,11 +38,18 @@ final class BuddyService: ObservableObject {
         let name: String
     }
 
+    struct Receipt: Codable {
+        let incident: String
+        let name: String
+    }
+
     struct Roster: Codable {
         let name: String
         let members: [BuddyMember]
         let groups: [SkiGroup]
         let skiers: [BuddyMember]
+        let safety: String?
+        let receipt: Receipt?
     }
 
     private struct Identity: Decodable { let token: String }
@@ -49,6 +63,8 @@ final class BuddyService: ObservableObject {
         var generation: Double? = nil
         var active: Bool? = nil
         var group: String? = nil
+        var status: String? = nil
+        var incident: String? = nil
     }
 
     @Published private(set) var roster: Roster?
@@ -172,7 +188,7 @@ final class BuddyService: ObservableObject {
     }
 
     func invite(ownName: String, name: String, email: String) async {
-        guard !busy, email.contains("@"), let endpoint else { return }
+        guard !busy, let endpoint else { return }
         busy = true
         defer { busy = false }
         do {
@@ -245,6 +261,32 @@ final class BuddyService: ObservableObject {
         } catch { self.error = "Could not remove this buddy. Try again." }
     }
 
+    func reportSafety(_ status: String) async {
+        await safetyRequest("safety", payload: Payload(status: status),
+            failure: "Status couldn’t be shared. Check GPS and your connection, then try again.")
+    }
+
+    func found(_ id: String, incident: String) async {
+        await safetyRequest("found", payload: Payload(id: id, incident: incident),
+            failure: "Couldn’t send Found You. The alert may have changed or already been answered.")
+    }
+
+    func dismissReceipt(_ incident: String) async {
+        await safetyRequest("dismiss", payload: Payload(incident: incident),
+            failure: "Couldn’t dismiss this message. Try again.")
+    }
+
+    private func safetyRequest(_ action: String, payload: Payload, failure: String) async {
+        guard !busy else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            let result: Roster = try await request(action, payload: payload)
+            apply(result)
+            error = nil
+        } catch { error = failure }
+    }
+
     func select(_ group: String?) {
         if let group, roster?.groups.contains(where: { $0.id == group }) != true { return }
         guard selectedGroup != group else { return }
@@ -285,7 +327,7 @@ final class BuddyService: ObservableObject {
         presenceReady = false
         needsClear = stop
         if let roster {
-            self.roster = Roster(name: roster.name, members: roster.members, groups: roster.groups, skiers: [])
+            self.roster = Roster(name: roster.name, members: roster.members, groups: roster.groups, skiers: [], safety: nil, receipt: roster.receipt)
         }
         Task { await clearPresence(stop) }
     }

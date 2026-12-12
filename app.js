@@ -1,4 +1,4 @@
-const PROTOTYPE_VERSION='0.5.18';
+const PROTOTYPE_VERSION='0.5.19';
 async function refreshPrototype(force){
  if(force&&!window.confirm('Clear downloaded app files and reload? Ski history and preferences will be kept.'))return;
  try{
@@ -16,6 +16,7 @@ const iconPaths = {
   watch: 'M8 6l1-4h6l1 4m-8 12 1 4h6l1-4m-9 0h10a2 2 0 002-2V8a2 2 0 00-2-2H7a2 2 0 00-2 2v8a2 2 0 002 2z',
   phone: 'M8 2h8a2 2 0 012 2v16a2 2 0 01-2 2H8a2 2 0 01-2-2V4a2 2 0 012-2zm3 17h2',
   next: 'M9 5l7 7-7 7',
+  expand: 'M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5',
   close: 'M6 6l12 12M18 6 6 18',
   skier: 'M17 4a1.5 1.5 0 11-3 0 1.5 1.5 0 013 0zM4 16l6-2 2-4m-5 0 4-3 4 4 4-1m-7 0 4 5-3 4M2 20l18 2 2-2M4 13l17 5',
   speed: 'M4 18a9 9 0 1116 0m-8-5 4-5m-4 5h.01',
@@ -60,7 +61,7 @@ function tile(label, value, symbol) {
 
 function trailMap(runs,buddies) {
   return h('figure',{className:'trail-map'},
-    h('div',{className:'terrain'},
+    h(MapViewer,{label:'Terrain Map',rotatable:true,aspect:1.5},h('div',{className:'terrain'},
       h('img',{src:'trail-terrain.webp',alt:'Illustrated snowy ski terrain'}),
       h('svg',{viewBox:'0 0 300 200','aria-hidden':true},
         ...runs.slice(0,12).map((run,i,shown)=>{
@@ -71,7 +72,7 @@ function trailMap(runs,buddies) {
             h('path',{d:route,stroke:latest?'#f86b08':'#0877d9',strokeWidth:3.2}),
             latest&&h('circle',{cx:224-i*5,cy:32+i*3,r:5,fill:'#ff7709',stroke:'white',strokeWidth:2}),
             latest&&h('circle',{cx:56+i*4,cy:173,r:5,fill:'#20aa70',stroke:'white',strokeWidth:2}));
-        }),...buddyMapMarkers({buddies,width:300,height:200}))),
+        }),...buddyMapMarkers({buddies,width:300,height:200})))),
     h('figcaption',null,'Illustrated terrain · simulated routes'));
 }
 
@@ -140,7 +141,7 @@ function MapViewer({children,label,rotatable,aspect}) {
   }
 
   function pointerDown(event) {
-    if(event.button!==0)return;
+    if(event.button!==0||event.target.closest('button'))return;
     const point={x:event.clientX,y:event.clientY};
     tap.current=!fullScreen&&fingers.current.size===0?{id:event.pointerId,...point}:null;
     fingers.current.set(event.pointerId,point);
@@ -180,11 +181,6 @@ function MapViewer({children,label,rotatable,aspect}) {
     if(open)setFullScreen(true);
   }
 
-  function adjust(factor,turn=0) {
-    const center={x:0,y:0};
-    transform(current.current.zoom*factor,turn,center,center);
-  }
-
   const adjusted=position.zoom>1||Math.abs(position.angle)>.001;
   const map=h('div',{className:'terrain-window',ref:viewport,'data-adjusted':adjusted,
     onPointerDown:pointerDown,onPointerMove:pointerMove,onPointerUp:pointerUp,
@@ -193,18 +189,13 @@ function MapViewer({children,label,rotatable,aspect}) {
       '--map-aspect':aspect,
       transform:'translate('+position.x*100+'%, '+position.y*100+'%) rotate('+position.angle+'rad) scale('+position.zoom+')',
     }},children));
-  const controls=h('div',{className:'terrain-tools',role:'group','aria-label':label+' controls'},
-    h('button',{'aria-label':'Zoom out',disabled:position.zoom<=1,onClick:()=>adjust(1/1.5)},'−'),
-    h('button',{'aria-label':'Zoom in',disabled:position.zoom>=mapMaxZoom,onClick:()=>adjust(1.5)},'+'),
-    rotatable&&h('button',{'aria-label':'Rotate map 90 degrees clockwise',onClick:()=>adjust(1,Math.PI/2)},'↻'),
-    h('button',{className:'map-reset',disabled:!adjusted,onClick:()=>update(mapFit)},'Reset map'),
-    h('button',{className:'map-fullscreen-toggle',ref:fullScreenButton,onClick:()=>setFullScreen(true)},'Full screen'));
-
-  return fullScreen?h('dialog',{className:'map-dialog',ref:dialog,'aria-label':label,onClose:()=>setFullScreen(false)},
+  return fullScreen?h('dialog',{className:'map-dialog',ref:dialog,'aria-label':label,onClose:event=>{if(event.target===dialog.current)setFullScreen(false)}},
     map,
     h(CloseButton,{label:'Close full-screen map',className:'map-close',autoFocus:true,onClick:()=>dialog.current.close()}),
     h('button',{type:'button',className:'map-reset-overlay',onClick:()=>update(mapFit)},'Reset')):
-    h(React.Fragment,null,map,controls);
+    h('div',{className:'map-preview'},map,
+      h('button',{type:'button',className:'map-expand close-button',ref:fullScreenButton,
+        'aria-label':'Expand map',onClick:()=>setFullScreen(true)},icon('expand')));
 }
 
 function ResortRuns({resort,day,detected=false,buddies,nativeMap}) {
@@ -237,11 +228,12 @@ function ResortRuns({resort,day,detected=false,buddies,nativeMap}) {
           h('circle',{cx:endX,cy:endY,r:4.5*scale,fill:run.color,stroke:'white',strokeWidth:2*scale}));
       }),...buddyMapMarkers({buddies,width,height,tracks:resort.runs,official})));
   return h('section',{className:'sugar-demo'},
-    title('Trail Map & Runs',resort.name+(detected?'':' · '+runs.length+' simulated runs')),
+    !nativeMap?.findBuddies&&title('Trail Map & Runs',resort.name+(detected?'':' · '+runs.length+' simulated runs')),
     day&&h('p',{className:'history-detail-date'},historyDate(day)),
     h('div',{className:'map-toggle',role:'group','aria-label':'Map view'},
       ...[['official','Official Trail Map'],['terrain','Terrain Map']].filter(([key])=>key!=='official'||(resort.official&&!officialUnavailable)).map(([key,label])=>
         h('button',{key,onClick:()=>setView(key),'aria-pressed':view===key},label))),
+    official&&nativeMap?.findBuddies&&h('p',{className:'resort-location-status'},'Live buddy locations are on Terrain Map.'),
     official&&nativeMap?.officialMapDate&&h('p',{className:'resort-location-status'},
       'Official map downloaded '+new Date(nativeMap.officialMapDate).toLocaleString()),
     officialUnavailable&&h('p',{className:'resort-location-status',role:'status'},'The official map could not load. Showing Terrain Map.'),
@@ -625,17 +617,17 @@ if(s.tab==='Simulator')v=h('div',null,h('h2',null,'Developer Tools'),h('div',{cl
       status!=='loading'&&status!=='ambiguous'&&
         (d.runs.length?h('div',null,title('Trail Map & Runs'),runs(d)):h(ResortRuns,{resort:skiResorts.sugar})));
 }else if(s.tab==='Buddies'){
-  v=nativeUI?h(NativeBuddies,{buddy:native?.buddy,active:s.active,onFind:()=>{set('tab','BuddyMap');window.scrollTo(0,0)}}):
+  v=nativeUI?h(NativeBuddies,{native,active:s.active}):
     h(BuddiesScreen,{profileId,ownParty,joinedParty,active:s.active,invitations,buddies,
     onReply:respond,onEdit:editBuddies,onFind:()=>{set('tab','BuddyMap');window.scrollTo(0,0)}});
 }else if(s.tab==='Summary'){
   v=h('div',null,title('Session Summary',d.date),stats(d),
-    h('h3',null,'Your tracks'),nativeUI?h(React.Fragment,null,h(NativeRuns,{day:d}),runList(d)):runs(d),b('Back to Home',()=>set('tab','Session'),'hot full'));
+    h('h3',null,'Your tracks'),nativeUI?h(React.Fragment,null,h(NativeRuns,{native,day:d}),runList(d)):runs(d),b('Back to Home',()=>set('tab','Session'),'hot full'));
 }else if(s.tab==='HistoryDay'){
   const day=historyDays[s.selected];
   const resort=skiResorts[day.resort];
   v=h('div',null,b('Back to History',()=>set('tab','History'),'history-back'),
-    nativeUI&&day.id?h(React.Fragment,null,h(NativeRuns,{day}),runList(day)):
+    nativeUI&&day.id?h(React.Fragment,null,h(NativeRuns,{native,day}),runList(day)):
     resort?h(ResortRuns,{key:day.resort,resort,day}):
       h('div',null,title('Trail Map & Runs',historyDate(day)),runs(day)));
 }else if(s.tab==='History'){
@@ -703,6 +695,7 @@ const tabs=[['Session','skier'],['Buddies','buddies'],['Runs','route'],['History
 return h('div',{className:welcome?'welcome-shell':'app-shell'+(recording?' recording-shell':'')},
   !welcome&&h('header',{className:'app-header'},brand()),
   h('main',{className:recording?'dark':''},v,buddyMessage&&h('p',{role:'status',className:'resort-location-status'},buddyMessage)),
+  nativeUI&&native?.buddy?.roster?.receipt&&h(BuddyReceipt,{key:native.buddy.roster.receipt.incident,buddy:native.buddy}),
   pickBuddies&&(nativeUI?h(NativeStartPicker,{hasFriends:native?.buddy?.roster?.members?.some(member=>member.status==='accepted'),onStart:startWithBuddies,onClose:()=>setPickBuddies(false)}):
     h(BuddyPicker,{profileId,onStart:startWithBuddies,onClose:()=>setPickBuddies(false)})),
   h('nav',{className:'nav','aria-label':'Main navigation'},

@@ -7,6 +7,9 @@ const hash = async input => Array.from(new Uint8Array(await crypto.subtle.digest
 const nameOf = value => typeof value === "string" ? value.trim().slice(0,40) : "";
 const now = () => Date.now()/1000;
 const ttl = 300;
+const liveFix = 90;
+const receiptTTL = 12*3600;
+const metric = (value,min,max) => Number.isFinite(value)&&value>=min&&value<=max?value:null;
 
 export class SkiFriends {
   constructor(state) {
@@ -19,6 +22,8 @@ export class SkiFriends {
     this.sql.exec("CREATE TABLE IF NOT EXISTS presence(id TEXT PRIMARY KEY, generation REAL, active INTEGER)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS ski_groups(host TEXT, guest TEXT, PRIMARY KEY(host,guest))");
     this.sql.exec("CREATE TABLE IF NOT EXISTS active_groups(id TEXT PRIMARY KEY, host TEXT)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS location_metrics(id TEXT PRIMARY KEY,time REAL,speed REAL,elevation REAL)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS ski_safety(id TEXT PRIMARY KEY,host TEXT,status TEXT,incident TEXT,time REAL,found_by TEXT,found_at REAL,dismissed INTEGER DEFAULT 0)");
   }
 
   rows(query,...params) { return this.sql.exec(query,...params).toArray(); }
@@ -87,6 +92,8 @@ export class SkiFriends {
         if(!result.length)return;
         this.sql.exec("DELETE FROM locations WHERE id=?",id);
         this.sql.exec("DELETE FROM active_groups WHERE id=?",id);
+        this.sql.exec("DELETE FROM location_metrics WHERE id=?",id);
+        if(!body.active)this.sql.exec("UPDATE ski_safety SET host=NULL WHERE id=?",id);
         if(body.active)this.sql.exec("INSERT INTO active_groups VALUES (?,?)",id,host);
       });
       return json(this.snapshot(me));
@@ -98,8 +105,35 @@ export class SkiFriends {
       const current=this.rows("SELECT generation,active FROM presence WHERE id=?",id)[0];
       const host=this.rows("SELECT host FROM active_groups WHERE id=?",id)[0]?.host;
       if(!current?.active||current.generation!==body.generation||!host||!this.canJoin(id,host))return fail(409);
-      this.sql.exec("INSERT INTO locations VALUES (?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET latitude=excluded.latitude,longitude=excluded.longitude,time=excluded.time,accuracy=excluded.accuracy WHERE excluded.time>locations.time",id,p.latitude,p.longitude,p.time,p.accuracy);
+      this.storage.transactionSync(()=>{
+        const updated=this.rows("INSERT INTO locations VALUES (?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET latitude=excluded.latitude,longitude=excluded.longitude,time=excluded.time,accuracy=excluded.accuracy WHERE excluded.time>locations.time RETURNING id",id,p.latitude,p.longitude,p.time,p.accuracy);
+        if(updated.length)this.sql.exec("INSERT OR REPLACE INTO location_metrics VALUES (?,?,?,?)",id,p.time,metric(p.speed,0,100),metric(p.elevation,-500,9000));
+      });
       if(await this.storage.getAlarm()===null)await this.storage.setAlarm(Date.now()+ttl*1000);
+      return json(this.snapshot(me));
+    }
+    if(action==="safety"){
+      if(!["ok","hurt","emergency"].includes(body.status))return fail(400);
+      const host=this.liveGroup(id);
+      if(!host)return fail(409);
+      if(body.status==="ok")this.sql.exec("DELETE FROM ski_safety WHERE id=?",id);
+      else this.sql.exec(`INSERT INTO ski_safety VALUES (?,?,?,?,?,NULL,NULL,0)
+        ON CONFLICT(id) DO UPDATE SET host=excluded.host,status=excluded.status,incident=excluded.incident,
+          time=excluded.time,found_by=NULL,found_at=NULL,dismissed=0
+        WHERE ski_safety.status<>excluded.status OR ski_safety.host IS NOT excluded.host`,id,host,body.status,crypto.randomUUID(),now());
+      return json(this.snapshot(me));
+    }
+    if(action==="found"){
+      if(typeof body.id!=="string"||!uuid.test(body.id)||body.id===id||
+         typeof body.incident!=="string"||!uuid.test(body.incident))return fail(400);
+      const host=this.liveGroup(id);
+      if(!host||this.liveGroup(body.id,ttl)!==host)return fail(409);
+      const updated=this.rows("UPDATE ski_safety SET found_by=?,found_at=? WHERE id=? AND host=? AND incident=? AND found_by IS NULL RETURNING id",me.name,now(),body.id,host,body.incident);
+      return updated.length?json(this.snapshot(me)):fail(409);
+    }
+    if(action==="dismiss"){
+      if(typeof body.incident!=="string"||!uuid.test(body.incident))return fail(400);
+      this.sql.exec("UPDATE ski_safety SET dismissed=1 WHERE id=? AND incident=? AND found_at IS NOT NULL",id,body.incident);
       return json(this.snapshot(me));
     }
     return fail(404);
@@ -109,15 +143,29 @@ export class SkiFriends {
     return this.rows("SELECT 1 FROM ski_groups WHERE host=? AND (guest=? OR host=?) LIMIT 1",host,id,id).length>0;
   }
 
+  liveGroup(id,maxAge=liveFix) {
+    const host=this.rows("SELECT host FROM active_groups JOIN locations USING(id) WHERE id=? AND time>?",id,now()-maxAge)[0]?.host;
+    return host&&this.canJoin(id,host)?host:null;
+  }
+
   snapshot(me) {
     const id=me.id;
     const list=this.rows("SELECT profiles.id,profiles.name FROM friends JOIN profiles ON profiles.id=CASE WHEN a=? THEN b ELSE a END WHERE a=? OR b=?",id,id,id);
     const groups=this.rows("SELECT DISTINCT profiles.id,profiles.name FROM ski_groups JOIN profiles ON profiles.id=host WHERE host=? OR guest=? ORDER BY host=? DESC,profiles.name",id,id,id);
-    const host=this.rows("SELECT host FROM active_groups JOIN locations USING(id) WHERE id=? AND time>?",id,now()-ttl)[0]?.host;
-    const skiers=host&&this.canJoin(id,host)?
-      this.rows("SELECT profiles.id,profiles.name,latitude,longitude,time,accuracy FROM active_groups JOIN locations USING(id) JOIN profiles USING(id) WHERE host=? AND id<>? AND time>? AND (id=? OR id IN (SELECT guest FROM ski_groups WHERE host=?))",host,id,now()-ttl,host,host)
-        .map(({id,name,time,latitude,longitude,accuracy})=>({id,name,status:"accepted",location:{time,latitude,longitude,accuracy}})):[];
-    return {name:me.name,groups,skiers,members:[
+    const host=this.liveGroup(id,ttl);
+    const own=this.rows("SELECT status,incident,found_by AS foundBy,found_at AS foundAt,dismissed FROM ski_safety WHERE id=?",id)[0];
+    const receipt=own?.foundBy&&!own.dismissed&&own.foundAt>now()-receiptTTL?
+      {incident:own.incident,name:own.foundBy}:null;
+    const skiers=host?this.rows(`SELECT profiles.id,profiles.name,latitude,longitude,locations.time,accuracy,
+      speed,elevation,ski_safety.status AS safety,incident,found_by AS foundBy
+      FROM active_groups JOIN locations USING(id) JOIN profiles USING(id)
+      LEFT JOIN location_metrics ON location_metrics.id=profiles.id AND location_metrics.time=locations.time
+      LEFT JOIN ski_safety ON ski_safety.id=profiles.id AND ski_safety.host=active_groups.host
+      WHERE active_groups.host=? AND profiles.id<>? AND locations.time>?
+        AND (profiles.id=? OR profiles.id IN (SELECT guest FROM ski_groups WHERE host=?))`,host,id,now()-ttl,host,host)
+        .map(({id,name,time,latitude,longitude,accuracy,speed,elevation,safety,incident,foundBy})=>
+          ({id,name,status:"accepted",safety:safety||"ok",incident,foundBy,location:{time,latitude,longitude,accuracy,speed,elevation}})):[];
+    return {name:me.name,groups,skiers,safety:host&&own?this.rows("SELECT status FROM ski_safety WHERE id=? AND host=?",id,host)[0]?.status||"ok":"ok",receipt,members:[
       ...list.map(({id,name})=>({id,name,status:"accepted",location:null})),
       ...this.rows("SELECT id,name,'invited' AS status FROM invites WHERE sender=? AND expires>?",id,now())
     ]};
@@ -125,6 +173,8 @@ export class SkiFriends {
 
   async alarm() {
     this.sql.exec("DELETE FROM locations WHERE time<=?",now()-ttl);
+    this.sql.exec("DELETE FROM location_metrics WHERE time<=?",now()-ttl);
+    this.sql.exec("DELETE FROM ski_safety WHERE COALESCE(found_at,time)<=? AND id NOT IN (SELECT id FROM locations)",now()-receiptTTL);
     const next=this.rows("SELECT MIN(time) AS min FROM locations")[0].min;
     if(next!==null)await this.storage.setAlarm(Math.max(Date.now()+1000,(next+ttl)*1000));
   }

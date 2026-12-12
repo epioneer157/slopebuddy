@@ -26,7 +26,8 @@ function NativeStartPicker({onStart,onClose,hasFriends}) {
       h('button',{onClick:()=>onStart([])},'Start solo')));
 }
 
-function NativeBuddies({buddy,active,onFind}) {
+function NativeBuddies({native,active}) {
+  const buddy=native?.buddy;
   const [ownName,setOwnName]=React.useState('');
   const [name,setName]=React.useState('');
   const [email,setEmail]=React.useState('');
@@ -45,7 +46,9 @@ function NativeBuddies({buddy,active,onFind}) {
         autoCapitalize:opts.autoCapitalize||'words',maxLength:opts.maxLength||40,type:opts.type||'text'}));
 
   return h('div',null,title('Buddies'),
-    active&&h('button',{className:'hot full buddy-find',onClick:onFind},icon('pin'),'Find Buddies'),
+    h(NativeRuns,{native,findBuddies:true}),
+    !(buddy?.roster?.skiers?.length&&buddy.sharing)&&h('p',{className:'resort-location-status'},
+      active&&buddy?.sharing?'Waiting for buddies to share their location in this group.':'Start a ski session and share your location to see your group on the map.'),
     buddy&&!buddy.configured&&h('section',{className:'panel buddy-group'},h('p',null,'Buddies service unavailable.')),
     buddy?.configured&&h(React.Fragment,null,
       !buddy.hasIdentity&&h('section',{className:'panel buddy-group'},h('h3',null,'Your Profile'),
@@ -64,7 +67,8 @@ function NativeBuddies({buddy,active,onFind}) {
         groups.length>1&&h('label',{className:'buddy-native-field'},'Ski group',
           h('select',{value:buddy.selectedGroup||'',onChange:event=>nativeCommand('selectGroup',event.target.value)},
             ...groups.map(group=>h('option',{key:group.id,value:group.id},group.name+'’s group')))),
-        action(buddy.sharing?'Stop Sharing':'Share My Location','sharing',buddy.sharing?'no':'yes',false,'full')),
+        action(buddy.sharing?'Stop Sharing':'Share My Location','sharing',buddy.sharing?'no':'yes',false,'full'),
+        buddy.sharing&&h(BuddySafetyControls,{buddy,location:native?.location,paused:native?.paused})),
       h('section',{className:'panel buddy-group'},h('h3',null,'My Buddies'),
         members.length?h('ul',null,...members.map(member=>h('li',{key:member.id},
           h('div',null,h('b',null,member.name),h('span',{className:'buddy-status '+member.status},member.status==='accepted'?'Accepted':'Invited')),
@@ -75,10 +79,11 @@ function NativeBuddies({buddy,active,onFind}) {
       h('section',{className:'panel buddy-group'},
         h('h3',null,'Add a Buddy'),
         field('Buddy’s name',name,setName),
-        field('Email',email,setEmail,{type:'email',autoCapitalize:'none',maxLength:254}),
-        h('button',{className:'full',disabled:!haveName||!name.trim()||!email.includes('@')||buddy.busy,
+        field('Email (optional)',email,setEmail,{type:'email',autoCapitalize:'none',maxLength:254}),
+        h('button',{className:'full',disabled:!haveName||!name.trim()||(!!email.trim()&&!email.includes('@'))||buddy.busy,
           onClick:()=>{setCopied(false);nativeCommand('invite',ownName.trim(),{name:name.trim(),email:email.trim()})}},'Create Invitation'),
         buddy.invitationReady&&h(React.Fragment,null,
+          action('Text Invite','textInvite',undefined,false,'full'),
           action('Email Invite','emailInvite',undefined,false,'full'),
           h('button',{className:'full',onClick:()=>{nativeCommand('copyInvite');setCopied(true)}},copied?'Link Copied':'Copy Invite Link'),
           action('Show QR Code','qr',undefined,false,'full'))),
@@ -98,7 +103,81 @@ function BuddyQR({code}) {
     h(CloseButton,{className:'buddy-picker-close',label:'Close QR code',onClick:()=>dialog.current.close()}),
     h('h2',{id:'buddy-qr-title'},'Scan to Join'),
     h('img',{className:'buddy-qr',src:'data:image/png;base64,'+code,alt:'SlopeBuddy friendship invitation QR code'}),
-    h('p',null,'Open Camera on your friend’s phone and scan this code.'));
+    h('p',null,'Scan with your iPhone’s Camera, then tap Join in SlopeBuddy.'));
+}
+
+const buddySafetyLabels={ok:'I’m okay',hurt:'I’m hurt',emergency:'Emergency'};
+
+function BuddySafetyControls({buddy,location,paused}) {
+  const [selected,setSelected]=React.useState(null);
+  const status=buddy.roster?.safety||'ok';
+  const hasFix=liveBuddyFix(location)&&location.accuracy>0&&location.accuracy<=45;
+  const unavailable=paused||!hasFix||!buddy.selectedGroup;
+  return h('div',{className:'buddy-safety-controls'},
+    h('h3',null,'My Status'),
+    h('div',{className:'buddy-safety-options',role:'group','aria-label':'My status'},
+      ...Object.entries(buddySafetyLabels).map(([key,label])=>h('button',{key,
+        className:'buddy-safety-option '+key,'aria-pressed':status===key,disabled:unavailable||buddy.busy,
+        onClick:()=>key==='ok'?nativeCommand('buddySafety',key):setSelected(key)},label))),
+    unavailable&&h('p',null,'Share a current GPS fix in a ski group to update your status.'),
+    h('p',null,'Status alerts your ski group. In an emergency, contact ski patrol or call 911.'),
+    selected&&h(BuddyMessageDialog,{title:buddySafetyLabels[selected],onClose:()=>setSelected(null)},
+      h('p',null,'Share this status and your location with your ski group?'),
+      h('button',{className:'hot full',onClick:()=>{nativeCommand('buddySafety',selected);setSelected(null)}},'Share Status')));
+}
+
+function BuddyMessageDialog({title,onClose,children}) {
+  const dialog=React.useRef(null);
+  const titleID=React.useId();
+  React.useLayoutEffect(()=>{dialog.current.showModal()},[]);
+  return h('dialog',{className:'buddy-picker buddy-message-dialog',ref:dialog,'aria-labelledby':titleID,
+    onClose,onCancel:onClose?undefined:event=>event.preventDefault()},
+    onClose&&h(CloseButton,{className:'buddy-picker-close',label:'Close message',onClick:()=>dialog.current.close()}),
+    h('h2',{id:titleID},title),children);
+}
+
+function BuddyReceipt({buddy}) {
+  const {incident,name}=buddy.roster.receipt;
+  return h(BuddyMessageDialog,{title:'You’ve been found'},
+    h('p',null,name+' found you. Help is on the way.'),
+    h('button',{className:'hot full',disabled:buddy.busy,onClick:()=>nativeCommand('buddyDismiss',incident)},'OK'),
+    buddy.error&&h('p',{role:'status'},buddy.error));
+}
+
+function BuddyFoundPrompt({member,buddy,onClose}) {
+  const current=buddy.roster.skiers.find(skier=>skier.id===member.id&&skier.incident===member.incident);
+  if(current?.foundBy)return h(BuddyMessageDialog,{title:'Found You',onClose},
+    h('p',null,'Alert acknowledged by '+current.foundBy+'.'));
+  return h(BuddyMessageDialog,{title:'Found You',onClose},
+    h('p',null,'Send '+member.name+' a message that you found them and help is on the way.'),
+    h('button',{className:'hot full',disabled:!current||buddy.busy,
+      onClick:()=>nativeCommand('buddyFound',member.id,{incident:member.incident})},'Send Found You'),
+    !current&&h('p',{role:'status'},'This alert is no longer on the map.'),
+    buddy.error&&h('p',{role:'status'},buddy.error));
+}
+
+function liveBuddyFix(location) {
+  return Number.isFinite(location?.time)&&Date.now()-location.time<=90000;
+}
+
+function BuddyPin({member,ownLocation,onFound,busy}) {
+  const {x,y,name,location,incident,foundBy}=member;
+  const status=Object.hasOwn(buddySafetyLabels,member.safety)?member.safety:'ok';
+  const fresh=liveBuddyFix(location);
+  const mph=fresh&&Number.isFinite(location.speed)?Math.round(location.speed*2.23694)+' mph':'— mph';
+  const difference=fresh&&liveBuddyFix(ownLocation)&&Number.isFinite(location.elevation)&&Number.isFinite(ownLocation.elevation)?
+    Math.round((location.elevation-ownLocation.elevation)*3.28084):null;
+  const delta=difference===null?'— ft':(difference>0?'+':difference<0?'−':'')+Math.abs(difference)+' ft';
+  const statusLabel={ok:'Okay',hurt:'Hurt',emergency:'Emergency'}[status];
+  return h('div',{className:'buddy-map-pin '+status,style:{left:x/4+'%',top:y/266.667*100+'%'},
+    'data-side':x>170?'left':'right','data-below':y<124},
+    h('span',{className:'buddy-pin-dot','aria-hidden':true}),
+    h('div',{className:'buddy-pin-card'},
+      h('b',null,name),h('span',{className:'buddy-pin-status'},statusLabel+(fresh?'':' · Last seen')),
+      h('span',{className:'buddy-pin-metrics'},mph+' · '+delta),
+      foundBy?h('span',null,'Found by '+foundBy):
+        status!=='ok'&&incident&&h('button',{type:'button',disabled:busy,'aria-label':'Found You · '+name,
+          onClick:()=>onFound(member)},'Found You')));
 }
 
 function NativeProfile() {
@@ -108,18 +187,24 @@ function NativeProfile() {
 }
 
 function NativeRuns({native,day,findBuddies=false}) {
-  const buddies=native?.buddy?.sharing?native.buddy.roster?.skiers||[]:[];
-  const coordinate=native?.location||day?.runs[0]?.points[0]||buddies[0]?.location;
-  const match=day?.match||native?.resort||(coordinate?{...coordinate,radius:1400,name:'Terrain Map'}:null);
+  const buddies=findBuddies&&native?.buddy?.sharing?native.buddy.roster?.skiers||[]:[];
+  const ownLocation=day?.endedAt?null:native?.location;
+  const coordinate=ownLocation||day?.runs[0]?.points[0]||buddies[0]?.location;
+  const match=day?.match||(!day?.endedAt&&native?.resort)||(coordinate?{...coordinate,radius:1400,name:'Terrain Map'}:null);
   const resort=match?skiResorts[match.key]:skiResorts.sugar;
-  const nativeMap={match,coordinate:native?.location,buddies,runs:day?.runs||[],findBuddies,
+  const previousSugarDay=!!day?.endedAt&&match?.key==='sugar';
+  React.useEffect(()=>{
+    if(previousSugarDay)nativeCommand('retryMap');
+  },[previousSugarDay]);
+  if(findBuddies&&!match)return null;
+  const nativeMap={match,coordinate:ownLocation,buddies,buddy:native?.buddy,runs:findBuddies?[]:day?.runs||[],findBuddies,
     officialMapDate:resort===skiResorts.sugar?native?.officialMapDate:undefined,
     officialMapFailed:native?.officialMapFailed};
   if(resort){
     return h(ResortRuns,{key:match?.key||resort.name,resort,day:day?.endedAt?day:undefined,detected:true,
       nativeMap:match?nativeMap:undefined});
   }
-  return h('section',null,title('Trail Map & Runs',match.name),
+  return h('section',null,!findBuddies&&title('Trail Map & Runs',match.name),
     h('h3',{className:'terrain-map-title'},'Terrain Map'),
     h('figure',{className:'trail-map'},
       h(MapViewer,{label:'Terrain Map',rotatable:true,aspect:1.5},h(NativeTerrainImage,nativeMap)),
@@ -142,7 +227,8 @@ function sugarTerrainPoint(coordinate) {
   };
 }
 
-function NativeTerrainImage({match,coordinate,buddies=[],runs=[],art}) {
+function NativeTerrainImage({match,coordinate,buddies=[],buddy,runs=[],art}) {
+  const [found,setFound]=React.useState(null);
   const players=[...buddies.map(member=>member.location),...(coordinate?[coordinate]:[])];
   const insideSugar=point=>point.x>=0&&point.x<=400&&point.y>=0&&point.y<=266.667;
   if(art&&players.some(player=>!insideSugar(sugarTerrainPoint(player))))art=undefined;
@@ -151,7 +237,7 @@ function NativeTerrainImage({match,coordinate,buddies=[],runs=[],art}) {
   const own=coordinate&&project(coordinate);
   const buddiesWithLocations=buddies.map(member=>({...member,...project(member.location)}));
   const visible=point=>point.x>=0&&point.x<=400&&point.y>=0&&point.y<=266.667;
-  return h('div',{className:'terrain '+(art?'sugar-terrain':'resort-terrain-tiles'),role:'img','aria-label':'Terrain map of '+match.name},
+  return h('div',{className:'terrain '+(art?'sugar-terrain':'resort-terrain-tiles'),role:'group','aria-label':'Terrain map of '+match.name},
     art?h('img',{src:art,alt:'',draggable:false,style:{aspectRatio:1.5}}):
       tileMap.images.map(tile=>h('img',{key:tile.url,src:tile.url,alt:'',draggable:false,style:tile.style})),
     h('svg',{viewBox:'0 0 400 266.667','aria-hidden':true},
@@ -161,12 +247,8 @@ function NativeTerrainImage({match,coordinate,buddies=[],runs=[],art}) {
           h('polyline',{points:line,stroke:'white',strokeWidth:6}),
           h('polyline',{points:line,stroke:['#116abc','#7846b4','#e85813'][index%3],strokeWidth:3.5}));
       }),
-      own&&visible(own)&&h('circle',{cx:own.x,cy:own.y,r:5,fill:'#076fc6',stroke:'#fff',strokeWidth:2}),
-      ...buddiesWithLocations.filter(visible).map(member=>{
-        const stale=Date.now()-member.location.time>90000;
-        return h('g',{key:member.id,className:'buddy-marker'},
-          h('circle',{cx:member.x,cy:member.y,r:6,fill:stale?'#8596a6':'#25f5ad',stroke:'#062842',strokeWidth:2}),
-          h('text',{x:member.x,y:member.y-11,textAnchor:'middle',fontSize:13,fontWeight:800,fill:'#fff',
-            stroke:'#062842',strokeWidth:2.8,paintOrder:'stroke'},member.name));
-      })));
+      own&&visible(own)&&h('circle',{cx:own.x,cy:own.y,r:5,fill:'#076fc6',stroke:'#fff',strokeWidth:2})),
+    ...buddiesWithLocations.filter(visible).map(member=>h(BuddyPin,{key:member.id,member,ownLocation:coordinate,
+      onFound:setFound,busy:buddy?.busy})),
+    found&&h(BuddyFoundPrompt,{member:found,buddy,onClose:()=>setFound(null)}));
 }

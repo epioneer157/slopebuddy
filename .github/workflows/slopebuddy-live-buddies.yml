@@ -40,4 +40,5 @@ jobs:
           done
           [[ "$response" == '{"error":404}' ]] || { echo "Worker did not become ready"; exit 1; }
           node check-live.mjs "$url"
+          node check-friends.mjs "$url"
           printf 'Live Buddies endpoint: %s\n' "$url" >> "$GITHUB_STEP_SUMMARY"
