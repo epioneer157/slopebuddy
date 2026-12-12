@@ -82,3 +82,16 @@ jobs:
           test -f "$watch/Info.plist"
           test -f "$watch/PlugIns/SlopeBuddyWatchWidgets.appex/Info.plist"
           xcodebuild -exportArchive -archivePath "$archive" -exportOptionsPlist "$options" -exportPath "$RUNNER_TEMP/export" "${auth[@]}"
+      - uses: actions/setup-node@v4
+        if: ${{ (github.event_name == 'workflow_dispatch' && inputs.upload) ||
+          (github.event_name == 'push' && github.ref == 'refs/heads/watch-companion-testflight') }}
+        with:
+          node-version: 24
+      - name: Make Watch beta available to internal testers
+        if: ${{ (github.event_name == 'workflow_dispatch' && inputs.upload) ||
+          (github.event_name == 'push' && github.ref == 'refs/heads/watch-companion-testflight') }}
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: node distribute-beta.mjs "$GITHUB_RUN_NUMBER" --watch-internal

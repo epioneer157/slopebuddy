@@ -2,6 +2,7 @@ import {createPrivateKey, sign} from "node:crypto";
 import {setTimeout as wait} from "node:timers/promises";
 
 const buildNumber = process.argv[2];
+const watchInternal = process.argv[3] === "--watch-internal";
 if (!/^[0-9]+$/.test(buildNumber ?? "")) throw Error("A numeric build number is required");
 const app = "6846233511";
 const fieldTest = "875e4bd1-db98-4672-baaf-317869750737";
@@ -30,13 +31,13 @@ function requireOK(result,label) {
   return result.data;
 }
 let build;
-for(let attempt=0;attempt<18;attempt++){
+for(let attempt=0;attempt<(watchInternal ? 60 : 18);attempt++){
   const query = new URLSearchParams({"filter[app]":app,"filter[version]":buildNumber,include:"buildBetaDetail"});
   const result=requireOK(await request("builds?"+query),"Read build");
   build=result.data[0];
   if(build?.attributes.processingState==="VALID")break;
   if(build && ["FAILED","INVALID"].includes(build.attributes.processingState))throw Error("Apple could not process the build");
-  if(attempt<17)await wait(8000);
+  if(attempt+1<(watchInternal ? 60 : 18))await wait(8000);
 }
 if(build?.attributes.processingState!=="VALID")throw Error("Apple is still processing build "+buildNumber);
 async function assign(group) {
@@ -51,10 +52,12 @@ async function assign(group) {
 await assign(fieldTest);
 console.log("Verified build "+buildNumber+" in SlopeBuddy Field Test.");
 const notes=requireOK(await request("builds/"+build.id+"/betaBuildLocalizations"),"Read test notes");
-const whatToTest="In Buddies, add a friend and share the one-time link by email, text, or QR. On a second iPhone, join the group. On both devices, start a session with buddies and check Find Buddies on Terrain Map. End and start another ski session to verify the group persists. Remove a friend to verify that either member can disconnect.";
+const watchNotes = "Install SlopeBuddy on your Watch from the iPhone TestFlight details. Record and end a Watch ski day away from the phone. Reconnect and verify it appears once in iPhone History with the full route. Add Ski Day Stats and Open SlopeBuddy to your watch face. Verify a phone-only ski day still records and saves.";
+const whatToTest=watchInternal ? watchNotes : "In Buddies, add a friend and share the one-time link by email, text, or QR. On a second iPhone, join the group. On both devices, start a session with buddies and check Find Buddies on Terrain Map. End and start another ski session to verify the group persists. Remove a friend to verify that either member can disconnect.";
 if(!notes.data.some(entry=>entry.attributes.locale.toLowerCase()==="en-us")){
   requireOK(await request("betaBuildLocalizations",{data:{type:"betaBuildLocalizations",attributes:{locale:"en-US",whatsNew:whatToTest},relationships:{build:{data:{type:"builds",id:build.id}}}}}),"Set beta test notes");
 }
+if (watchInternal) process.exit(0);
 await assign(friends);
 console.log("Verified build "+buildNumber+" in SlopeBuddy Friends.");
 let detail=requireOK(await request("builds/"+build.id+"/buildBetaDetail"),"Read beta status").data;
