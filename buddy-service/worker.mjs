@@ -1,3 +1,6 @@
+import { invitationPage } from "./friends.mjs";
+export { SkiFriends } from "./friends.mjs";
+
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const groupLifetime = 16 * 60 * 60 * 1000;
 const locationLifetime = 5 * 60;
@@ -9,6 +12,10 @@ const problem = (status) => json({ error: status }, status);
 export default {
   async fetch(request, env) {
     const [, resource, providedID, operation, extra] = new URL(request.url).pathname.split("/");
+    if (resource === "join" && !providedID && request.method === "GET") return invitationPage();
+    if (resource === "friends" && providedID && !operation && !extra) {
+      return env.FRIENDS.get(env.FRIENDS.idFromName("friend-network")).fetch(request);
+    }
     if (resource !== "groups" || extra) return problem(404);
     const id = providedID || (request.method === "POST" ? crypto.randomUUID() : "");
     if (!uuid.test(id)) return problem(404);

@@ -3,8 +3,12 @@ main = "worker.mjs"
 compatibility_date = "2026-02-24"
 
 [durable_objects]
-bindings = [{ name = "GROUPS", class_name = "SkiGroup" }]
+bindings = [{ name = "GROUPS", class_name = "SkiGroup" }, { name = "FRIENDS", class_name = "SkiFriends" }]
 
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["SkiGroup"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["SkiFriends"]

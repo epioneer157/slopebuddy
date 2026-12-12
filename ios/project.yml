@@ -30,6 +30,9 @@ targets:
         UILaunchScreen: {}
         UIApplicationSupportsIndirectInputEvents: true
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        CFBundleURLTypes:
+          - CFBundleURLName: com.epioneer.slopebuddy.invite
+            CFBundleURLSchemes: [slopebuddy]
         BuddyServiceURL: "$(BUDDY_SERVICE_URL)"
     settings:
       base:

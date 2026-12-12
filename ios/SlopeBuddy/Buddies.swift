@@ -1,4 +1,5 @@
 import Foundation
+import Security
 import SwiftUI
 
 struct BuddyLocation: Codable {
@@ -25,38 +26,47 @@ struct BuddyMember: Codable, Identifiable {
 
 @MainActor
 final class BuddyService: ObservableObject {
-    struct Membership: Codable {
-        let group: String
-        let token: String
-        let host: Bool
-    }
-
-    struct Group: Codable {
-        let owner: String
-        let selfID: String
+    struct Roster: Codable {
+        let name: String
         let members: [BuddyMember]
     }
 
-    private struct Invite: Codable { let code: String }
+    private struct Identity: Decodable { let token: String }
+    private struct Invite: Decodable { let code: String }
+    private struct Preview: Decodable { let inviter: String }
     private struct Payload: Encodable {
         var name: String? = nil
-        var status: String? = nil
+        var code: String? = nil
+        var id: String? = nil
         var location: BuddyLocation? = nil
+        var generation: Double? = nil
+        var active: Bool? = nil
     }
 
-    @Published private(set) var membership: Membership?
-    @Published private(set) var group: Group?
-    @Published private(set) var inviteCode: String?
+    @Published private(set) var roster: Roster?
+    @Published private(set) var inviteLink: URL?
+    @Published private(set) var inviteEmail: String?
+    @Published private(set) var pendingCode: String?
+    @Published private(set) var inviter: String?
     @Published private(set) var error: String?
     @Published private(set) var activity = false
     @Published private(set) var busy = false
-
-    private let key = "SlopeBuddyMembership"
+    @Published private(set) var hasIdentity = false
+    private var token: String?
     private var poll: Task<Void, Never>?
     private var lastPublish: Date = .distantPast
-    private var seen: String?
-    private var currentSignature: String?
-    private var sharing = false
+    private var generation: Double?
+    private var presenceReady = false
+    private var needsClear: Double?
+    private var visible = false
+    private var seen: String? = UserDefaults.standard.string(forKey: "slope.friends.seen")
+    private var signature: String?
+
+    private let keychainQuery: [String: Any] = [
+        kSecClass as String: kSecClassGenericPassword,
+        kSecAttrService as String: "com.epioneer.slopebuddy.friends",
+        kSecAttrAccount as String: "device"
+    ]
 
     private var endpoint: URL? {
         guard let value = Bundle.main.object(forInfoDictionaryKey: "BuddyServiceURL") as? String,
@@ -65,16 +75,24 @@ final class BuddyService: ObservableObject {
     }
 
     var configured: Bool { endpoint != nil }
-    var visibleMembers: [BuddyMember] {
-        guard let group, group.members.contains(where: { $0.id == group.selfID && $0.status == "accepted" }) else { return [] }
-        return group.members.filter { $0.id != group.selfID && $0.status == "accepted" && $0.location != nil }
-    }
-    var myStatus: String? { group?.members.first { $0.id == group?.selfID }?.status }
 
     init() {
-        if let data = UserDefaults.standard.data(forKey: key) {
-            membership = try? JSONDecoder().decode(Membership.self, from: data)
+        var result: CFTypeRef?
+        var query = keychainQuery
+        query[kSecReturnData as String] = true
+        if SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let data = result as? Data {
+            token = String(data: data, encoding: .utf8)
+            hasIdentity = token != nil
         }
+    }
+
+    private func persist(_ value: String) throws {
+        var query = keychainQuery
+        query[kSecValueData as String] = Data(value.utf8)
+        query[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        guard SecItemAdd(query as CFDictionary, nil) == errSecSuccess else { throw URLError(.cannotCreateFile) }
+        token = value
+        hasIdentity = true
     }
 
     func setForeground(_ active: Bool) {
@@ -83,146 +101,172 @@ final class BuddyService: ObservableObject {
         guard active, configured else { return }
         poll = Task { [weak self] in
             while !Task.isCancelled {
-                if let self, self.membership != nil { await self.refresh() }
+                if let self, self.hasIdentity {
+                    if let stop = self.needsClear { await self.clearPresence(stop) }
+                    await self.refresh()
+                }
                 try? await Task.sleep(for: .seconds(5))
             }
         }
     }
 
-    func markRead() {
-        seen = currentSignature
-        activity = false
+    func markRead(_ visible: Bool) {
+        self.visible = visible
+        if visible {
+            seen = signature
+            UserDefaults.standard.set(seen, forKey: "slope.friends.seen")
+            activity = false
+        }
     }
 
-    private func save(_ value: Membership?) {
-        membership = value
-        UserDefaults.standard.set(try? JSONEncoder().encode(value), forKey: key)
-    }
-
-    private func request<Response: Decodable>(_ action: String, membership: Membership?, payload: Payload? = nil) async throws -> Response {
+    private func request<Response: Decodable>(_ action: String, payload: Payload? = nil) async throws -> Response {
         guard let endpoint else { throw URLError(.unsupportedURL) }
-        let url = membership.map { endpoint.appending(path: "groups").appending(path: $0.group).appending(path: action) }
-            ?? endpoint.appending(path: "groups")
-        var request = URLRequest(url: url, timeoutInterval: 12)
+        var request = URLRequest(url: endpoint.appending(path: "friends").appending(path: action), timeoutInterval: 12)
         request.httpMethod = payload == nil ? "GET" : "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        if let membership { request.setValue("Bearer " + membership.token, forHTTPHeaderField: "Authorization") }
+        if let token { request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
         if let payload {
             let encoder = JSONEncoder()
             encoder.dateEncodingStrategy = .secondsSince1970
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = try encoder.encode(payload)
         }
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-            let status = (response as? HTTPURLResponse)?.statusCode
-            throw status == 404 || status == 403 ? URLError(.resourceUnavailable) : URLError(.badServerResponse)
+            throw URLError((response as? HTTPURLResponse)?.statusCode == 404 ? .resourceUnavailable : .badServerResponse)
         }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .secondsSince1970
         return try decoder.decode(Response.self, from: data)
     }
 
-    func create(name: String) async {
-        guard !busy, membership == nil else { return }
+    private func apply(_ roster: Roster) {
+        self.roster = roster
+        signature = roster.members.map { $0.id + ":" + $0.status }.sorted().joined(separator: ",")
+        if visible { markRead(true) }
+        else { activity = seen != nil && seen != signature }
+    }
+
+    private func createIdentity(_ name: String) async throws {
+        guard !hasIdentity else { return }
+        let response: Identity = try await request("create", payload: Payload(name: name))
+        try persist(response.token)
+        await refresh()
+    }
+
+    private func refresh() async {
+        if let newRoster: Roster = try? await request("status"), !Task.isCancelled { apply(newRoster) }
+    }
+
+    func invite(ownName: String, name: String, email: String) async {
+        guard !busy, email.contains("@"), let endpoint else { return }
         busy = true
         defer { busy = false }
         do {
-            let value: Membership = try await request("", membership: nil, payload: Payload(name: name))
-            error = nil
-            save(value)
-            await refresh()
-        } catch { self.error = "Could not start a buddy group." }
-    }
-
-    func invite(name: String) async {
-        guard !busy, let membership else { return }
-        busy = true
-        defer { busy = false }
-        do {
-            let response: Invite = try await request("invite", membership: membership, payload: Payload(name: name))
-            inviteCode = response.code
+            try await createIdentity(ownName)
+            let response: Invite = try await request("invite", payload: Payload(name: name))
+            var url = URLComponents(url: endpoint.appending(path: "join"), resolvingAgainstBaseURL: false)
+            url?.fragment = response.code
+            inviteLink = url?.url
+            inviteEmail = email
             error = nil
             await refresh()
-        } catch { self.error = "Could not create the invitation." }
+        } catch { self.error = "Could not create the invitation. Try again." }
     }
 
-    func join(code: String) async {
-        guard !busy, membership == nil else { return }
-        let parts = code.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: ".")
+    func openInvite(_ text: String, ownName: String) async {
+        guard !busy else { return }
+        let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let url = URLComponents(string: value)
+        let code = url?.fragment ?? value
+        let parts = code.split(separator: ".")
         guard parts.count == 2, parts.allSatisfy({ UUID(uuidString: String($0)) != nil }) else {
-            error = "Check your invitation code."
+            error = "Check the invite link or code."
             return
         }
+        pendingCode = code
+        inviter = nil
+        if !hasIdentity && ownName.isEmpty { return }
         busy = true
         defer { busy = false }
-        let value = Membership(group: String(parts[0]), token: String(parts[1]), host: false)
         do {
-            let response: Group = try await request("status", membership: value)
-            save(value)
-            apply(response)
+            try await createIdentity(ownName)
+            let result: Preview = try await request("preview", payload: Payload(code: code))
+            inviter = result.inviter
             error = nil
-        } catch { self.error = "This invitation could not be opened." }
+        } catch { self.error = "This invitation couldn’t be opened. It may have expired or already been used." }
     }
 
-    private func apply(_ group: Group) {
-        self.group = group
-        currentSignature = group.members.map { $0.id + ":" + $0.status }.sorted().joined(separator: ",")
-        activity = currentSignature != seen && (seen != nil || myStatus == "invited")
-    }
-
-    func refresh() async {
-        guard let membership else { return }
+    func accept() async {
+        guard !busy, let pendingCode else { return }
+        busy = true
+        defer { busy = false }
         do {
-            let response: Group = try await request("status", membership: membership)
-            guard self.membership?.token == membership.token else { return }
-            apply(response)
-        } catch let problem as URLError where problem.code == .resourceUnavailable {
-            guard self.membership?.token == membership.token else { return }
-            save(nil)
-            group = nil
-            inviteCode = nil
-            sharing = false
-            error = "This buddy session has ended or the invitation was removed."
-        } catch {}
+            let result: Roster = try await request("accept", payload: Payload(code: pendingCode))
+            apply(result)
+            discard()
+        } catch { self.error = "This invitation couldn’t be accepted. Try opening it again." }
     }
 
-    func update(_ action: String, status: String? = nil) async {
-        guard let membership else { return }
+    func discard() {
+        pendingCode = nil
+        inviter = nil
+        error = nil
+    }
+
+    func remove(_ id: String) async {
         do {
-            let response: Group = try await request(action, membership: membership, payload: Payload(status: status))
-            guard self.membership?.token == membership.token else { return }
-            apply(response)
+            let result: Roster = try await request("remove", payload: Payload(id: id))
+            apply(result)
+            inviteLink = nil
+            inviteEmail = nil
             error = nil
-            if action == "respond", status == "declined" { save(nil); group = nil }
-            if action == "close" { save(nil); group = nil; inviteCode = nil }
-        } catch { self.error = "Could not save this change. Try again." }
+        } catch { self.error = "Could not remove this buddy. Try again." }
     }
 
     func publish(_ fix: SkiFix) {
-        guard fix.accuracy <= 45, myStatus == "accepted", let membership,
-              fix.time.timeIntervalSince(lastPublish) >= 12 else { return }
+        guard hasIdentity, roster?.members.contains(where: { $0.status == "accepted" }) == true,
+              fix.accuracy <= 45, fix.time.timeIntervalSince(lastPublish) >= 12 else { return }
+        if generation == nil {
+            let stamp = Date.now.timeIntervalSince1970
+            generation = stamp
+            presenceReady = false
+        }
+        guard let generation else { return }
         lastPublish = fix.time
-        sharing = true
         Task {
             do {
-                let result: Group = try await request("location", membership: membership, payload: Payload(location: BuddyLocation(fix)))
-                guard self.membership?.token == membership.token, sharing else { return }
-                apply(result)
+                if !presenceReady {
+                    let _: Roster = try await request("presence", payload: Payload(generation: generation, active: true))
+                    guard self.generation == generation else { return }
+                    presenceReady = true
+                }
+                guard self.generation == generation else { return }
+                let result: Roster = try await request("location", payload: Payload(location: BuddyLocation(fix), generation: generation))
+                if self.generation == generation { apply(result) }
             } catch {}
         }
     }
 
-    func pauseSharing() {
-        guard sharing else { return }
-        sharing = false
+    func stopSharing() {
+        guard generation != nil else { return }
+        let stop = Date.now.timeIntervalSince1970
+        generation = nil
         lastPublish = .distantPast
-        Task { await update("clear") }
+        presenceReady = false
+        needsClear = stop
+        if let roster {
+            self.roster = Roster(name: roster.name, members: roster.members.map {
+                BuddyMember(id: $0.id, name: $0.name, status: $0.status, location: nil)
+            })
+        }
+        Task { await clearPresence(stop) }
     }
 
-    func stopSharing() {
-        guard sharing || membership?.host == true else { return }
-        sharing = false
-        lastPublish = .distantPast
-        Task { await update(membership?.host == true ? "close" : "clear") }
+    private func clearPresence(_ stop: Double) async {
+        guard needsClear == stop, hasIdentity else { return }
+        do {
+            let _: Roster = try await request("presence", payload: Payload(generation: stop, active: false))
+            if needsClear == stop { needsClear = nil }
+        } catch {}
     }
 }

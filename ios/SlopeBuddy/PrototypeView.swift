@@ -1,9 +1,17 @@
+import CoreImage.CIFilterBuiltins
 import Combine
 import CoreLocation
 import SwiftUI
 import WebKit
 
 struct PrototypeView: UIViewRepresentable {
+    let invitation: SlopeInvitation?
+
+    struct SlopeInvitation {
+        let id = UUID()
+        let code: String
+    }
+
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIView(context: Context) -> WKWebView {
@@ -22,7 +30,9 @@ struct PrototypeView: UIViewRepresentable {
         return webView
     }
 
-    func updateUIView(_ view: WKWebView, context: Context) {}
+    func updateUIView(_ view: WKWebView, context: Context) {
+        if let invitation { context.coordinator.receive(invitation) }
+    }
 
     static func dismantleUIView(_ view: WKWebView, coordinator: Coordinator) {
         view.configuration.userContentController.removeScriptMessageHandler(forName: "slope")
@@ -38,13 +48,33 @@ struct PrototypeView: UIViewRepresentable {
         private var ready = false
         private var pendingUpdate = false
         private var foreground = false
+        private var openedInvitation: UUID?
+        private var showingInvitation = false
+        private var qrCode: String?
+        private var sharing: Bool {
+            guard let sessionID = recorder.session?.id.uuidString else { return false }
+            return UserDefaults.standard.string(forKey: "slope.friends.sharingSession") == sessionID
+        }
+
+        func receive(_ invitation: SlopeInvitation) {
+            guard invitation.id != openedInvitation else { return }
+            openedInvitation = invitation.id
+            showingInvitation = true
+            Task { await buddies.openInvite(invitation.code, ownName: "") }
+            scheduleSnapshot()
+        }
+
+        private func setSharing(_ enabled: Bool) {
+            UserDefaults.standard.set(enabled ? recorder.session?.id.uuidString : nil, forKey: "slope.friends.sharingSession")
+            if !enabled { buddies.stopSharing() }
+        }
 
         override init() {
             super.init()
             Publishers.Merge3(recorder.objectWillChange, buddies.objectWillChange, maps.objectWillChange)
                 .sink { [weak self] _ in self?.scheduleSnapshot() }.store(in: &subscriptions)
             recorder.$location.compactMap { $0 }.removeDuplicates().sink { [weak self] fix in
-                guard let self, self.recorder.session != nil, !self.recorder.paused else { return }
+                guard let self, self.sharing, !self.recorder.paused else { return }
                 self.buddies.publish(fix)
             }.store(in: &subscriptions)
             recorder.$resort.removeDuplicates().sink { [weak self] resort in
@@ -83,9 +113,11 @@ struct PrototypeView: UIViewRepresentable {
                 history: recorder.history.map(Day.init),
                 resort: recorder.resort, candidates: recorder.candidates, location: recorder.location.map(Point.init),
                 paused: recorder.paused, status: recorder.recordingStatus,
-                buddy: BuddyState(configured: buddies.configured, isHost: buddies.membership?.host ?? false,
-                    hasMembership: buddies.membership != nil, group: buddies.group, myStatus: buddies.myStatus,
-                    inviteCode: buddies.inviteCode, busy: buddies.busy, activity: buddies.activity, error: buddies.error),
+                buddy: BuddyState(configured: buddies.configured, hasIdentity: buddies.hasIdentity,
+                    roster: buddies.roster, pendingCode: buddies.pendingCode, inviter: buddies.inviter,
+                    invitationReady: buddies.inviteLink != nil, busy: buddies.busy,
+                    activity: buddies.activity, error: buddies.error, sharing: sharing,
+                    openInvitation: showingInvitation, qrCode: qrCode),
                 officialMapDate: maps.result(for: .sugar)?.date, officialMapFailed: maps.failed == "sugar"
             )
             guard let bytes = try? encoder.encode(value), let json = String(data: bytes, encoding: .utf8) else { return }
@@ -101,32 +133,50 @@ struct PrototypeView: UIViewRepresentable {
                 ready = true
                 activate(UIApplication.shared.applicationState == .active)
                 pushSnapshot()
-            case "start": recorder.start()
-            case "end": recorder.end(); buddies.stopSharing()
-            case "pause": recorder.togglePause(); if recorder.paused { buddies.pauseSharing() }
+            case "start": recorder.start(); setSharing(text == "buddies")
+            case "end": setSharing(false); recorder.end()
+            case "pause": recorder.togglePause(); if recorder.paused { buddies.stopSharing() }
             case "locate": recorder.locate()
             case "retryMap": Task { await maps.load(.sugar) }
             case "choose":
                 if let resort = recorder.candidates.first(where: { $0.id == text }) { recorder.choose(resort) }
-            case "create":
-                if recorder.session != nil { Task { await buddies.create(name: text) } }
             case "invite":
-                if recorder.session != nil { Task { await buddies.invite(name: text) } }
-            case "join": Task { await buddies.join(code: text) }
-            case "accept": Task { await buddies.update("respond", status: "accepted") }
-            case "decline": Task { await buddies.update("respond", status: "declined") }
-            case "remove": Task { await buddies.update("remove", status: text) }
-            case "close": Task { await buddies.update("close") }
-            case "read": buddies.markRead()
-            case "share":
-                guard let code = buddies.inviteCode,
-                      let scene = webView?.window?.windowScene,
-                      let root = scene.keyWindow?.rootViewController else { return }
-                let share = UIActivityViewController(activityItems: [
-                    "Join my SlopeBuddy session. Open Buddies, paste this invite code, then accept.\n\n" + code
-                ], applicationActivities: nil)
-                share.popoverPresentationController?.sourceView = root.view
-                (root.presentedViewController ?? root).present(share, animated: true)
+                let name = body["name"] as? String ?? ""
+                let email = body["email"] as? String ?? ""
+                qrCode = nil
+                Task { await buddies.invite(ownName: text, name: name, email: email) }
+            case "join":
+                let name = body["name"] as? String ?? ""
+                Task { await buddies.openInvite(text, ownName: name) }
+            case "accept": Task { await buddies.accept() }
+            case "decline": buddies.discard()
+            case "remove": Task { await buddies.remove(text) }
+            case "read": buddies.markRead(text == "yes")
+            case "handleInvitation": showingInvitation = false
+            case "sharing": setSharing(text == "yes")
+            case "copyInvite":
+                if let url = buddies.inviteLink { UIPasteboard.general.string = url.absoluteString }
+            case "emailInvite":
+                if let url = buddies.inviteLink, let email = buddies.inviteEmail {
+                    var mail = URLComponents()
+                    mail.scheme = "mailto"
+                    mail.path = email
+                    mail.queryItems = [
+                        URLQueryItem(name:"subject", value:"Join my SlopeBuddy friends list"),
+                        URLQueryItem(name:"body", value:"Open this one-time SlopeBuddy invitation: " + url.absoluteString)
+                    ]
+                    if let mailURL = mail.url { UIApplication.shared.open(mailURL) }
+                }
+            case "qr":
+                if let url = buddies.inviteLink {
+                    let filter = CIFilter.qrCodeGenerator()
+                    filter.message = Data(url.absoluteString.utf8)
+                    if let image = filter.outputImage?.transformed(by: CGAffineTransform(scaleX: 8, y: 8)),
+                       let bitmap = CIContext().createCGImage(image, from: image.extent) {
+                        qrCode = UIImage(cgImage: bitmap).pngData()?.base64EncodedString()
+                    }
+                }
+            case "dismissQR": qrCode = nil
             default: break
             }
             scheduleSnapshot()
@@ -187,14 +237,17 @@ private struct Snapshot: Encodable {
 
 private struct BuddyState: Encodable {
     let configured: Bool
-    let isHost: Bool
-    let hasMembership: Bool
-    let group: BuddyService.Group?
-    let myStatus: String?
-    let inviteCode: String?
+    let hasIdentity: Bool
+    let roster: BuddyService.Roster?
+    let pendingCode: String?
+    let inviter: String?
+    let invitationReady: Bool
     let busy: Bool
     let activity: Bool
     let error: String?
+    let sharing: Bool
+    let openInvitation: Bool
+    let qrCode: String?
 }
 
 private struct Point: Encodable {
