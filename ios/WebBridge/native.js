@@ -34,6 +34,7 @@ function NativeBuddies({buddy,active,onFind}) {
   const [copied,setCopied]=React.useState(false);
   const [removing,setRemoving]=React.useState(null);
   const members=buddy?.roster?.members||[];
+  const groups=buddy?.roster?.groups||[];
   const haveName=buddy?.hasIdentity||!!ownName.trim();
   const pending=buddy?.pendingCode;
   const action=(label,command,value,disabled=false,style='')=>
@@ -59,7 +60,10 @@ function NativeBuddies({buddy,active,onFind}) {
             onClick:()=>nativeCommand('join',pending,{name:ownName.trim(),direct:buddy.joinOnOpen})},buddy.joinOnOpen?'Join Friends List':'Open Invitation'),action('Cancel','decline'))),
       active&&h('section',{className:'panel buddy-group'},
         h('h3',null,'Location Sharing'),
-        h('p',null,buddy.sharing?'Accepted buddies who are recording can see you on Terrain Map.':'Your location is private.'),
+        h('p',null,buddy.sharing?'Accepted members of your selected group who are sharing can see you on Terrain Map.':'Your location is private.'),
+        groups.length>1&&h('label',{className:'buddy-native-field'},'Ski group',
+          h('select',{value:buddy.selectedGroup||'',onChange:event=>nativeCommand('selectGroup',event.target.value)},
+            ...groups.map(group=>h('option',{key:group.id,value:group.id},group.name+'’s group')))),
         action(buddy.sharing?'Stop Sharing':'Share My Location','sharing',buddy.sharing?'no':'yes',false,'full')),
       h('section',{className:'panel buddy-group'},h('h3',null,'My Buddies'),
         members.length?h('ul',null,...members.map(member=>h('li',{key:member.id},
@@ -104,8 +108,7 @@ function NativeProfile() {
 }
 
 function NativeRuns({native,day,findBuddies=false}) {
-  const buddies=native?.buddy?.sharing?(native.buddy.roster?.members||[]).filter(
-    member=>member.status==='accepted'&&member.location):[];
+  const buddies=native?.buddy?.sharing?native.buddy.roster?.skiers||[]:[];
   const coordinate=native?.location||day?.runs[0]?.points[0]||buddies[0]?.location;
   const match=day?.match||native?.resort||(coordinate?{...coordinate,radius:1400,name:'Terrain Map'}:null);
   const resort=match?skiResorts[match.key]:skiResorts.sugar;

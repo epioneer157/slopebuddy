@@ -26,9 +26,16 @@ struct BuddyMember: Codable, Identifiable {
 
 @MainActor
 final class BuddyService: ObservableObject {
+    struct SkiGroup: Codable {
+        let id: String
+        let name: String
+    }
+
     struct Roster: Codable {
         let name: String
         let members: [BuddyMember]
+        let groups: [SkiGroup]
+        let skiers: [BuddyMember]
     }
 
     private struct Identity: Decodable { let token: String }
@@ -41,6 +48,7 @@ final class BuddyService: ObservableObject {
         var location: BuddyLocation? = nil
         var generation: Double? = nil
         var active: Bool? = nil
+        var group: String? = nil
     }
 
     @Published private(set) var roster: Roster?
@@ -53,6 +61,7 @@ final class BuddyService: ObservableObject {
     @Published private(set) var activity = false
     @Published private(set) var busy = false
     @Published private(set) var hasIdentity = false
+    @Published private(set) var selectedGroup: String? = UserDefaults.standard.string(forKey: "slope.friends.selectedGroup")
     private var token: String?
     private var poll: Task<Void, Never>?
     private var lastPublish: Date = .distantPast
@@ -142,6 +151,10 @@ final class BuddyService: ObservableObject {
 
     private func apply(_ roster: Roster) {
         self.roster = roster
+        if !roster.groups.contains(where: { $0.id == selectedGroup }) {
+            let next = roster.groups.first?.id
+            if selectedGroup != next { select(next) }
+        }
         signature = roster.members.map { $0.id + ":" + $0.status }.sorted().joined(separator: ",")
         if visible { markRead(true) }
         else { activity = seen != nil && seen != signature }
@@ -232,8 +245,16 @@ final class BuddyService: ObservableObject {
         } catch { self.error = "Could not remove this buddy. Try again." }
     }
 
+    func select(_ group: String?) {
+        if let group, roster?.groups.contains(where: { $0.id == group }) != true { return }
+        guard selectedGroup != group else { return }
+        stopSharing()
+        selectedGroup = group
+        UserDefaults.standard.set(group, forKey: "slope.friends.selectedGroup")
+    }
+
     func publish(_ fix: SkiFix) {
-        guard hasIdentity, roster?.members.contains(where: { $0.status == "accepted" }) == true,
+        guard hasIdentity, let selectedGroup,
               fix.accuracy <= 45, fix.time.timeIntervalSince(lastPublish) >= 12 else { return }
         if generation == nil {
             let stamp = Date.now.timeIntervalSince1970
@@ -245,7 +266,7 @@ final class BuddyService: ObservableObject {
         Task {
             do {
                 if !presenceReady {
-                    let _: Roster = try await request("presence", payload: Payload(generation: generation, active: true))
+                    let _: Roster = try await request("presence", payload: Payload(generation: generation, active: true, group: selectedGroup))
                     guard self.generation == generation else { return }
                     presenceReady = true
                 }
@@ -264,9 +285,7 @@ final class BuddyService: ObservableObject {
         presenceReady = false
         needsClear = stop
         if let roster {
-            self.roster = Roster(name: roster.name, members: roster.members.map {
-                BuddyMember(id: $0.id, name: $0.name, status: $0.status, location: nil)
-            })
+            self.roster = Roster(name: roster.name, members: roster.members, groups: roster.groups, skiers: [])
         }
         Task { await clearPresence(stop) }
     }

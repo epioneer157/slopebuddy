@@ -114,7 +114,7 @@ struct PrototypeView: UIViewRepresentable {
                 resort: recorder.resort, candidates: recorder.candidates, location: recorder.location.map(Point.init),
                 paused: recorder.paused, status: recorder.recordingStatus,
                 buddy: BuddyState(configured: buddies.configured, hasIdentity: buddies.hasIdentity,
-                    roster: buddies.roster, pendingCode: buddies.pendingCode, inviter: buddies.inviter, joinOnOpen: buddies.joinOnOpen,
+                    roster: buddies.roster, selectedGroup: buddies.selectedGroup, pendingCode: buddies.pendingCode, inviter: buddies.inviter, joinOnOpen: buddies.joinOnOpen,
                     invitationReady: buddies.inviteLink != nil, busy: buddies.busy,
                     activity: buddies.activity, error: buddies.error, sharing: sharing,
                     openInvitation: showingInvitation, qrCode: qrCode),
@@ -155,6 +155,7 @@ struct PrototypeView: UIViewRepresentable {
             case "read": buddies.markRead(text == "yes")
             case "handleInvitation": showingInvitation = false
             case "sharing": setSharing(text == "yes")
+            case "selectGroup": buddies.select(text)
             case "copyInvite":
                 if let url = buddies.inviteLink { UIPasteboard.general.string = url.absoluteString }
             case "emailInvite":
@@ -240,6 +241,7 @@ private struct BuddyState: Encodable {
     let configured: Bool
     let hasIdentity: Bool
     let roster: BuddyService.Roster?
+    let selectedGroup: String?
     let pendingCode: String?
     let inviter: String?
     let joinOnOpen: Bool

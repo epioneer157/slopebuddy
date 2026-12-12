@@ -17,6 +17,8 @@ export class SkiFriends {
     this.sql.exec("CREATE TABLE IF NOT EXISTS friends(a TEXT,b TEXT,PRIMARY KEY(a,b))");
     this.sql.exec("CREATE TABLE IF NOT EXISTS locations(id TEXT PRIMARY KEY,latitude REAL,longitude REAL,time REAL,accuracy REAL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS presence(id TEXT PRIMARY KEY, generation REAL, active INTEGER)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS ski_groups(host TEXT, guest TEXT, PRIMARY KEY(host,guest))");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS active_groups(id TEXT PRIMARY KEY, host TEXT)");
   }
 
   rows(query,...params) { return this.sql.exec(query,...params).toArray(); }
@@ -62,6 +64,7 @@ export class SkiFriends {
         if(action==="preview")return json({inviter:invite.inviter});
         const pair=[invite.sender,id].sort();
         this.sql.exec("INSERT OR IGNORE INTO friends VALUES (?,?)",...pair);
+        this.sql.exec("INSERT OR IGNORE INTO ski_groups VALUES (?,?)",invite.sender,id);
         this.sql.exec("DELETE FROM invites WHERE id=?",invite.id);
         return json(this.snapshot(me));
       });
@@ -70,15 +73,21 @@ export class SkiFriends {
       if(typeof body.id!=="string"||!uuid.test(body.id))return fail(400);
       this.storage.transactionSync(()=>{
         this.sql.exec("DELETE FROM friends WHERE a=? AND b=?",...[id,body.id].sort());
+        this.sql.exec("DELETE FROM ski_groups WHERE (host=? AND guest=?) OR (host=? AND guest=?)",id,body.id,body.id,id);
         this.sql.exec("DELETE FROM invites WHERE id=? AND sender=?",body.id,id);
       });
       return json(this.snapshot(me));
     }
     if(action==="presence"){
       if(typeof body.active!=="boolean"||!Number.isFinite(body.generation)||Math.abs(now()-body.generation)>86400)return fail(400);
+      const host=body.group||null;
+      if(body.active&&(!host||!this.canJoin(id,host)))return fail(403);
       this.storage.transactionSync(()=>{
-        this.sql.exec("INSERT INTO presence VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET generation=excluded.generation,active=excluded.active WHERE excluded.generation>presence.generation",id,body.generation,Number(body.active));
-        this.sql.exec("DELETE FROM locations WHERE id=? AND EXISTS (SELECT 1 FROM presence WHERE id=? AND active=0)",id,id);
+        const result=this.rows("INSERT INTO presence VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET generation=excluded.generation,active=excluded.active WHERE excluded.generation>presence.generation RETURNING id",id,body.generation,Number(body.active));
+        if(!result.length)return;
+        this.sql.exec("DELETE FROM locations WHERE id=?",id);
+        this.sql.exec("DELETE FROM active_groups WHERE id=?",id);
+        if(body.active)this.sql.exec("INSERT INTO active_groups VALUES (?,?)",id,host);
       });
       return json(this.snapshot(me));
     }
@@ -87,7 +96,8 @@ export class SkiFriends {
       if(!p||![p.latitude,p.longitude,p.time,p.accuracy].every(Number.isFinite)||
         Math.abs(p.latitude)>90||Math.abs(p.longitude)>180||Math.abs(now()-p.time)>90||p.accuracy<=0||p.accuracy>45)return fail(400);
       const current=this.rows("SELECT generation,active FROM presence WHERE id=?",id)[0];
-      if(!current?.active||current.generation!==body.generation)return fail(409);
+      const host=this.rows("SELECT host FROM active_groups WHERE id=?",id)[0]?.host;
+      if(!current?.active||current.generation!==body.generation||!host||!this.canJoin(id,host))return fail(409);
       this.sql.exec("INSERT INTO locations VALUES (?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET latitude=excluded.latitude,longitude=excluded.longitude,time=excluded.time,accuracy=excluded.accuracy WHERE excluded.time>locations.time",id,p.latitude,p.longitude,p.time,p.accuracy);
       if(await this.storage.getAlarm()===null)await this.storage.setAlarm(Date.now()+ttl*1000);
       return json(this.snapshot(me));
@@ -95,12 +105,21 @@ export class SkiFriends {
     return fail(404);
   }
 
+  canJoin(id,host) {
+    return this.rows("SELECT 1 FROM ski_groups WHERE host=? AND (guest=? OR host=?) LIMIT 1",host,id,id).length>0;
+  }
+
   snapshot(me) {
-    const active=this.rows("SELECT 1 FROM locations WHERE id=? AND time>?",me.id,now()-ttl).length>0;
-    const list=this.rows("SELECT profiles.id,profiles.name,locations.latitude,locations.longitude,locations.time,locations.accuracy FROM friends JOIN profiles ON profiles.id=CASE WHEN a=? THEN b ELSE a END LEFT JOIN locations ON locations.id=profiles.id AND locations.time>? WHERE a=? OR b=?",me.id,active?now()-ttl:Number.MAX_SAFE_INTEGER,me.id,me.id);
-    return {name:me.name,members:[
-      ...list.map(({id,name,time,latitude,longitude,accuracy})=>({id,name,status:"accepted",location:time==null?null:{time,latitude,longitude,accuracy}})),
-      ...this.rows("SELECT id,name,'invited' AS status FROM invites WHERE sender=? AND expires>?",me.id,now())
+    const id=me.id;
+    const list=this.rows("SELECT profiles.id,profiles.name FROM friends JOIN profiles ON profiles.id=CASE WHEN a=? THEN b ELSE a END WHERE a=? OR b=?",id,id,id);
+    const groups=this.rows("SELECT DISTINCT profiles.id,profiles.name FROM ski_groups JOIN profiles ON profiles.id=host WHERE host=? OR guest=? ORDER BY host=? DESC,profiles.name",id,id,id);
+    const host=this.rows("SELECT host FROM active_groups JOIN locations USING(id) WHERE id=? AND time>?",id,now()-ttl)[0]?.host;
+    const skiers=host&&this.canJoin(id,host)?
+      this.rows("SELECT profiles.id,profiles.name,latitude,longitude,time,accuracy FROM active_groups JOIN locations USING(id) JOIN profiles USING(id) WHERE host=? AND id<>? AND time>? AND (id=? OR id IN (SELECT guest FROM ski_groups WHERE host=?))",host,id,now()-ttl,host,host)
+        .map(({id,name,time,latitude,longitude,accuracy})=>({id,name,status:"accepted",location:{time,latitude,longitude,accuracy}})):[];
+    return {name:me.name,groups,skiers,members:[
+      ...list.map(({id,name})=>({id,name,status:"accepted",location:null})),
+      ...this.rows("SELECT id,name,'invited' AS status FROM invites WHERE sender=? AND expires>?",id,now())
     ]};
   }
 
