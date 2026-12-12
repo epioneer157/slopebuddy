@@ -3,7 +3,7 @@ import SwiftUI
 import WidgetKit
 
 @MainActor
-final class WatchRecorder: NSObject, ObservableObject, CLLocationManagerDelegate {
+final class WatchRecorder: NSObject, ObservableObject, @preconcurrency CLLocationManagerDelegate {
     @Published private(set) var session: SkiSession?
     @Published private(set) var recording = false
     @Published private(set) var status = ""
@@ -43,6 +43,10 @@ final class WatchRecorder: NSObject, ObservableObject, CLLocationManagerDelegate
             awaitingPermission = true
             manager.requestWhenInUseAuthorization()
         case .authorizedWhenInUse, .authorizedAlways:
+            guard manager.accuracyAuthorization == .fullAccuracy else {
+                status = "Turn on Precise Location in Settings to record ski runs."
+                return
+            }
             var current = session ?? SkiSession()
             if session != nil { current.finishRun() }
             do { try saveActive(current) }
