@@ -60,7 +60,7 @@ struct PrototypeView: UIViewRepresentable {
             guard invitation.id != openedInvitation else { return }
             openedInvitation = invitation.id
             showingInvitation = true
-            Task { await buddies.openInvite(invitation.code, ownName: "") }
+            Task { await buddies.openInvite(invitation.code, ownName: "", joinOnOpen: true) }
             scheduleSnapshot()
         }
 
@@ -114,7 +114,7 @@ struct PrototypeView: UIViewRepresentable {
                 resort: recorder.resort, candidates: recorder.candidates, location: recorder.location.map(Point.init),
                 paused: recorder.paused, status: recorder.recordingStatus,
                 buddy: BuddyState(configured: buddies.configured, hasIdentity: buddies.hasIdentity,
-                    roster: buddies.roster, pendingCode: buddies.pendingCode, inviter: buddies.inviter,
+                    roster: buddies.roster, pendingCode: buddies.pendingCode, inviter: buddies.inviter, joinOnOpen: buddies.joinOnOpen,
                     invitationReady: buddies.inviteLink != nil, busy: buddies.busy,
                     activity: buddies.activity, error: buddies.error, sharing: sharing,
                     openInvitation: showingInvitation, qrCode: qrCode),
@@ -147,7 +147,8 @@ struct PrototypeView: UIViewRepresentable {
                 Task { await buddies.invite(ownName: text, name: name, email: email) }
             case "join":
                 let name = body["name"] as? String ?? ""
-                Task { await buddies.openInvite(text, ownName: name) }
+                let direct = body["direct"] as? Bool ?? false
+                Task { await buddies.openInvite(text, ownName: name, joinOnOpen: direct) }
             case "accept": Task { await buddies.accept() }
             case "decline": buddies.discard()
             case "remove": Task { await buddies.remove(text) }
@@ -241,6 +242,7 @@ private struct BuddyState: Encodable {
     let roster: BuddyService.Roster?
     let pendingCode: String?
     let inviter: String?
+    let joinOnOpen: Bool
     let invitationReady: Bool
     let busy: Bool
     let activity: Bool

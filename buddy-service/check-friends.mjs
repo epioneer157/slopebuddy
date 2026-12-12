@@ -44,5 +44,5 @@ await call("presence",a,{generation:generation+3,active:false});
 await call("presence",b,{generation:generation+3,active:false});
 const page=await fetch(new URL("/join",origin));
 assert.equal(page.status,200);
-assert.match(await page.text(),/Open in SlopeBuddy/);
+assert.match(await page.text(),/Join in SlopeBuddy/);
 console.log("Verified one-use invitation, persistent reciprocal friendship across sessions, sharing consent, recipient removal and link landing.");

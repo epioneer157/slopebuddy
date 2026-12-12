@@ -48,6 +48,7 @@ final class BuddyService: ObservableObject {
     @Published private(set) var inviteEmail: String?
     @Published private(set) var pendingCode: String?
     @Published private(set) var inviter: String?
+    @Published private(set) var joinOnOpen = false
     @Published private(set) var error: String?
     @Published private(set) var activity = false
     @Published private(set) var busy = false
@@ -173,7 +174,7 @@ final class BuddyService: ObservableObject {
         } catch { self.error = "Could not create the invitation. Try again." }
     }
 
-    func openInvite(_ text: String, ownName: String) async {
+    func openInvite(_ text: String, ownName: String, joinOnOpen: Bool = false) async {
         guard !busy else { return }
         let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let url = URLComponents(string: value)
@@ -184,15 +185,22 @@ final class BuddyService: ObservableObject {
             return
         }
         pendingCode = code
+        self.joinOnOpen = joinOnOpen
         inviter = nil
         if !hasIdentity && ownName.isEmpty { return }
         busy = true
         defer { busy = false }
         do {
             try await createIdentity(ownName)
-            let result: Preview = try await request("preview", payload: Payload(code: code))
-            inviter = result.inviter
-            error = nil
+            if joinOnOpen {
+                let result: Roster = try await request("accept", payload: Payload(code: code))
+                apply(result)
+                discard()
+            } else {
+                let result: Preview = try await request("preview", payload: Payload(code: code))
+                inviter = result.inviter
+                error = nil
+            }
         } catch { self.error = "This invitation couldn’t be opened. It may have expired or already been used." }
     }
 
@@ -209,6 +217,7 @@ final class BuddyService: ObservableObject {
 
     func discard() {
         pendingCode = nil
+        joinOnOpen = false
         inviter = nil
         error = nil
     }

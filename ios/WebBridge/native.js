@@ -52,11 +52,11 @@ function NativeBuddies({buddy,active,onFind}) {
       pending&&h('section',{className:'panel buddy-invitations','aria-label':'Buddy invitation'},
         h('h3',null,'Invitation'),
         h('p',null,buddy.inviter?buddy.inviter+' invited you to their SlopeBuddy friends list.':
-          haveName?'Review your invitation.':'Enter your name above to join.'),
+          haveName?'Join this friends list.':'Enter your name above to join.'),
         buddy.inviter?h('div',{className:'buddy-reply-actions'},
           action('Join Friends List','accept',undefined,buddy.busy),action('Cancel','decline')):
           h('div',{className:'buddy-reply-actions'},h('button',{disabled:!haveName||buddy.busy,
-            onClick:()=>nativeCommand('join',pending,{name:ownName.trim()})},'Open Invitation'),action('Cancel','decline'))),
+            onClick:()=>nativeCommand('join',pending,{name:ownName.trim(),direct:buddy.joinOnOpen})},buddy.joinOnOpen?'Join Friends List':'Open Invitation'),action('Cancel','decline'))),
       active&&h('section',{className:'panel buddy-group'},
         h('h3',null,'Location Sharing'),
         h('p',null,buddy.sharing?'Accepted buddies who are recording can see you on Terrain Map.':'Your location is private.'),
