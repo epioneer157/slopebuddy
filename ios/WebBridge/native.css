@@ -23,14 +23,11 @@
   border-radius: 100%; translate: -50% -50%; background: var(--pin); box-shadow: 0 0 0 1px #082b49;
 }
 .buddy-pin-card {
-  position: absolute; left: 9px; bottom: 6px; display: grid; gap: 1px; width: max-content;
-  max-width: 124px; padding: 5px 7px; border-radius: 8px; border: 1px solid #dbe9f3;
+  position: absolute; display: grid; gap: 1px; width: 112px; padding: 5px 7px; border-radius: 8px; border: 1px solid #dbe9f3;
   box-shadow: 0 2px 5px #08283c66; background: #fff; color: #071e34; text-align: left;
   font-size: .7rem; line-height: 1.2; overflow-wrap: anywhere;
 }
-.buddy-map-pin[data-side="left"] .buddy-pin-card { left: auto; right: 9px; }
-.buddy-map-pin[data-below="true"] .buddy-pin-card { bottom: auto; top: 6px; }
-.buddy-pin-card b { font-size: .8rem; }
+.buddy-pin-card b { font-size: .8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .buddy-pin-status { font-weight: 700; }
 .buddy-pin-metrics { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .buddy-pin-card button {

@@ -160,8 +160,33 @@ function liveBuddyFix(location) {
   return Number.isFinite(location?.time)&&Date.now()-location.time<=90000;
 }
 
+function placeBuddyCards(members,width,height) {
+  const cardWidth=112;
+  const priority={emergency:0,hurt:1,ok:2};
+  const reserved=[{x:width-56,y:0,width:56,height:56}];
+  const overlap=(a,b)=>Math.max(0,Math.min(a.x+a.width,b.x+b.width)-Math.max(a.x,b.x))*
+    Math.max(0,Math.min(a.y+a.height,b.y+b.height)-Math.max(a.y,b.y));
+  return [...members].sort((a,b)=>(priority[a.safety]??2)-(priority[b.safety]??2)).map(member=>{
+    const x=member.x/400*width,y=member.y/266.667*height;
+    const cardHeight=member.incident?92:57;
+    const options=[];
+    for(const left of [x+10,x-cardWidth-10]){
+      for(const top of [y+8,y-cardHeight-8,y-cardHeight/2]){
+        const rect={x:clamp(left,2,width-cardWidth-2),y:clamp(top,2,height-cardHeight-2),
+          width:cardWidth,height:cardHeight};
+        const score=reserved.reduce((sum,other)=>sum+overlap(rect,other),0)*10+
+          Math.abs(left-rect.x)+Math.abs(top-rect.y);
+        options.push({rect,score});
+      }
+    }
+    const {rect}=options.reduce((best,option)=>option.score<best.score?option:best);
+    reserved.push(rect);
+    return {...member,cardX:rect.x-x,cardY:rect.y-y};
+  });
+}
+
 function BuddyPin({member,ownLocation,onFound,busy}) {
-  const {x,y,name,location,incident,foundBy}=member;
+  const {x,y,name,location,incident,foundBy,cardX,cardY}=member;
   const status=Object.hasOwn(buddySafetyLabels,member.safety)?member.safety:'ok';
   const fresh=liveBuddyFix(location);
   const mph=fresh&&Number.isFinite(location.speed)?Math.round(location.speed*2.23694)+' mph':'— mph';
@@ -169,11 +194,10 @@ function BuddyPin({member,ownLocation,onFound,busy}) {
     Math.round((location.elevation-ownLocation.elevation)*3.28084):null;
   const delta=difference===null?'— ft':(difference>0?'+':difference<0?'−':'')+Math.abs(difference)+' ft';
   const statusLabel={ok:'Okay',hurt:'Hurt',emergency:'Emergency'}[status];
-  return h('div',{className:'buddy-map-pin '+status,style:{left:x/4+'%',top:y/266.667*100+'%'},
-    'data-side':x>170?'left':'right','data-below':y<124},
+  return h('div',{className:'buddy-map-pin '+status,style:{left:x/4+'%',top:y/266.667*100+'%'}},
     h('span',{className:'buddy-pin-dot','aria-hidden':true}),
-    h('div',{className:'buddy-pin-card'},
-      h('b',null,name),h('span',{className:'buddy-pin-status'},statusLabel+(fresh?'':' · Last seen')),
+    h('div',{className:'buddy-pin-card',style:{left:cardX,top:cardY}},
+      h('b',{title:name},name),h('span',{className:'buddy-pin-status'},statusLabel+(fresh?'':' · Last seen')),
       h('span',{className:'buddy-pin-metrics'},mph+' · '+delta),
       foundBy?h('span',null,'Found by '+foundBy):
         status!=='ok'&&incident&&h('button',{type:'button',disabled:busy,'aria-label':'Found You · '+name,
@@ -229,6 +253,16 @@ function sugarTerrainPoint(coordinate) {
 
 function NativeTerrainImage({match,coordinate,buddies=[],buddy,runs=[],art}) {
   const [found,setFound]=React.useState(null);
+  const [size,setSize]=React.useState({width:360,height:240});
+  const surface=React.useRef(null);
+  React.useLayoutEffect(()=>{
+    const observer=new ResizeObserver(([entry])=>{
+      const {width,height}=entry.contentRect;
+      if(width>=116&&height>=96)setSize({width,height});
+    });
+    observer.observe(surface.current);
+    return()=>observer.disconnect();
+  },[]);
   const players=[...buddies.map(member=>member.location),...(coordinate?[coordinate]:[])];
   const insideSugar=point=>point.x>=0&&point.x<=400&&point.y>=0&&point.y<=266.667;
   if(art&&players.some(player=>!insideSugar(sugarTerrainPoint(player))))art=undefined;
@@ -237,7 +271,8 @@ function NativeTerrainImage({match,coordinate,buddies=[],buddy,runs=[],art}) {
   const own=coordinate&&project(coordinate);
   const buddiesWithLocations=buddies.map(member=>({...member,...project(member.location)}));
   const visible=point=>point.x>=0&&point.x<=400&&point.y>=0&&point.y<=266.667;
-  return h('div',{className:'terrain '+(art?'sugar-terrain':'resort-terrain-tiles'),role:'group','aria-label':'Terrain map of '+match.name},
+  const markers=placeBuddyCards(buddiesWithLocations.filter(visible),size.width,size.height);
+  return h('div',{ref:surface,className:'terrain '+(art?'sugar-terrain':'resort-terrain-tiles'),role:'group','aria-label':'Terrain map of '+match.name},
     art?h('img',{src:art,alt:'',draggable:false,style:{aspectRatio:1.5}}):
       tileMap.images.map(tile=>h('img',{key:tile.url,src:tile.url,alt:'',draggable:false,style:tile.style})),
     h('svg',{viewBox:'0 0 400 266.667','aria-hidden':true},
@@ -248,7 +283,7 @@ function NativeTerrainImage({match,coordinate,buddies=[],buddy,runs=[],art}) {
           h('polyline',{points:line,stroke:['#116abc','#7846b4','#e85813'][index%3],strokeWidth:3.5}));
       }),
       own&&visible(own)&&h('circle',{cx:own.x,cy:own.y,r:5,fill:'#076fc6',stroke:'#fff',strokeWidth:2})),
-    ...buddiesWithLocations.filter(visible).map(member=>h(BuddyPin,{key:member.id,member,ownLocation:coordinate,
+    ...markers.map(member=>h(BuddyPin,{key:member.id,member,ownLocation:coordinate,
       onFound:setFound,busy:buddy?.busy})),
     found&&h(BuddyFoundPrompt,{member:found,buddy,onClose:()=>setFound(null)}));
 }
