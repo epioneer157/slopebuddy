@@ -63,12 +63,14 @@ function NativeBuddies({native,active}) {
             onClick:()=>nativeCommand('join',pending,{name:ownName.trim(),direct:buddy.joinOnOpen})},buddy.joinOnOpen?'Join Friends List':'Open Invitation'),action('Cancel','decline'))),
       active&&h('section',{className:'panel buddy-group'},
         h('h3',null,'Location Sharing'),
-        h('p',null,buddy.sharing?'Accepted members of your selected group who are sharing can see you on Terrain Map.':'Your location is private.'),
+        h('p',null,!buddy.sharing?'Your location is private.':
+          liveBuddyFix({time:buddy.sharedLocationTime})?'Accepted members of your selected group who are sharing can see you on Terrain Map.':
+          'Your location will appear on Terrain Map once it’s shared.'),
         groups.length>1&&h('label',{className:'buddy-native-field'},'Ski group',
           h('select',{value:buddy.selectedGroup||'',onChange:event=>nativeCommand('selectGroup',event.target.value)},
             ...groups.map(group=>h('option',{key:group.id,value:group.id},group.name+'’s group')))),
         action(buddy.sharing?'Stop Sharing':'Share My Location','sharing',buddy.sharing?'no':'yes',false,'full'),
-        buddy.sharing&&h(BuddySafetyControls,{buddy,location:native?.location,paused:native?.paused})),
+        buddy.sharing&&h(BuddySafetyControls,{buddy,paused:native?.paused})),
       h('section',{className:'panel buddy-group'},h('h3',null,'My Buddies'),
         members.length?h('ul',null,...members.map(member=>h('li',{key:member.id},
           h('div',null,h('b',null,member.name),h('span',{className:'buddy-status '+member.status},member.status==='accepted'?'Accepted':'Invited')),
@@ -108,18 +110,19 @@ function BuddyQR({code}) {
 
 const buddySafetyLabels={ok:'I’m okay',hurt:'I’m hurt',emergency:'Emergency'};
 
-function BuddySafetyControls({buddy,location,paused}) {
+function BuddySafetyControls({buddy,paused}) {
   const [selected,setSelected]=React.useState(null);
   const status=buddy.roster?.safety||'ok';
-  const hasFix=liveBuddyFix(location)&&location.accuracy>0&&location.accuracy<=45;
-  const unavailable=paused||!hasFix||!buddy.selectedGroup;
+  const hasSharedFix=liveBuddyFix({time:buddy.sharedLocationTime});
+  const unavailable=paused||!hasSharedFix||!buddy.selectedGroup;
   return h('div',{className:'buddy-safety-controls'},
     h('h3',null,'My Status'),
     h('div',{className:'buddy-safety-options',role:'group','aria-label':'My status'},
       ...Object.entries(buddySafetyLabels).map(([key,label])=>h('button',{key,
         className:'buddy-safety-option '+key,'aria-pressed':status===key,disabled:unavailable||buddy.busy,
         onClick:()=>key==='ok'?nativeCommand('buddySafety',key):setSelected(key)},label))),
-    unavailable&&h('p',null,'Share a current GPS fix in a ski group to update your status.'),
+    unavailable&&h('p',{role:'status'},paused?'Resume your ski session to share your status.':
+      !buddy.selectedGroup?'Select a ski group to share your status.':'Waiting to share your GPS location.'),
     h('p',null,'Status alerts your ski group. In an emergency, contact ski patrol or call 911.'),
     selected&&h(BuddyMessageDialog,{title:buddySafetyLabels[selected],onClose:()=>setSelected(null)},
       h('p',null,'Share this status and your location with your ski group?'),

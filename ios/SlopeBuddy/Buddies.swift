@@ -77,11 +77,13 @@ final class BuddyService: ObservableObject {
     @Published private(set) var activity = false
     @Published private(set) var busy = false
     @Published private(set) var hasIdentity = false
+    @Published private(set) var sharedLocationTime: Date?
     @Published private(set) var selectedGroup: String? = UserDefaults.standard.string(forKey: "slope.friends.selectedGroup")
     private var token: String?
     private var poll: Task<Void, Never>?
     private var lastPublish: Date = .distantPast
     private var generation: Double?
+    private var lastGeneration = 0.0
     private var presenceReady = false
     private var needsClear: Double?
     private var visible = false
@@ -121,7 +123,7 @@ final class BuddyService: ObservableObject {
         hasIdentity = true
     }
 
-    func setForeground(_ active: Bool) {
+    func setForeground(_ active: Bool, refreshLocation: @escaping @MainActor () -> Void) {
         poll?.cancel()
         poll = nil
         guard active, configured else { return }
@@ -130,6 +132,7 @@ final class BuddyService: ObservableObject {
                 if let self, self.hasIdentity {
                     if let stop = self.needsClear { await self.clearPresence(stop) }
                     await self.refresh()
+                    if !Task.isCancelled { refreshLocation() }
                 }
                 try? await Task.sleep(for: .seconds(5))
             }
@@ -262,6 +265,7 @@ final class BuddyService: ObservableObject {
     }
 
     func reportSafety(_ status: String) async {
+        guard let sharedLocationTime, Date.now.timeIntervalSince(sharedLocationTime) < 90 else { return }
         await safetyRequest("safety", payload: Payload(status: status),
             failure: "Status couldn’t be shared. Check GPS and your connection, then try again.")
     }
@@ -296,11 +300,10 @@ final class BuddyService: ObservableObject {
     }
 
     func publish(_ fix: SkiFix) {
-        guard hasIdentity, let selectedGroup,
-              fix.accuracy <= 45, fix.time.timeIntervalSince(lastPublish) >= 12 else { return }
+        guard hasIdentity, let selectedGroup, canShare(fix),
+              fix.time.timeIntervalSince(lastPublish) >= 12 else { return }
         if generation == nil {
-            let stamp = Date.now.timeIntervalSince1970
-            generation = stamp
+            generation = nextGeneration()
             presenceReady = false
         }
         guard let generation else { return }
@@ -314,15 +317,31 @@ final class BuddyService: ObservableObject {
                 }
                 guard self.generation == generation else { return }
                 let result: Roster = try await request("location", payload: Payload(location: BuddyLocation(fix), generation: generation))
-                if self.generation == generation { apply(result) }
-            } catch {}
+                guard self.generation == generation else { return }
+                if fix.time > (sharedLocationTime ?? .distantPast) { sharedLocationTime = fix.time }
+                apply(result)
+            } catch {
+                guard self.generation == generation, lastPublish == fix.time,
+                      sharedLocationTime.map({ $0 < fix.time }) ?? true else { return }
+                lastPublish = sharedLocationTime ?? .distantPast
+            }
         }
+    }
+
+    func canShare(_ fix: SkiFix) -> Bool {
+        fix.accuracy > 0 && fix.accuracy <= 45 && abs(fix.time.timeIntervalSinceNow) < 30
+    }
+
+    private func nextGeneration() -> Double {
+        lastGeneration = max(Date.now.timeIntervalSince1970, lastGeneration + 0.001)
+        return lastGeneration
     }
 
     func stopSharing() {
         guard generation != nil else { return }
-        let stop = Date.now.timeIntervalSince1970
+        let stop = nextGeneration()
         generation = nil
+        sharedLocationTime = nil
         lastPublish = .distantPast
         presenceReady = false
         needsClear = stop

@@ -18,6 +18,13 @@ final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
 
     private let manager = CLLocationManager()
+    private lazy var sharingManager: CLLocationManager = {
+        let manager = CLLocationManager()
+        manager.delegate = self
+        manager.desiredAccuracy = kCLLocationAccuracyBest
+        return manager
+    }()
+    private var requestingSharingLocation = false
     private let storeURL = URL.applicationSupportDirectory.appending(path: "SkiSessions.json")
     private var lastDetection: Date = .distantPast
     private var locating = false
@@ -92,6 +99,15 @@ final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
         }
     }
 
+    func requestSharingLocation() {
+        guard !requestingSharingLocation, session != nil, !paused,
+              authorization == .authorizedAlways || authorization == .authorizedWhenInUse else { return }
+        // The recording manager filters by distance. Get a fresh fix while stopped
+        // without changing which samples feed downhill run detection.
+        requestingSharingLocation = true
+        sharingManager.requestLocation()
+    }
+
     func choose(_ resort: Resort) {
         self.resort = resort
         candidates = []
@@ -139,6 +155,7 @@ final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
 
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        guard manager === self.manager else { return }
         authorization = manager.authorizationStatus
         if session != nil { resume() }
         else if locating, authorization != .notDetermined { locate() }
@@ -146,13 +163,18 @@ final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        for item in locations.sorted(by: { $0.timestamp < $1.timestamp }) {
-            guard CLLocationCoordinate2DIsValid(item.coordinate), item.horizontalAccuracy > 0,
-                  item.horizontalAccuracy <= 90, abs(item.timestamp.timeIntervalSinceNow) < 90 else { continue }
-            let fix = SkiFix(latitude: item.coordinate.latitude, longitude: item.coordinate.longitude,
-                elevation: item.altitude, speed: max(0, item.speed), time: item.timestamp,
-                accuracy: item.horizontalAccuracy, verticalAccuracy: item.verticalAccuracy)
+        if manager !== self.manager {
+            requestingSharingLocation = false
+            guard session != nil, !paused,
+                  let fix = locations.compactMap(skiFix).max(by: { $0.time < $1.time }),
+                  fix.accuracy <= 45, abs(fix.time.timeIntervalSinceNow) < 30,
+                  fix.time >= (location?.time ?? .distantPast) else { return }
             location = fix
+            return
+        }
+        for item in locations.sorted(by: { $0.timestamp < $1.timestamp }) {
+            guard let fix = skiFix(item) else { continue }
+            if fix.time >= (location?.time ?? .distantPast) { location = fix }
             if session != nil, !paused { session?.record(fix) }
             if (locating || resort == nil && fix.time.timeIntervalSince(lastDetection) >= 20) {
                 lastDetection = fix.time
@@ -168,7 +190,19 @@ final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
         }
     }
 
+    private func skiFix(_ item: CLLocation) -> SkiFix? {
+        guard CLLocationCoordinate2DIsValid(item.coordinate), item.horizontalAccuracy > 0,
+              item.horizontalAccuracy <= 90, abs(item.timestamp.timeIntervalSinceNow) < 90 else { return nil }
+        return SkiFix(latitude: item.coordinate.latitude, longitude: item.coordinate.longitude,
+            elevation: item.altitude, speed: max(0, item.speed), time: item.timestamp,
+            accuracy: item.horizontalAccuracy, verticalAccuracy: item.verticalAccuracy)
+    }
+
     func locationManager(_ manager: CLLocationManager, didFailWithError error: any Error) {
+        if manager !== self.manager {
+            requestingSharingLocation = false
+            return
+        }
         locating = false
         recordingStatus = "Waiting for a usable location…"
     }
