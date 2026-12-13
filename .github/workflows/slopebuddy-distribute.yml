@@ -19,10 +19,32 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Assign build to SlopeBuddy groups
+      - name: Read build 51 processing state
         env:
           BUILD_NUMBER: ${{ inputs.build || '51' }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
-        run: node ios/distribute-beta.mjs "$BUILD_NUMBER" --watch-internal
+        run: |
+          sed '/^let build;/,$d' ios/distribute-beta.mjs > "$RUNNER_TEMP/inspect.mjs"
+          cat >> "$RUNNER_TEMP/inspect.mjs" <<'NODE'
+          const resources = await Promise.all([
+            request("apps/"+app+"/buildUploads?limit=15"),
+            request("builds?"+new URLSearchParams({"filter[app]":app,"filter[version]":buildNumber})),
+          ]);
+          for (const resource of resources) {
+            console.log("Apple status "+resource.status);
+            if (!resource.ok) {
+              console.log(JSON.stringify(resource.data?.errors));
+              continue;
+            }
+            console.log(JSON.stringify(resource.data.data.map(item=>({
+              type:item.type,
+              id:item.id,
+              number:item.attributes.cfBundleVersion ?? item.attributes.version,
+              state:item.attributes.state ?? item.attributes.processingState,
+              uploadedDate:item.attributes.uploadedDate,
+            }))));
+          }
+          NODE
+          node "$RUNNER_TEMP/inspect.mjs" "$BUILD_NUMBER"
