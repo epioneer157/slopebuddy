@@ -1,12 +1,10 @@
 import { Buffer } from "node:buffer";
-import { Environment, SignedDataVerifier, VerificationException } from "@apple/app-store-server-library";
 
 const productID = "com.epioneer.slopebuddy.headshots4";
 const bundleID = "com.epioneer.slopebuddy";
 // Apple Root CA - G3 from https://www.apple.com/certificateauthority/AppleRootCA-G3.cer
 const appleRootG3 = "MIICQzCCAcmgAwIBAgIILcX8iNLFS5UwCgYIKoZIzj0EAwMwZzEbMBkGA1UEAwwSQXBwbGUgUm9vdCBDQSAtIEczMSYwJAYDVQQLDB1BcHBsZSBDZXJ0aWZpY2F0aW9uIEF1dGhvcml0eTETMBEGA1UECgwKQXBwbGUgSW5jLjELMAkGA1UEBhMCVVMwHhcNMTQwNDMwMTgxOTA2WhcNMzkwNDMwMTgxOTA2WjBnMRswGQYDVQQDDBJBcHBsZSBSb290IENBIC0gRzMxJjAkBgNVBAsMHUFwcGxlIENlcnRpZmljYXRpb24gQXV0aG9yaXR5MRMwEQYDVQQKDApBcHBsZSBJbmMuMQswCQYDVQQGEwJVUzB2MBAGByqGSM49AgEGBSuBBAAiA2IABJjpLz1AcqTtkyJygRMc3RCV8cWjTnHcFBbZDuWmBSp3ZHtfTjjTuxxEtX/1H7YyYl3J6YRbTzBPEVoA/VhYDKX1DyxNB0cTddqXl5dvMVztK517IDvYuVTZXpmkOlEKMaNCMEAwHQYDVR0OBBYEFLuw3qFYM4iapIqZ3r6966/ayySrMA8GA1UdEwEB/wQFMAMBAf8wDgYDVR0PAQH/BAQDAgEGMAoGCCqGSM49BAMDA2gAMGUCMQCD6cHEFl4aXTQY2e3v9GwOAEZLuN+yRhHFD/3meoyhpmvOwgPUnPWTxnS4at+qIxUCMG1mihDK1A3UT82NQz60imOlM27jbdoXt2QfyFMm+YhidDkLF1vLUagM6BgD56KyKA==";
-const sandboxVerifier = new SignedDataVerifier([Buffer.from(appleRootG3, "base64")], false,
-  Environment.SANDBOX, bundleID);
+let sandboxVerifier;
 const jpeg = /^\/9j\/[A-Za-z0-9+/]+={0,2}$/;
 const transactionID = /^[0-9]{1,32}$/;
 const imageID = /^[a-f0-9-]{36}$/;
@@ -50,6 +48,10 @@ async function verifyPurchase(env, id, account, sandbox, proof) {
   // TestFlight sends Apple's signed transaction. Keep this path scoped to sandbox purchases.
   if (sandbox && proof !== undefined) {
     if (typeof proof !== "string" || proof.length > 16_000) return false;
+    // Apple’s library initializes its crypto dependency on import. Load it inside a request.
+    const { Environment, SignedDataVerifier, VerificationException } = await import("@apple/app-store-server-library");
+    sandboxVerifier ??= new SignedDataVerifier([Buffer.from(appleRootG3, "base64")], false,
+      Environment.SANDBOX, bundleID);
     try {
       const transaction = await sandboxVerifier.verifyAndDecodeTransaction(proof);
       return matchesPurchase(transaction, id, account, true);
