@@ -289,9 +289,7 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
     func setBuddySharing(_ enabled: Bool) {
         guard sharingLocation != enabled else { return }
         sharingLocation = enabled
-        if paused {
-            resume()
-        }
+        if paused && enabled { resume() }
     }
 
     func requestSharingLocation() {
@@ -383,9 +381,13 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
             if fix.time >= (location?.time ?? .distantPast) {
                 checkBoundary(fix)
                 location = fix
-                if pinningCurrentLocation, fix.accuracy <= 65 {
+                if pinningCurrentLocation {
                     pinningCurrentLocation = false
-                    saveMarshallPin(latitude: fix.latitude, longitude: fix.longitude)
+                    if fix.accuracy <= 65 {
+                        saveMarshallPin(latitude: fix.latitude, longitude: fix.longitude)
+                    } else {
+                        marshallStatus = "GPS isn’t accurate enough to place the pin. Try again outdoors."
+                    }
                 }
             }
             if let pin = marshallPin, isNearMarshall(fix, pin: pin),
