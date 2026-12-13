@@ -84,7 +84,7 @@ jobs:
           fingerprint="$(node prepare-watch-signing.mjs "$signing" "$signing/phone.mobileprovision" "$profiles" "$signing/profiles.xcconfig" "$options")"
           /usr/bin/plutil -insert signingStyle -string manual "$options"
           /usr/bin/plutil -insert signingCertificate -string "$fingerprint" "$options"
-          meta=()
+          meta=(META_FB_APP_ID=0 META_FB_CLIENT_TOKEN=)
           if [[ -n "$META_APP_ID" && -n "$META_CLIENT_TOKEN" ]]; then
             meta=(META_FB_APP_ID="$META_APP_ID" META_FB_CLIENT_TOKEN="$META_CLIENT_TOKEN")
           fi
