@@ -7,13 +7,14 @@ import WebKit
 
 struct PrototypeView: UIViewRepresentable {
     let invitation: SlopeInvitation?
+    let recorder: Recorder
 
     struct SlopeInvitation {
         let id = UUID()
         let code: String
     }
 
-    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeCoordinator() -> Coordinator { Coordinator(recorder: recorder) }
 
     func makeUIView(context: Context) -> WKWebView {
         let coordinator = context.coordinator
@@ -42,7 +43,7 @@ struct PrototypeView: UIViewRepresentable {
     @MainActor
     final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKURLSchemeHandler, MFMessageComposeViewControllerDelegate {
         weak var webView: WKWebView?
-        private let recorder = Recorder()
+        private let recorder: Recorder
         private let buddies = BuddyService()
         private let maps = OfficialMapStore()
         private var subscriptions = Set<AnyCancellable>()
@@ -67,15 +68,28 @@ struct PrototypeView: UIViewRepresentable {
 
         private func setSharing(_ enabled: Bool) {
             UserDefaults.standard.set(enabled ? recorder.session?.id.uuidString : nil, forKey: "slope.friends.sharingSession")
-            if !enabled { buddies.stopSharing() }
+            recorder.setBuddySharing(sharing)
+            if enabled { refreshBuddyLocation() }
+            else { buddies.stopSharing() }
         }
 
-        override init() {
+        private func refreshBuddyLocation() {
+            guard sharing, buddies.selectedGroup != nil else { return }
+            if let fix = recorder.location, buddies.canShare(fix) {
+                buddies.publish(fix)
+            } else {
+                recorder.requestSharingLocation()
+            }
+        }
+
+        init(recorder: Recorder) {
+            self.recorder = recorder
             super.init()
+            recorder.setBuddySharing(sharing)
             Publishers.Merge3(recorder.objectWillChange, buddies.objectWillChange, maps.objectWillChange)
                 .sink { [weak self] _ in self?.scheduleSnapshot() }.store(in: &subscriptions)
             recorder.$location.compactMap { $0 }.removeDuplicates().sink { [weak self] fix in
-                guard let self, self.sharing, !self.recorder.paused else { return }
+                guard let self, self.sharing else { return }
                 self.buddies.publish(fix)
             }.store(in: &subscriptions)
             recorder.$resort.removeDuplicates().sink { [weak self] resort in
@@ -90,8 +104,11 @@ struct PrototypeView: UIViewRepresentable {
         private func activate(_ active: Bool) {
             guard foreground != active else { return }
             foreground = active
-            if active { recorder.resume() }
-            buddies.setForeground(active)
+            if active {
+                recorder.resume()
+                refreshBuddyLocation()
+            }
+            buddies.setForeground(active) { [weak self] in self?.refreshBuddyLocation() }
         }
 
         private func scheduleSnapshot() {
@@ -118,6 +135,7 @@ struct PrototypeView: UIViewRepresentable {
                     roster: buddies.roster, selectedGroup: buddies.selectedGroup, pendingCode: buddies.pendingCode, inviter: buddies.inviter, joinOnOpen: buddies.joinOnOpen,
                     invitationReady: buddies.inviteLink != nil, busy: buddies.busy,
                     activity: buddies.activity, error: buddies.error, sharing: sharing,
+                    sharedLocationTime: buddies.sharedLocationTime,
                     openInvitation: showingInvitation, qrCode: qrCode),
                 officialMapDate: maps.result(for: .sugar)?.date, officialMapFailed: maps.failed == "sugar"
             )
@@ -136,7 +154,9 @@ struct PrototypeView: UIViewRepresentable {
                 pushSnapshot()
             case "start": recorder.start(); setSharing(text == "buddies")
             case "end": setSharing(false); recorder.end()
-            case "pause": recorder.togglePause(); if recorder.paused { buddies.stopSharing() }
+            case "pause":
+                recorder.togglePause()
+                refreshBuddyLocation()
             case "locate": recorder.locate()
             case "retryMap": Task { await maps.load(.sugar) }
             case "choose":
@@ -156,7 +176,7 @@ struct PrototypeView: UIViewRepresentable {
             case "read": buddies.markRead(text == "yes")
             case "handleInvitation": showingInvitation = false
             case "sharing": setSharing(text == "yes")
-            case "selectGroup": buddies.select(text)
+            case "selectGroup": buddies.select(text); refreshBuddyLocation()
             case "buddySafety":
                 if sharing { Task { await buddies.reportSafety(text) } }
             case "buddyFound":
@@ -284,6 +304,7 @@ private struct BuddyState: Encodable {
     let activity: Bool
     let error: String?
     let sharing: Bool
+    let sharedLocationTime: Date?
     let openInvitation: Bool
     let qrCode: String?
 }
@@ -306,7 +327,7 @@ private struct Day: Encodable {
         let ft: Double
         let top: Double
         let sec: Double
-        let points: [Point]
+        let segments: [[Point]]
 
         init(_ run: SkiRun) {
             mi = run.distance / 1609.344
@@ -314,8 +335,10 @@ private struct Day: Encodable {
             top = run.topSpeed * 2.23694
             sec = run.duration
             let step = max(1, run.fixes.count / 240)
-            points = run.fixes.enumerated().compactMap { index, fix in
-                index % step == 0 || index == run.fixes.count - 1 ? Point(fix) : nil
+            segments = run.segments.map { segment in
+                segment.enumerated().compactMap { index, fix in
+                    index % step == 0 || index == segment.count - 1 ? Point(fix) : nil
+                }
             }
         }
     }

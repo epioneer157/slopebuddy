@@ -51,36 +51,71 @@ async function findNearbyResorts(coords) {
     });
 }
 
-// Web Mercator tiles are requested around the matched resort, not the GPS fix.
-function resortTerrain(match,coords) {
+// Project map imagery, tracks and markers into the same summit-up viewport.
+function resortTerrain(match,coords,features=[],alignment) {
   const aspect=1.5;
   const degrees=Math.PI/180;
-  const latitudeScale=Math.cos(match.latitude*degrees);
-  const widthMetres=Math.min(12500,Math.max(2600,match.radius*3.4));
-  const zoom=Math.max(10,Math.min(14,Math.floor(Math.log2(40075016.7*latitudeScale*2.5/widthMetres))));
-  const count=2**zoom;
-  function project(lon,lat) {
-    const mercator=Math.asinh(Math.tan(Math.max(-85,Math.min(85,lat))*degrees));
-    return {x:(lon+180)/360*count,y:(1-mercator/Math.PI)/2*count};
+  const latitudeScale=Math.max(.08,Math.cos(match.latitude*degrees));
+  const resortWidth=Math.min(12500,Math.max(2600,match.radius*3.4))/(40075016.7*latitudeScale);
+  function world(coords) {
+    const longitude=match.longitude+wrapLongitude(coords.longitude-match.longitude);
+    const mercator=Math.asinh(Math.tan(Math.max(-85,Math.min(85,coords.latitude))*degrees));
+    return {x:(longitude+180)/360,y:(1-mercator/Math.PI)/2};
   }
-  const center=project(match.longitude,match.latitude);
-  const width=widthMetres/(40075016.7*latitudeScale)*count,height=width/aspect;
-  const left=center.x-width/2,top=center.y-height/2;
+  const center=world(match);
+  let angle=0;
+  if(alignment){
+    const summit=world(alignment.summit),base=world(alignment.base);
+    const x=summit.x-base.x,y=summit.y-base.y;
+    if(Math.hypot(x,y)>.0000005)angle=-Math.PI/2-Math.atan2(y,x);
+  }
+  const c=Math.cos(angle),s=Math.sin(angle);
+  const orient=({x,y})=>({x:(x-center.x)*c-(y-center.y)*s,y:(x-center.x)*s+(y-center.y)*c});
+  const unorient=({x,y})=>({x:center.x+x*c+y*s,y:center.y-x*s+y*c});
+  const resortBounds=alignment?.bounds||[];
+  const fitResort=resortBounds.length>0;
+  const radius=fitResort?0:resortWidth/2;
+  let left=-radius,right=radius,top=-radius/aspect,bottom=radius/aspect;
+  for(const coords of [...resortBounds,...features]){
+    const position=orient(world(coords));
+    const margin=resortWidth*.06;
+    left=Math.min(left,position.x-margin);
+    right=Math.max(right,position.x+margin);
+    top=Math.min(top,position.y-margin);
+    bottom=Math.max(bottom,position.y+margin);
+  }
+  const width=Math.max(right-left,(bottom-top)*aspect),height=width/aspect;
+  left=(left+right-width)/2;
+  top=(top+bottom-height)/2;
+  const zoom=Math.max(0,Math.min(14,Math.floor(Math.log2(2.5/width))));
+  const count=2**zoom;
+  const corners=[{x:left,y:top},{x:left+width,y:top},{x:left,y:top+height},{x:left+width,y:top+height}].map(unorient);
+  const xs=corners.map(corner=>corner.x),ys=corners.map(corner=>corner.y);
+  function imageStyle(origin,imageWidth,imageHeight) {
+    const position=orient(origin);
+    return {left:100*(position.x-left)/width+'%',top:100*(position.y-top)/height+'%',
+      width:100*imageWidth/width+'%',height:100*imageHeight/height+'%',
+      transform:'rotate('+angle+'rad)',transformOrigin:'top left'};
+  }
   const images=[];
-  for(let y=Math.floor(top);y<top+height;y++){
-    for(let x=Math.floor(left);x<left+width;x++){
+  for(let y=Math.max(0,Math.floor(Math.min(...ys)*count));y<Math.min(count,Math.max(...ys)*count);y++){
+    for(let x=Math.floor(Math.min(...xs)*count);x<Math.max(...xs)*count;x++){
       images.push({
         url:'https://a.tile.opentopomap.org/'+zoom+'/'+((x%count+count)%count)+'/'+y+'.png',
-        style:{left:100*(x-left)/width+'%',top:100*(y-top)/height+'%',
-          width:100/width+'%',height:100/height+'%'},
+        style:imageStyle({x:x/count,y:y/count},1/count,1/count),
       });
     }
   }
+  function mappedImage(northWest,northEast) {
+    const origin=world(northWest);
+    const imageWidth=world(northEast).x-origin.x;
+    return imageStyle(origin,imageWidth,imageWidth/aspect);
+  }
   function point(coords) {
-    const location=project(match.longitude+wrapLongitude(coords.longitude-match.longitude),coords.latitude);
+    const location=orient(world(coords));
     return {x:(location.x-left)/width*400,y:(location.y-top)/height*266.667};
   }
-  return {images,marker:point(coords),point};
+  return {images,marker:point(coords),point,mappedImage};
 }
 
 const resortMapCache='slope-resort-maps-v1';

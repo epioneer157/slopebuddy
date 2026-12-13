@@ -63,12 +63,15 @@ function NativeBuddies({native,active}) {
             onClick:()=>nativeCommand('join',pending,{name:ownName.trim(),direct:buddy.joinOnOpen})},buddy.joinOnOpen?'Join Friends List':'Open Invitation'),action('Cancel','decline'))),
       active&&h('section',{className:'panel buddy-group'},
         h('h3',null,'Location Sharing'),
-        h('p',null,buddy.sharing?'Accepted members of your selected group who are sharing can see you on Terrain Map.':'Your location is private.'),
+        h('p',null,!buddy.sharing?'Your location is private.':
+          !liveBuddyFix({time:buddy.sharedLocationTime})?'Your location will appear on Terrain Map once it’s shared.':
+          native?.paused?'Recording is paused. Your location is still shared.':
+          'Accepted members of your selected group who are sharing can see you on Terrain Map.'),
         groups.length>1&&h('label',{className:'buddy-native-field'},'Ski group',
           h('select',{value:buddy.selectedGroup||'',onChange:event=>nativeCommand('selectGroup',event.target.value)},
             ...groups.map(group=>h('option',{key:group.id,value:group.id},group.name+'’s group')))),
         action(buddy.sharing?'Stop Sharing':'Share My Location','sharing',buddy.sharing?'no':'yes',false,'full'),
-        buddy.sharing&&h(BuddySafetyControls,{buddy,location:native?.location,paused:native?.paused})),
+        buddy.sharing&&h(BuddySafetyControls,{buddy})),
       h('section',{className:'panel buddy-group'},h('h3',null,'My Buddies'),
         members.length?h('ul',null,...members.map(member=>h('li',{key:member.id},
           h('div',null,h('b',null,member.name),h('span',{className:'buddy-status '+member.status},member.status==='accepted'?'Accepted':'Invited')),
@@ -108,18 +111,19 @@ function BuddyQR({code}) {
 
 const buddySafetyLabels={ok:'I’m okay',hurt:'I’m hurt',emergency:'Emergency'};
 
-function BuddySafetyControls({buddy,location,paused}) {
+function BuddySafetyControls({buddy}) {
   const [selected,setSelected]=React.useState(null);
   const status=buddy.roster?.safety||'ok';
-  const hasFix=liveBuddyFix(location)&&location.accuracy>0&&location.accuracy<=45;
-  const unavailable=paused||!hasFix||!buddy.selectedGroup;
+  const hasSharedFix=liveBuddyFix({time:buddy.sharedLocationTime});
+  const unavailable=!hasSharedFix||!buddy.selectedGroup;
   return h('div',{className:'buddy-safety-controls'},
     h('h3',null,'My Status'),
     h('div',{className:'buddy-safety-options',role:'group','aria-label':'My status'},
       ...Object.entries(buddySafetyLabels).map(([key,label])=>h('button',{key,
         className:'buddy-safety-option '+key,'aria-pressed':status===key,disabled:unavailable||buddy.busy,
         onClick:()=>key==='ok'?nativeCommand('buddySafety',key):setSelected(key)},label))),
-    unavailable&&h('p',null,'Share a current GPS fix in a ski group to update your status.'),
+    unavailable&&h('p',{role:'status'},!buddy.selectedGroup?'Select a ski group to share your status.':
+      'Waiting to share your GPS location.'),
     h('p',null,'Status alerts your ski group. In an emergency, contact ski patrol or call 911.'),
     selected&&h(BuddyMessageDialog,{title:buddySafetyLabels[selected],onClose:()=>setSelected(null)},
       h('p',null,'Share this status and your location with your ski group?'),
@@ -222,8 +226,11 @@ function NativeRuns({native,day,findBuddies=false}) {
     (!native?.previewResort&&coordinate?{...coordinate,radius:1400,name:'Terrain Map'}:null);
   const resort=match?skiResorts[match.key]:skiResorts[native?.previewResort||'sugar'];
   if(findBuddies&&!match)return null;
+  const fixes=run=>run.segments?.flat()||run.points||[];
+  const features=[...runs.flatMap(fixes),...buddies.map(member=>member.location),...(ownLocation?[ownLocation]:[])];
+  const alignment=terrainAlignment(match?.key,(findBuddies?native?.session:day)?.runs||[]);
   const art=resort===skiResorts.sugar?resort.terrain:undefined;
-  const nativeMap={match,coordinate:ownLocation,buddies,buddy:native?.buddy,runs,findBuddies,art,
+  const nativeMap={match,coordinate:ownLocation,buddies,buddy:native?.buddy,runs,findBuddies,features,art,alignment,
     previewTrack:!findBuddies&&day?.track,sessionId:native?.session?.id,mapRevision:native?.mapRevision,example,
     officialMapDate:resort===skiResorts.sugar?native?.officialMapDate:undefined,
     officialMapFailed:native?.officialMapFailed};
@@ -235,26 +242,320 @@ function NativeRuns({native,day,findBuddies=false}) {
     h('h3',{className:'terrain-map-title'},'Terrain Map'),
     h('figure',{className:'trail-map'},
       h(MapViewer,{label:'Terrain Map',rotatable:true,aspect:1.5},h(NativeTerrainImage,nativeMap)),
-      h(NativeTerrainCredit)));
+      h(NativeTerrainCredit,{art})));
 }
 
 function NativeTerrainCredit({art}) {
   return h('figcaption',null,'Map data ',
     h('a',{href:'https://www.openstreetmap.org/copyright',target:'_blank',rel:'noopener'},'© OpenStreetMap contributors'),
-    ' · Terrain ',art?h('a',{href:'https://registry.opendata.aws/terrain-tiles/',target:'_blank',rel:'noopener'},'Mapzen'):
-      h('a',{href:'https://opentopomap.org/',target:'_blank',rel:'noopener'},'OpenTopoMap (CC BY-SA)'));
+    ' · Terrain ',
+    h('a',{href:'https://opentopomap.org/',target:'_blank',rel:'noopener'},'OpenTopoMap (CC BY-SA)'),
+    art&&h(React.Fragment,null,' and ',h('a',{href:'https://registry.opendata.aws/terrain-tiles/',target:'_blank',rel:'noopener'},'Mapzen')));
 }
 
-// Bounds used to generate the prototype's Sugar Mountain terrain artwork.
-function sugarTerrainPoint(coordinate) {
-  const mercator=latitude=>Math.asinh(Math.tan(latitude*Math.PI/180));
-  return {
-    x:(coordinate.longitude+81.879)/.024*400,
-    y:(mercator(36.135)-mercator(coordinate.latitude))/(.024*Math.PI/180)*400,
+function insideTerrain(point) {
+  return point.x>=0&&point.x<=400&&point.y>=0&&point.y<=266.667;
+}
+
+// Matched OpenStreetMap lift stations and trail junctions on each resort’s painted map.
+// Triangles interpolate within the mapped ski area. Official overlays are approximate.
+const officialMapCalibration={
+  sugar:{
+    anchors:[
+      [-81.8598319,36.1300945,277,984],[-81.8753668,36.1247023,459,115],[-81.8659688,36.1293504,550,729],
+      [-81.8750738,36.1249572,484,124],[-81.8599759,36.1307682,374,990],[-81.865471,36.1287281,412,715],
+      [-81.8608878,36.1298849,300,930],[-81.8667879,36.1278659,375,605],[-81.8590566,36.1296028,142,999],
+      [-81.8650092,36.1270396,147,656],[-81.8660148,36.1274574,253,676],[-81.871535,36.1237457,84,322],
+      [-81.8586326,36.1311315,329,1063],[-81.8597787,36.1308951,368,1010],[-81.8726003,36.1249161,347,268],
+      [-81.8630341,36.128828,287,752],[-81.8663118,36.127671,327,621],[-81.8734493,36.1276291,752,278],
+      [-81.8594708,36.1298153,260,1005],[-81.8694397,36.1263795,324,469],[-81.8753775,36.1253325,528,153],
+      [-81.8734083,36.1258782,530,371],[-81.8715094,36.1257605,344,363],[-81.8655542,36.1287158,427,716],
+      [-81.8599284,36.1306323,383,984],
+    ],
+    faces:[
+      [17,21,22],[8,9,11],[19,17,22],[19,22,11],[9,19,11],[11,3,1],[22,14,11],[21,14,22],
+      [14,3,11],[8,15,9],[17,7,2],[19,7,17],[20,21,17],[3,20,1],[20,14,21],[14,20,3],
+      [4,13,2],[13,17,2],[13,8,12],[5,15,2],[15,5,9],[6,15,8],[6,4,2],[15,6,2],
+      [10,19,9],[10,7,19],[10,16,7],[16,10,9],[18,6,8],[18,0,6],[6,24,4],[0,24,6],
+      [13,24,8],[24,13,4],[24,18,8],[18,24,0],[16,23,7],[7,23,2],[23,5,2],[5,23,9],
+      [23,16,9],
+    ],
+  },
+  beech:{
+    anchors:[
+      [-81.8790024,36.1929719,857.3,632.0],[-81.880442,36.185499,324.0,194.7],[-81.8886003,36.1870143,833.3,221.3],
+      [-81.8806481,36.1852363,298.7,182.7],[-81.8786694,36.1931999,874.7,664.0],[-81.879171,36.1932858,938.7,645.3],
+      [-81.8774996,36.1937301,804.0,776.0],[-81.8800844,36.1853573,306.7,188.0],[-81.8775862,36.1928175,713.3,705.3],
+      [-81.8780357,36.1908209,553.3,534.7],[-81.8775048,36.1927975,700.0,714.7],[-81.8779578,36.1908181,537.3,541.3],
+      [-81.8769633,36.193046,669.3,728.0],[-81.8768642,36.1859679,85.3,337.3],[-81.8784663,36.1929619,833.3,621.3],
+      [-81.8773527,36.1905086,434.7,537.3],[-81.8770022,36.189956,338.7,512.0],[-81.8766689,36.1871058,198.7,342.7],
+      [-81.8784316,36.1921077,616.0,578.7],
+    ],
+    faces:[
+      [3,1,2],[1,9,2],[7,1,3],[7,13,1],[13,7,3],[8,12,6],[8,14,18],[16,17,12],
+      [17,16,9],[1,17,9],[13,17,1],[15,16,12],[16,15,9],[0,14,5],[14,0,18],[18,0,9],
+      [9,0,2],[0,5,2],[14,4,5],[4,14,8],[5,4,6],[4,8,6],[8,10,12],[10,15,12],
+      [10,8,18],[15,10,18],[11,18,9],[15,11,9],[11,15,18],
+    ],
+  },
+  hatley:{
+    anchors:[
+      [-82.5087033,35.954243,266,661],[-82.5084503,35.9482263,565,163],[-82.5083845,35.948164,554,158],
+      [-82.5096758,35.9504031,585,306],[-82.5085492,35.9503535,456,319],[-82.5057333,35.9502881,239,309],
+      [-82.5054612,35.9480444,335,156],[-82.5081799,35.9482716,535,160],[-82.5086382,35.9503672,420,337],
+      [-82.5070797,35.9524658,238,496],[-82.5083889,35.9510233,395,382],[-82.5067589,35.9507732,301,351],
+      [-82.5090967,35.952431,450,489],[-82.5074767,35.9529174,238,545],[-82.5091857,35.954115,337,673],
+      [-82.5088993,35.9538105,315,628],[-82.5047545,35.949461,216,206],[-82.5053796,35.9507697,185,362],
+      [-82.5059079,35.9502608,247,306],[-82.5083645,35.9542327,221,625],[-82.5079492,35.9536144,218,538],
+    ],
+    faces:[
+      [2,7,1],[7,2,6],[4,6,16],[11,9,12],[15,14,12],[15,0,14],[8,7,6],[4,8,6],
+      [11,17,9],[10,11,12],[10,8,4],[9,13,12],[13,15,12],[0,20,19],[15,20,0],[13,20,15],
+      [20,13,9],[20,17,19],[17,20,9],[7,3,1],[8,3,7],[3,10,12],[10,3,8],[14,3,12],
+      [17,5,16],[5,17,11],[5,18,16],[18,5,11],[18,4,16],[18,10,4],[10,18,11],
+    ],
+  },
+};
+
+function terrainAlignment(key,runs) {
+  const map=officialMapCalibration[key];
+  if(map){
+    const [summit,base]={sugar:[1,0],beech:[7,6],hatley:[1,0]}[key];
+    const bounds=map.anchors.map(([longitude,latitude])=>({longitude,latitude}));
+    return {summit:bounds[summit],base:bounds[base],bounds};
+  }
+  const longest=runs.reduce((best,run)=>!best||run.ft>best.ft?run:best,null);
+  const segments=longest?.segments||(longest?.points?[longest.points]:[]);
+  const summit=segments[0]?.[0],base=segments.at(-1)?.at(-1);
+  return summit&&base?{summit,base}:null;
+}
+
+// WGS84 trail centerlines from OpenStreetMap matched to the ski-area illustration.
+// Each vertex stores longitude, latitude, and the corresponding pixel at 806 × 1200.
+const sugarOfficialTrails=[
+  [ // Summit to Northridge
+    [-81.8753668,36.1247023,459.0,115.0],[-81.8750779,36.1248019,520.0,142.0],
+  ],
+  [ // Northridge
+    [-81.8750779,36.1248019,520.0,142.0],[-81.8752115,36.1249875,534.0,148.0],[-81.875316,36.1251469,545.8,153.0],
+    [-81.8753775,36.1253325,558.4,158.3],[-81.8753994,36.1254862,568.4,162.9],[-81.8753531,36.1256518,579.3,168.0],
+    [-81.8752506,36.125847,592.9,174.4],[-81.8752021,36.1260619,607.0,181.0],[-81.8751749,36.1261821,614.5,185.4],
+    [-81.8749594,36.1267533,651.0,207.0],[-81.8749235,36.1268485,657.1,210.6],[-81.8748674,36.1269608,664.5,215.0],
+    [-81.874616,36.1271678,682.2,225.4],[-81.8744656,36.1272038,690.0,230.0],[-81.8743109,36.1272408,698.0,234.7],
+    [-81.8741208,36.1273534,709.6,241.6],[-81.873989,36.1274949,720.4,248.1],[-81.8739253,36.1275899,727.0,252.0],
+    [-81.8738911,36.1276409,729.9,255.0],[-81.8738149,36.1277226,734.9,260.2],[-81.8736934,36.1277586,740.0,265.6],
+    [-81.873586,36.1277277,744.6,270.3],[-81.8734978,36.127683,748.7,274.6],[-81.8734493,36.1276291,752.0,278.0],
+  ],
+  [ // Switchback
+    [-81.8734493,36.1276291,752.0,278.0],[-81.873399,36.1275377,739.0,278.9],[-81.8733883,36.1274418,726.4,279.8],
+    [-81.8733974,36.1273173,710.1,280.9],[-81.8734461,36.1271951,693.4,282.8],[-81.8735056,36.1270754,676.7,284.7],
+    [-81.8735433,36.1269907,665.0,286.0],[-81.8735651,36.1269419,658.4,287.5],[-81.8736352,36.1267769,636.2,292.7],
+    [-81.8736657,36.1266362,618.0,297.0],[-81.8736766,36.1265857,611.5,298.7],[-81.8736618,36.1264069,588.8,304.6],
+    [-81.873589,36.126324,576.0,308.0],[-81.8735312,36.1262582,565.5,308.9],[-81.873338,36.1261161,538.0,311.2],
+    [-81.8732679,36.1260767,529.0,312.0],[-81.8730388,36.1259481,499.5,311.4],[-81.8728372,36.1258913,477.0,311.0],
+    [-81.8723761,36.1257613,427.8,326.5],[-81.8723284,36.1257613,423.0,328.0],[-81.8718541,36.1257608,378.0,350.0],
+    [-81.8715094,36.1257605,344.0,363.0],
+  ],
+  [ // Upper Flying Mile above Switchback
+    [-81.8726003,36.1249161,347.0,268.0],[-81.872438,36.1250274,349.7,281.1],[-81.8723464,36.1251507,352.0,292.0],
+    [-81.8722215,36.1253186,352.5,307.2],[-81.8720725,36.1254495,353.0,321.0],[-81.8719731,36.1255368,351.8,330.1],
+    [-81.8717952,36.1256226,350.0,343.0],[-81.8715094,36.1257605,344.0,363.0],
+  ],
+  [ // Upper Flying Mile to Sugar Slalom
+    [-81.8715094,36.1257605,344.0,363.0],[-81.8710489,36.125907,341.0,387.0],[-81.8708089,36.1259833,338.7,399.4],
+    [-81.870519,36.126057,336.0,414.0],[-81.8701646,36.1261873,332.5,432.7],[-81.8700007,36.1262306,331.0,441.0],
+    [-81.869735,36.1263007,327.7,454.3],[-81.8694397,36.1263795,324.0,469.0],
+  ],
+  [ // Upper Flying Mile to Easy Street Extension
+    [-81.8694397,36.1263795,324.0,469.0],[-81.8690299,36.126545,322.8,489.2],[-81.868773,36.1266895,322.0,503.0],
+    [-81.8686685,36.1267482,321.5,508.6],[-81.8684438,36.1268744,320.6,520.7],[-81.8682266,36.1270123,319.6,532.8],
+    [-81.8680923,36.1270873,319.0,540.0],[-81.8679876,36.1271458,317.7,545.5],[-81.8676363,36.1273002,313.5,562.6],
+    [-81.8674165,36.1273812,311.0,573.0],[-81.8672595,36.1274391,312.2,580.5],[-81.8668574,36.1275452,315.0,599.0],
+    [-81.866803,36.1275595,316.2,601.2],[-81.8663118,36.127671,327.0,621.0],
+  ],
+  [ // Upper Flying Mile below the extension
+    [-81.8663118,36.127671,327.0,621.0],[-81.8658947,36.1278062,325.3,638.2],[-81.8655994,36.1279316,324.0,651.0],
+    [-81.8654561,36.1279924,321.5,656.7],[-81.8649671,36.1282169,313.0,676.6],[-81.8649047,36.1282361,312.0,679.0],
+    [-81.8645248,36.1283533,308.8,694.3],[-81.8643063,36.1284115,307.0,703.0],[-81.864124,36.12846,304.2,709.8],
+    [-81.8635929,36.1286163,296.0,730.0],[-81.8630341,36.128828,287.0,752.0],
+  ],
+  [ // Lower Flying Mile
+    [-81.8630341,36.128828,287.0,752.0],[-81.8625529,36.1290159,280.0,788.0],[-81.8619943,36.1292341,267.1,828.6],
+    [-81.8617649,36.129318,261.4,844.9],[-81.8615355,36.1293878,255.7,860.7],[-81.861338,36.1294333,251.0,874.0],
+    [-81.8607453,36.1295697,246.0,916.0],[-81.8605934,36.1296047,246.8,926.8],[-81.8601787,36.1297263,249.0,957.0],
+    [-81.8601289,36.1297409,249.8,960.5],[-81.8597288,36.129792,256.0,987.6],[-81.8594708,36.1298153,260.0,1005.0],
+  ],
+  [ // Gunther’s Way
+    [-81.8734493,36.1276291,752.0,278.0],[-81.8731045,36.1277948,743.0,303.4],[-81.8729687,36.1278039,740.0,312.0],
+    [-81.8725854,36.1278297,728.0,334.8],[-81.8723332,36.1278633,720.0,350.0],[-81.871986,36.1279096,705.6,368.7],
+    [-81.8715356,36.1279682,687.0,393.0],[-81.8714484,36.1279795,683.6,397.9],[-81.8709726,36.1280044,665.5,424.2],
+    [-81.8707282,36.1280447,656.0,438.0],[-81.870398,36.1280992,643.9,457.1],[-81.8698604,36.128214,623.9,488.6],
+    [-81.8691869,36.1283588,599.0,528.1],[-81.8690637,36.1284105,594.0,536.0],[-81.8687111,36.1285584,577.2,556.7],
+    [-81.8684701,36.1287449,563.0,574.0],[-81.8684144,36.128788,562.5,579.1],[-81.8681383,36.1289715,560.0,603.0],
+    [-81.8678894,36.1291369,572.4,620.7],[-81.8676436,36.1292406,583.0,636.0],[-81.8675118,36.1292962,580.1,645.5],
+    [-81.867237,36.1293423,574.6,663.6],[-81.8671584,36.1293169,573.0,669.0],[-81.8669853,36.1292608,565.4,679.0],
+    [-81.8667637,36.1291514,554.9,692.9],[-81.8666043,36.1291013,548.0,702.0],[-81.8665257,36.1290766,543.8,705.8],
+    [-81.8663459,36.1290464,534.6,714.0],[-81.8661661,36.1290428,525.6,722.0],[-81.8658607,36.1290955,510.0,736.0],
+  ],
+  [ // Easy Street above Gunther’s Way
+    [-81.8655542,36.1287158,427.0,716.0],[-81.8656577,36.128794,448.0,714.3],[-81.8656777,36.1288087,452.0,714.0],
+    [-81.8657744,36.12888,470.1,721.1],[-81.8657919,36.1289048,475.0,723.0],[-81.8658463,36.1289819,490.3,728.7],
+    [-81.8658607,36.1290955,510.0,736.0],
+  ],
+  [ // Easy Street below Gunther’s Way
+    [-81.8658607,36.1290955,510.0,736.0],[-81.8657847,36.1291317,507.2,738.8],[-81.8655229,36.1292022,498.6,747.4],
+    [-81.8652443,36.1292731,489.5,756.5],[-81.8649667,36.1293073,483.1,767.0],[-81.8645766,36.129338,474.8,782.2],
+    [-81.8643545,36.1293768,470.0,791.0],[-81.8637032,36.1295879,455.5,818.4],[-81.8635936,36.1296243,453.0,823.0],
+    [-81.8629785,36.1298287,438.4,848.5],[-81.8627318,36.1298497,433.0,858.0],[-81.8624539,36.1298733,427.3,868.9],
+    [-81.8621122,36.1298733,420.3,882.3],[-81.8617636,36.129943,412.9,896.3],[-81.861408,36.1300545,406.8,912.0],
+    [-81.8612099,36.1301426,403.3,921.4],[-81.8610249,36.1302413,399.9,930.5],[-81.8607798,36.1302926,396.0,941.0],
+    [-81.8605031,36.130313,392.4,952.7],[-81.8602112,36.1303663,388.6,965.4],[-81.8600219,36.1304992,385.4,976.0],
+    [-81.8599284,36.1306323,383.0,984.0],
+  ],
+  [ // Easy Street Extension
+    [-81.8663118,36.127671,327.0,621.0],[-81.8663703,36.1279211,360.7,629.6],[-81.8663979,36.1279881,370.0,632.0],
+    [-81.8664546,36.1281254,386.1,643.5],[-81.8664696,36.128332,409.0,660.0],[-81.8664723,36.128369,413.1,663.0],
+    [-81.8663747,36.1285948,439.5,682.2],[-81.8662913,36.1286968,453.0,692.0],[-81.8662123,36.1287936,464.2,703.2],
+    [-81.8660864,36.128922,480.0,719.0],[-81.8660351,36.1289744,487.9,723.5],[-81.8658607,36.1290955,510.0,736.0],
+  ],
+  [ // Big Birch
+    [-81.8650092,36.1270396,147.0,656.0],[-81.8648246,36.1275403,178.5,673.6],[-81.8647984,36.1275758,181.0,675.0],
+    [-81.8646293,36.1278045,196.9,684.2],[-81.8643829,36.1280082,214.0,694.0],[-81.8642731,36.1280989,221.2,699.0],
+    [-81.8638585,36.1283769,246.0,716.0],[-81.8636436,36.128521,256.1,727.8],[-81.8633198,36.1286841,270.0,744.0],
+    [-81.8630341,36.128828,287.0,752.0],
+  ],
+  [ // Oma’s Meadow
+    [-81.8715871,36.1238263,84.0,322.0],[-81.8714065,36.1239525,90.8,331.5],[-81.871304,36.1240116,94.3,336.6],
+    [-81.8710795,36.1241102,101.5,346.8],[-81.8707019,36.1242301,113.0,363.0],[-81.8704387,36.1243667,121.0,376.1],
+    [-81.870327,36.1244377,124.6,382.1],[-81.8701655,36.1245854,130.8,392.3],[-81.8699255,36.1247852,139.6,406.7],
+    [-81.8698654,36.1249931,146.0,417.9],[-81.8697373,36.1250961,150.3,425.6],[-81.8693328,36.1253426,162.4,447.3],
+    [-81.8690503,36.1254645,170.0,461.0],[-81.8688536,36.1255493,174.8,470.8],[-81.8685412,36.1257031,182.7,486.9],
+    [-81.8683161,36.1258529,188.9,499.7],[-81.8682098,36.1259788,193.0,508.0],[-81.8680347,36.1261863,198.6,522.2],
+    [-81.8677671,36.1264009,205.4,539.3],[-81.8675799,36.1265427,210.0,551.0],[-81.8675134,36.1265931,212.1,554.9],
+    [-81.8673411,36.1267398,218.0,565.7],[-81.8669435,36.1268255,227.6,583.4],[-81.8666741,36.1269601,235.0,597.0],
+    [-81.8663752,36.1271483,241.5,614.4],[-81.8660562,36.1272905,247.7,631.1],[-81.8658852,36.1274542,250.1,643.8],
+    [-81.865699,36.1275778,252.2,655.4],[-81.8654501,36.1276626,254.5,668.5],[-81.8652241,36.1277319,252.9,680.0],
+    [-81.864937,36.1277976,249.5,694.2],[-81.8647,36.1278166,246.8,705.6],[-81.8646293,36.1278045,246.0,709.0],
+  ],
+  [ // Sugar Slalom
+    [-81.8726003,36.1249161,347.0,268.0],[-81.8723853,36.1248376,332.2,273.1],[-81.8722783,36.1248639,325.2,275.4],
+    [-81.8720953,36.1248752,313.7,279.4],[-81.8720247,36.1249562,306.0,282.0],[-81.8718321,36.1251773,290.6,297.9],
+    [-81.8715934,36.1253174,277.0,312.0],[-81.8713298,36.1254264,270.5,330.5],[-81.8710421,36.1254809,264.0,349.0],
+    [-81.8705994,36.1255543,270.7,378.2],[-81.8704619,36.1256071,273.0,388.0],[-81.8701817,36.1257146,283.6,405.6],
+    [-81.8698431,36.1259148,298.0,429.4],[-81.8696121,36.1261087,310.1,447.9],[-81.8694802,36.1262626,318.5,460.7],
+    [-81.8694397,36.1263795,324.0,469.0],
+  ],
+];
+
+function projectSugarOfficialTrail(location) {
+  const longitudeScale=111195*Math.cos(location.latitude*Math.PI/180);
+  let best=null;
+  let closest=32**2;
+  for(const trail of sugarOfficialTrails){
+    for(let i=1;i<trail.length;i++){
+      const a=trail[i-1],b=trail[i];
+      const x=(b[0]-a[0])*longitudeScale,y=(b[1]-a[1])*111195;
+      const dx=(location.longitude-a[0])*longitudeScale,dy=(location.latitude-a[1])*111195;
+      const t=clamp((dx*x+dy*y)/(x*x+y*y),0,1);
+      const distance=(dx-t*x)**2+(dy-t*y)**2;
+      if(distance<closest){
+        closest=distance;
+        best={x:a[2]+t*(b[2]-a[2]),y:a[3]+t*(b[3]-a[3])};
+      }
+    }
+  }
+  return best;
+}
+
+function nativeOfficialProjection(key) {
+  const map=officialMapCalibration[key];
+  if(!map)return null;
+  return location=>{
+    if(key==='sugar'){
+      const trailPoint=projectSugarOfficialTrail(location);
+      if(trailPoint)return trailPoint;
+    }
+    let best=null;
+    for(const [i,j,k] of map.faces){
+      const a=map.anchors[i],b=map.anchors[j],c=map.anchors[k];
+      const bx=b[0]-a[0],by=b[1]-a[1],cx=c[0]-a[0],cy=c[1]-a[1];
+      const dx=location.longitude-a[0],dy=location.latitude-a[1];
+      const determinant=bx*cy-by*cx;
+      const u=(dx*cy-dy*cx)/determinant,v=(bx*dy-by*dx)/determinant;
+      const w=1-u-v;
+      if(Math.min(u,v,w)>=-1e-7)return {x:a[2]*w+b[2]*u+c[2]*v,y:a[3]*w+b[3]*u+c[3]*v};
+      // Allow nearby GPS scatter to reach the map edge without extrapolating the illustration.
+      for(const [from,to] of [[a,b],[b,c],[c,a]]){
+        const scale=Math.cos(location.latitude*Math.PI/180);
+        const x=(to[0]-from[0])*scale,y=to[1]-from[1];
+        const ax=(location.longitude-from[0])*scale,ay=location.latitude-from[1];
+        const t=clamp((ax*x+ay*y)/(x*x+y*y),0,1);
+        const distance=Math.hypot(ax-t*x,ay-t*y)*111195;
+        if(distance<45&&(!best||distance<best.distance)){
+          best={distance,x:from[2]+t*(to[2]-from[2]),y:from[3]+t*(to[3]-from[3])};
+        }
+      }
+    }
+    return best;
   };
 }
 
-function NativeTerrainImage({match,coordinate,buddies=[],buddy,runs=[],art}) {
+function nativeRunTracks(runs, project, scale=1) {
+  return runs.map((run,index)=>{
+    const tracks=[];
+    for(const segment of run.segments){
+      let points=[];
+      for(const fix of segment){
+        const point=project(fix);
+        if(point)points.push(point.x+','+point.y);
+        else{
+          if(points.length>=2)tracks.push(points);
+          points=[];
+        }
+      }
+      if(points.length>=2)tracks.push(points);
+    }
+    return h('g',{key:index,fill:'none',strokeLinecap:'round',strokeLinejoin:'round'},
+      ...tracks.map((points,part)=>h('g',{key:part},
+        h('polyline',{points:points.join(' '),stroke:'white',strokeWidth:6*scale}),
+        h('polyline',{points:points.join(' '),stroke:['#116abc','#7846b4','#e85813'][index%3],strokeWidth:3.5*scale}))));
+  });
+}
+
+function useTerrainTiles(tileURLs) {
+  const [loaded,setLoaded]=React.useState('');
+  React.useEffect(()=>{
+    if(!tileURLs)return;
+    let probes=[];
+    const cancel=()=>{
+      for(const image of probes){image.onload=null;image.onerror=null}
+      probes=[];
+    };
+    const load=()=>{
+      cancel();
+      const urls=[...new Set(tileURLs.split('\n'))];
+      let remaining=urls.length;
+      for(const url of urls){
+        const image=new Image();
+        probes.push(image);
+        image.onload=()=>{
+          if(--remaining===0)setLoaded(tileURLs);
+        };
+        image.onerror=()=>setLoaded(value=>value===tileURLs?'':value);
+        image.src=url;
+      }
+    };
+    load();
+    window.addEventListener('online',load);
+    return ()=>{
+      cancel();
+      window.removeEventListener('online',load);
+    };
+  },[tileURLs]);
+  return tileURLs!==''&&loaded===tileURLs;
+}
+
+function NativeTerrainImage({match,coordinate,buddies=[],buddy,runs=[],features=[],art,alignment}) {
   const [found,setFound]=React.useState(null);
   const [size,setSize]=React.useState({width:360,height:240});
   const surface=React.useRef(null);
@@ -266,26 +567,21 @@ function NativeTerrainImage({match,coordinate,buddies=[],buddy,runs=[],art}) {
     observer.observe(surface.current);
     return()=>observer.disconnect();
   },[]);
-  const players=[...buddies.map(member=>member.location),...(coordinate?[coordinate]:[])];
-  const insideSugar=point=>point.x>=0&&point.x<=400&&point.y>=0&&point.y<=266.667;
-  if(art&&players.some(player=>!insideSugar(sugarTerrainPoint(player))))art=undefined;
-  const tileMap=art?null:resortTerrain(match,coordinate||match);
-  const project=art?sugarTerrainPoint:tileMap.point;
+  const tileMap=resortTerrain(match,coordinate||match,features,alignment);
+  const tileURLs=tileMap.images.map(tile=>tile.url).join('\n');
+  const ready=useTerrainTiles(art?tileURLs:'');
+  const useArtwork=art&&(!ready||!tileMap.images.length);
+  const project=tileMap.point;
   const own=coordinate&&project(coordinate);
   const buddiesWithLocations=buddies.map(member=>({...member,...project(member.location)}));
-  const visible=point=>point.x>=0&&point.x<=400&&point.y>=0&&point.y<=266.667;
-  const markers=placeBuddyCards(buddiesWithLocations.filter(visible),size.width,size.height);
-  return h('div',{ref:surface,className:'terrain '+(art?'sugar-terrain':'resort-terrain-tiles'),role:'group','aria-label':'Terrain map of '+match.name},
-    art?h('img',{src:art,alt:'',draggable:false,style:{aspectRatio:1.5}}):
-      tileMap.images.map(tile=>h('img',{key:tile.url,src:tile.url,alt:'',draggable:false,style:tile.style})),
+  const markers=placeBuddyCards(buddiesWithLocations.filter(insideTerrain),size.width,size.height);
+  return h('div',{ref:surface,className:'terrain resort-terrain-tiles',role:'group','aria-label':'Terrain map of '+match.name},
+    useArtwork?h('img',{src:art,alt:'',draggable:false,style:tileMap.mappedImage(
+      {longitude:-81.879,latitude:36.135},{longitude:-81.855,latitude:36.135})}):
+      tileMap.images.map((tile,index)=>h('img',{key:tile.url+':'+index,src:tile.url,alt:'',draggable:false,style:tile.style})),
     h('svg',{viewBox:'0 0 400 266.667','aria-hidden':true},
-      ...runs.filter(run=>run.points?.length>=2).map((run,index)=>{
-        const line=run.points.map(project).map(point=>point.x+','+point.y).join(' ');
-        return h('g',{key:index,fill:'none',strokeLinecap:'round',strokeLinejoin:'round'},
-          h('polyline',{points:line,stroke:'white',strokeWidth:6}),
-          h('polyline',{points:line,stroke:['#116abc','#7846b4','#e85813'][index%3],strokeWidth:3.5}));
-      }),
-      own&&visible(own)&&h('circle',{cx:own.x,cy:own.y,r:5,fill:'#076fc6',stroke:'#fff',strokeWidth:2})),
+      ...nativeRunTracks(runs,project),
+      own&&insideTerrain(own)&&h('circle',{cx:own.x,cy:own.y,r:5,fill:'#076fc6',stroke:'#fff',strokeWidth:2})),
     ...markers.map(member=>h(BuddyPin,{key:member.id,member,ownLocation:coordinate,
       onFound:setFound,busy:buddy?.busy})),
     found&&h(BuddyFoundPrompt,{member:found,buddy,onClose:()=>setFound(null)}));

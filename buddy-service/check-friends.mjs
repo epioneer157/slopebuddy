@@ -43,8 +43,11 @@ await call("presence",b,{generation:generation+1,active:false});
 await call("location",b,{generation,location},409);
 assert.deepEqual((await call("status",a)).skiers.map(person=>person.name),["Second test friend"]);
 await call("presence",b,{generation:generation+2,active:true,group});
-await call("location",b,{generation:generation+2,location:{...location,time:generation+2}});
-assert.equal((await call("status",a)).skiers.find(person=>person.name==="Buddy test friend").location.time,generation+2);
+// A stationary skier may reuse the same still-current fix after restarting.
+await call("location",b,{generation:generation+2,location});
+await call("presence",b,{generation:generation+1,active:false}); // delayed stop must not hide the new share
+assert.equal((await call("status",a)).skiers.find(person=>person.name==="Buddy test friend").location.time,generation);
+assert.equal((await call("safety",b,{status:"ok"})).safety,"ok");
 const friendID=(await call("status",a)).skiers.find(person=>person.name==="Buddy test friend").id;
 await call("location",b,{generation:generation+2,location:{...location,time:generation+3,speed:11.8,elevation:1401}});
 await call("location",b,{generation:generation+2,location:{...location,time:generation+2,speed:15,elevation:1300}});

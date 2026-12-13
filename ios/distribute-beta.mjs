@@ -2,6 +2,7 @@ import {createPrivateKey, sign} from "node:crypto";
 import {setTimeout as wait} from "node:timers/promises";
 
 const buildNumber = process.argv[2];
+const watchInternal = process.argv[3] === "--watch-internal";
 if (!/^[0-9]+$/.test(buildNumber ?? "")) throw Error("A numeric build number is required");
 const app = "6846233511";
 const fieldTest = "875e4bd1-db98-4672-baaf-317869750737";
@@ -30,13 +31,13 @@ function requireOK(result,label) {
   return result.data;
 }
 let build;
-for(let attempt=0;attempt<18;attempt++){
+for(let attempt=0;attempt<(watchInternal ? 60 : 18);attempt++){
   const query = new URLSearchParams({"filter[app]":app,"filter[version]":buildNumber,include:"buildBetaDetail"});
   const result=requireOK(await request("builds?"+query),"Read build");
   build=result.data[0];
   if(build?.attributes.processingState==="VALID")break;
   if(build && ["FAILED","INVALID"].includes(build.attributes.processingState))throw Error("Apple could not process the build");
-  if(attempt<17)await wait(8000);
+  if(attempt+1<(watchInternal ? 60 : 18))await wait(8000);
 }
 if(build?.attributes.processingState!=="VALID")throw Error("Apple is still processing build "+buildNumber);
 async function assign(group) {
@@ -51,11 +52,12 @@ async function assign(group) {
 await assign(fieldTest);
 console.log("Verified build "+buildNumber+" in SlopeBuddy Field Test.");
 const notes=requireOK(await request("builds/"+build.id+"/betaBuildLocalizations"),"Read test notes");
-const whatToTest="In Runs, try the Sugar and Beech 3D maps. Load a sample run and watch both demo buddies ski downhill. Expand the map to rotate and pinch, then change which slope names are shown. At the resort, start a session and confirm your GPS track and any shared buddy locations line up with the terrain.";
+const watchNotes="Update SlopeBuddy on your iPhone and check that the Watch app and complications remain available. Record and finish a session on the Watch, then check that it appears in iPhone History. In Runs, check the new Session and Buddies artwork on the Sugar and Beech 3D maps.";
+const whatToTest=watchInternal ? watchNotes : "In Buddies, add a friend with a one-time invitation, verify the saved group, and try live locations during a ski session.";
 if(!notes.data.some(entry=>entry.attributes.locale.toLowerCase()==="en-us")){
   requireOK(await request("betaBuildLocalizations",{data:{type:"betaBuildLocalizations",attributes:{locale:"en-US",whatsNew:whatToTest},relationships:{build:{data:{type:"builds",id:build.id}}}}}),"Set beta test notes");
 }
-if(process.argv.includes('--internal-only')) process.exit(0);
+if(watchInternal||process.argv.includes('--internal-only')) process.exit(0);
 await assign(friends);
 console.log("Verified build "+buildNumber+" in SlopeBuddy Friends.");
 let detail=requireOK(await request("builds/"+build.id+"/buildBetaDetail"),"Read beta status").data;
