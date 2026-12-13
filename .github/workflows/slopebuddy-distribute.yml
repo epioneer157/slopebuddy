@@ -1,5 +1,8 @@
 name: Distribute SlopeBuddy TestFlight
 on:
+  push:
+    branches: [testflight-internal-build-50]
+    paths: [".github/workflows/slopebuddy-distribute.yml"]
   workflow_dispatch:
     inputs:
       build:
@@ -18,8 +21,8 @@ jobs:
           node-version: 24
       - name: Assign build to SlopeBuddy groups
         env:
-          BUILD_NUMBER: ${{ inputs.build }}
+          BUILD_NUMBER: ${{ inputs.build || '50' }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
-        run: node ios/distribute-beta.mjs "$BUILD_NUMBER"
+        run: node ios/distribute-beta.mjs "$BUILD_NUMBER" --watch-internal
