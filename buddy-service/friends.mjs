@@ -54,7 +54,7 @@ export class SkiFriends {
     let body={};
     if(request.method==="POST"){
       const bytes=await request.text();
-      if(bytes.length>(action==="headshot-redeem"?660000:action==="profile"||action==="accept"?26000:4096))return fail(413);
+      if(bytes.length>(action==="headshot-redeem"?670000:action==="profile"||action==="accept"?26000:4096))return fail(413);
       try{body=JSON.parse(bytes)}catch{return fail(400)}
       if(!body||typeof body!=="object"||Array.isArray(body))return fail(400);
     }

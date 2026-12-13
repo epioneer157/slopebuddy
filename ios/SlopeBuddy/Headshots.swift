@@ -23,7 +23,7 @@ final class HeadshotStore: ObservableObject {
     private let buddies: BuddyService
     private let draftURL = URL.applicationSupportDirectory.appending(path: "SlopeBuddy-HeadshotSelfie.jpg")
     private var updates: Task<Void, Never>?
-    private var purchase: StoreKit.Transaction?
+    private var purchase: VerificationResult<StoreKit.Transaction>?
     private var account: UUID?
     private var product: Product?
     private var name = ""
@@ -111,11 +111,11 @@ final class HeadshotStore: ObservableObject {
         do {
             switch try await product.purchase(options: [.appAccountToken(account)]) {
             case .success(let result):
-                guard case .verified(let transaction) = result else {
+                guard case .verified = result else {
                     status = "Apple couldn’t verify this purchase."
                     return
                 }
-                await deliver(transaction)
+                await deliver(result)
             case .pending:
                 setPending(true)
                 status = "Apple is waiting for purchase approval."
@@ -181,7 +181,7 @@ final class HeadshotStore: ObservableObject {
     private func recoverPurchase() async {
         for await result in StoreKit.Transaction.unfinished {
             guard case .verified(let transaction) = result, matches(transaction) else { continue }
-            await deliver(transaction)
+            await deliver(result)
             return
         }
         if pending { status = "Apple is waiting for purchase approval." }
@@ -196,7 +196,7 @@ final class HeadshotStore: ObservableObject {
         guard !busy, case .verified(let transaction) = update, matches(transaction) else { return }
         busy = true
         defer { busy = false }
-        await deliver(transaction)
+        await deliver(update)
     }
 
     private func setPending(_ value: Bool) {
@@ -204,16 +204,18 @@ final class HeadshotStore: ObservableObject {
         UserDefaults.standard.set(value, forKey: Self.pendingKey)
     }
 
-    private func deliver(_ transaction: StoreKit.Transaction) async {
-        purchase = transaction
+    private func deliver(_ result: VerificationResult<StoreKit.Transaction>) async {
+        guard case .verified(let transaction) = result else { return }
+        purchase = result
         needsDelivery = true
         setPending(false)
         status = "Creating four headshots. This may take a minute or two."
         do {
             let consent = UserDefaults.standard.bool(forKey: Self.consentKey)
             let photo = consent ? try? Data(contentsOf: draftURL) : nil
-            try await buddies.deliverHeadshots(transaction: transaction.id,
-                sandbox: transaction.environment == .sandbox, photo: photo)
+            let sandbox = transaction.environment == .sandbox
+            try await buddies.deliverHeadshots(transaction: transaction.id, sandbox: sandbox,
+                photo: photo, proof: sandbox ? result.jwsRepresentation : nil)
             await transaction.finish()
             purchase = nil
             needsDelivery = false

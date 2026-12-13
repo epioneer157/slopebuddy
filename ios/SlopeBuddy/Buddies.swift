@@ -72,6 +72,7 @@ final class BuddyService: ObservableObject {
         var avatar: String? = nil
         var sandbox: Bool? = nil
         var photo: String? = nil
+        var proof: String? = nil
     }
 
     @Published private(set) var roster: Roster?
@@ -212,10 +213,11 @@ final class BuddyService: ObservableObject {
         return bytes
     }
 
-    func deliverHeadshots(transaction: UInt64, sandbox: Bool, photo: Data?) async throws {
+    func deliverHeadshots(transaction: UInt64, sandbox: Bool, photo: Data?, proof: String?) async throws {
         struct Delivery: Decodable { let delivered: Bool }
         let result: Delivery = try await request("headshot-redeem",
-            payload: Payload(id: String(transaction), sandbox: sandbox, photo: photo?.base64EncodedString()),
+            payload: Payload(id: String(transaction), sandbox: sandbox,
+                             photo: photo?.base64EncodedString(), proof: proof),
             timeout: 150)
         guard result.delivered else { throw URLError(.badServerResponse) }
     }
