@@ -354,6 +354,8 @@ function NativeProfile({native}) {
       h('label',{className:'buddy-native-field'},'My name',h('input',{value:name,required:true,maxLength:40,onChange:e=>setName(e.target.value)})),
       h('button',{type:'submit',className:'hot full',disabled:!name.trim()},'Save profile'),
       profile.status&&h('p',{role:'status'},profile.status)),
+    h('section',{className:'panel preferences'},h('h3',null,'Marshall Hills'),
+      h('button',{type:'button',className:'full',onClick:()=>nativeCommand('marshallPhotos')},'Add house photos')),
     photoSources&&h(BuddyMessageDialog,{title:'Change profile photo',onClose:closeSources},
       h('div',{className:'buddy-picker-actions'},
         h('button',{type:'button',onClick:()=>{closeSources();nativeCommand('profilePickPhoto')}},'Choose from Photos'),
@@ -377,6 +379,7 @@ function MarshallSettings({native,active}) {
   }
   return h('details',{className:'panel preferences marshall-controls'},
       h('summary',null,'Marshall Hills private test resort'),
+      h('button',{className:'full',type:'button',onClick:()=>nativeCommand('marshallPhotos')},'Add house photos'),
       h('button',{className:'full',type:'button',disabled:active,onClick:()=>nativeCommand('locateMarshall')},'Use my current location'),
       h('form',{onSubmit:savePin},
         h('label',null,'Latitude',h('input',{type:'number',inputMode:'decimal',step:'any',

@@ -38,13 +38,13 @@ jobs:
           url="$(printf '%s\n' "$deployment" | sed -nE 's|^[[:space:]]*(https://slopebuddy-sessions\.[a-z0-9-]+\.workers\.dev).*$|\1|p' | head -n1)"
           : "${url:?Workers deployment did not report a workers.dev URL}"
           for attempt in {1..15}; do
-            response="$(curl --silent --show-error --max-time 5 "$url/groups" || true)"
-            if [[ "$response" == '{"error":404}' ]]; then
+            response="$(curl --silent --show-error --max-time 5 "$url/health/sessions" || true)"
+            if [[ "$response" == '{"sessionSharing":true}' ]]; then
               break
             fi
             sleep 4
           done
-          [[ "$response" == '{"error":404}' ]] || { echo "Worker did not become ready"; exit 1; }
+          [[ "$response" == '{"sessionSharing":true}' ]] || { echo "Worker did not become ready"; exit 1; }
           node check-live.mjs "$url"
           node check-friends.mjs "$url"
           printf 'Live Buddies endpoint: %s\n' "$url" >> "$GITHUB_STEP_SUMMARY"

@@ -2,7 +2,7 @@ import CoreLocation
 import SwiftUI
 
 @MainActor
-final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
+final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationManagerDelegate {
     @Published private(set) var session: SkiSession?
     @Published private(set) var history: [SkiSession] = []
     @Published private(set) var authorization: CLAuthorizationStatus = .notDetermined

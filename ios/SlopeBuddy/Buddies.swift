@@ -68,6 +68,7 @@ final class BuddyService: ObservableObject {
     private struct Identity: Decodable { let token: String }
     private struct Invite: Decodable { let code: String }
     private struct Preview: Decodable { let inviter: String }
+    private struct HeadshotFailure: Decodable { let reason: String? }
     private struct Payload: Encodable {
         var name: String? = nil
         var code: String? = nil
@@ -189,7 +190,6 @@ final class BuddyService: ObservableObject {
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             let status = (response as? HTTPURLResponse)?.statusCode
             if action.hasPrefix("headshot") {
-                struct HeadshotFailure: Decodable { let reason: String? }
                 let reason = (try? JSONDecoder().decode(HeadshotFailure.self, from: data))?.reason
                 throw HeadshotServiceError(status: status, reason: reason)
             }

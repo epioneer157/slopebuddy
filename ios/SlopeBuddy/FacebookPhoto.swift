@@ -23,7 +23,10 @@ final class FacebookPhoto {
         login.logIn(viewController: presenter, configuration: configuration) { [weak self] result in
             Task { @MainActor in
                 guard let self else { return }
-                defer { login.logOut() }
+                defer {
+                    login.logOut()
+                    Profile.current = nil
+                }
                 switch result {
                 case .success:
                     guard let url = Profile.current?.imageURL, url.scheme == "https" else {

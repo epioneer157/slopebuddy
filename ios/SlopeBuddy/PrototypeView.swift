@@ -211,6 +211,7 @@ struct PrototypeView: UIViewRepresentable {
                 } else if recorder.startResort == nil {
                     showResortRequired()
                 }
+            case "marshallPhotos": showMarshallPhotos()
             case "locateMarshall":
                 recorder.useCurrentLocationForMarshall()
             case "joinLiveSession":
@@ -426,6 +427,12 @@ struct PrototypeView: UIViewRepresentable {
                 await buddies.openInvite(code, ownName: profileName.isEmpty ? name : profileName,
                                          facebookPhoto: facebookPhoto, avatar: sharedAvatar, joinOnOpen: direct)
             }
+        }
+
+        private func showMarshallPhotos() {
+            guard let presenter = webView?.window?.rootViewController,
+                  presenter.presentedViewController == nil else { return }
+            presenter.present(UIHostingController(rootView: MarshallPhotoAlbum()), animated: true)
         }
 
         private func showHeadshots() {
