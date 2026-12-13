@@ -284,6 +284,7 @@ function NativeProfile({native}) {
     photoSources&&h(BuddyMessageDialog,{title:'Change profile photo',onClose:closeSources},
       h('div',{className:'buddy-picker-actions'},
         h('button',{type:'button',onClick:()=>{closeSources();nativeCommand('profilePickPhoto')}},'Choose from Photos'),
+        h('button',{type:'button',onClick:()=>{closeSources();nativeCommand('profileHeadshots')}},'AI headshots'),
         h('button',{type:'button',onClick:()=>setEditingFacebook(true)},'Facebook photo')),
       editingFacebook&&h('form',{onSubmit:event=>{
         event.preventDefault();

@@ -49,6 +49,7 @@ struct PrototypeView: UIViewRepresentable {
         weak var webView: WKWebView?
         private let recorder: Recorder
         private let buddies = BuddyService()
+        private lazy var headshots = HeadshotStore(buddies: buddies)
         private let maps = OfficialMapStore()
         private var subscriptions = Set<AnyCancellable>()
         private var ready = false
@@ -197,6 +198,7 @@ struct PrototypeView: UIViewRepresentable {
                 saveProfile(name: text, facebook: body["facebookPhoto"] as? String ?? "",
                             useFacebook: body["useFacebook"] as? Bool ?? false)
             case "profilePickPhoto": chooseProfilePhoto()
+            case "profileHeadshots": showHeadshots()
             case "scanBuddyQR": scanBuddyQR(name: text)
             case "storeQR": makeQR("https://apps.apple.com/app/id6846233511")
             case "marshallImportModel": importMarshallModel()
@@ -339,6 +341,15 @@ struct PrototypeView: UIViewRepresentable {
             }
         }
 
+        private func showHeadshots() {
+            guard let presenter = webView?.window?.rootViewController,
+                  presenter.presentedViewController == nil else { return }
+            let view = HeadshotEditor(store: headshots, name: profileName) { [weak self] image in
+                self?.storePhoto(image) ?? false
+            }
+            presenter.present(UIHostingController(rootView: view), animated: true)
+        }
+
         private func chooseProfilePhoto() {
             guard let presenter = webView?.window?.rootViewController,
                   presenter.presentedViewController == nil else { return }
@@ -383,11 +394,12 @@ struct PrototypeView: UIViewRepresentable {
             return nil
         }
 
-        private func storePhoto(_ photo: UIImage) {
+        @discardableResult
+        private func storePhoto(_ photo: UIImage) -> Bool {
             guard let jpeg = avatarJPEG(photo) else {
                 profileStatus = "Could not prepare the photo."
                 scheduleSnapshot()
-                return
+                return false
             }
             do {
                 try FileManager.default.createDirectory(at: photoURL.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -398,8 +410,11 @@ struct PrototypeView: UIViewRepresentable {
                 syncProfile()
             } catch {
                 profileStatus = "Could not save the photo."
+                scheduleSnapshot()
+                return false
             }
             scheduleSnapshot()
+            return true
         }
 
         private func scanBuddyQR(name: String) {

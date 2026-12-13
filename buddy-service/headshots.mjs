@@ -1,0 +1,160 @@
+const productID = "com.epioneer.slopebuddy.headshots4";
+const bundleID = "com.epioneer.slopebuddy";
+const jpeg = /^\/9j\/[A-Za-z0-9+/]+={0,2}$/;
+const transactionID = /^[0-9]{1,32}$/;
+const imageID = /^[a-f0-9-]{36}$/;
+const packSize = 4;
+const leaseDuration = 180_000;
+const encode = value => btoa(value).replace(/=+$/, "").replaceAll("+", "-").replaceAll("/", "_");
+const decode = value => atob(value.replaceAll("-", "+").replaceAll("_", "/"));
+const json = (body, status = 200) => Response.json(body, {status, headers: {"Cache-Control": "no-store"}});
+const fail = status => json({error: status}, status);
+
+function enabled(env) {
+  return Boolean(env.OPENAI_API_KEY && env.HEADSHOT_APPLE_KEY_ID &&
+    env.HEADSHOT_APPLE_ISSUER_ID && env.HEADSHOT_APPLE_PRIVATE_KEY);
+}
+
+async function appleToken(env) {
+  const key = await crypto.subtle.importKey("pkcs8", Uint8Array.from(atob(
+    env.HEADSHOT_APPLE_PRIVATE_KEY.replace(/-----[^-]+-----|\s/g, "")
+  ), char => char.charCodeAt(0)), {name: "ECDSA", namedCurve: "P-256"}, false, ["sign"]);
+  const iat = Math.floor(Date.now() / 1000);
+  const claims = {
+    iss: env.HEADSHOT_APPLE_ISSUER_ID, iat, exp: iat + 300,
+    aud: "appstoreconnect-v1", bid: bundleID,
+  };
+  const header = {alg: "ES256", kid: env.HEADSHOT_APPLE_KEY_ID, typ: "JWT"};
+  const input = [header, claims].map(value => encode(JSON.stringify(value))).join(".");
+  const signature = await crypto.subtle.sign({name: "ECDSA", hash: "SHA-256"}, key, new TextEncoder().encode(input));
+  return input + "." + encode(String.fromCharCode(...new Uint8Array(signature)));
+}
+
+async function verifyPurchase(env, id, account, sandbox) {
+  const host = sandbox ? "api.storekit-sandbox.apple.com" : "api.storekit.apple.com";
+  const response = await fetch("https://" + host + "/inApps/v1/transactions/" + id, {
+    headers: {Authorization: "Bearer " + await appleToken(env)},
+    redirect: "error",
+    signal: AbortSignal.timeout(12_000),
+  });
+  if (response.status === 404) return false;
+  if (!response.ok) throw new Error("Apple transaction lookup failed");
+  // Read only the signed transaction returned by Apple's authenticated HTTPS endpoint.
+  const {signedTransactionInfo} = await response.json();
+  const transaction = JSON.parse(decode(signedTransactionInfo.split(".")[1]));
+  return transaction.transactionId === id && transaction.appAccountToken?.toLowerCase() === account &&
+    transaction.bundleId === bundleID && transaction.productId === productID &&
+    transaction.type === "Consumable" && transaction.quantity === 1 && !transaction.revocationDate &&
+    transaction.environment === (sandbox ? "Sandbox" : "Production");
+}
+
+async function generateHeadshots(env, source) {
+  const response = await fetch("https://api.openai.com/v1/images/edits", {
+    method: "POST",
+    headers: {Authorization: "Bearer " + env.OPENAI_API_KEY, "Content-Type": "application/json"},
+    body: JSON.stringify({
+      model: "gpt-image-1.5",
+      images: [{image_url: "data:image/jpeg;base64," + source}],
+      prompt: "Create a friendly illustrated head-and-shoulders ski profile avatar based on the single person in the reference selfie. Preserve their recognizable facial features, hair and skin tone. Use alpine outerwear, a softly lit winter backdrop, and a centered composition that fits a circular crop. Vary the winter clothes, backdrop or illustration treatment between outputs. Show the face clearly. One portrait per image. No text, borders, logos, grids, or additional people.",
+      n: packSize,
+      size: "1024x1024",
+      input_fidelity: "high",
+      quality: "low",
+      output_format: "jpeg",
+      output_compression: 75,
+    }),
+    signal: AbortSignal.timeout(125_000),
+    redirect: "error",
+  });
+  if (!response.ok) throw new Error("Headshot generation failed");
+  const {data} = await response.json();
+  const images = data?.map(item => item.b64_json);
+  if (images?.length !== packSize || !images.every(image => typeof image === "string" &&
+    image.length <= 1_500_000 && jpeg.test(image))) throw new Error("Invalid headshot pack");
+  return images;
+}
+
+export class Headshots {
+  constructor(storage, env) {
+    this.storage = storage;
+    this.sql = storage.sql;
+    this.env = env;
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS headshot_packs (
+      purchase TEXT PRIMARY KEY, owner TEXT NOT NULL, created INTEGER NOT NULL,
+      lease TEXT, expires INTEGER NOT NULL, completed INTEGER NOT NULL DEFAULT 0
+    )`);
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS headshot_images (
+      id TEXT PRIMARY KEY, purchase TEXT NOT NULL, position INTEGER NOT NULL, image TEXT NOT NULL
+    )`);
+    this.sql.exec("CREATE INDEX IF NOT EXISTS headshot_packs_owner ON headshot_packs(owner, completed, created)");
+    this.sql.exec("CREATE INDEX IF NOT EXISTS headshot_images_pack ON headshot_images(purchase, position)");
+  }
+
+  async handle(action, owner, body) {
+    switch (action) {
+      case "headshots":
+        return json({
+          account: owner,
+          purchaseAvailable: enabled(this.env),
+          sandboxAvailable: this.env.HEADSHOT_ALLOW_SANDBOX === "true",
+          images: this.sql.exec(`SELECT images.id FROM headshot_packs AS packs
+            JOIN headshot_images AS images ON images.purchase = packs.purchase
+            WHERE packs.owner = ? AND packs.completed = 1
+            ORDER BY packs.created DESC, packs.purchase DESC, images.position`, owner).toArray().map(row => row.id),
+        });
+      case "headshot-image": {
+        if (typeof body.id !== "string" || !imageID.test(body.id)) return fail(400);
+        const row = this.sql.exec(`SELECT image FROM headshot_images AS images
+          JOIN headshot_packs AS packs ON packs.purchase = images.purchase
+          WHERE images.id = ? AND packs.owner = ? AND packs.completed = 1`, body.id, owner).toArray()[0];
+        return row ? json({image: row.image}) : fail(404);
+      }
+      case "headshot-redeem":
+        return this.redeem(owner, body);
+      default:
+        return fail(404);
+    }
+  }
+
+  async redeem(owner, {id, sandbox, photo}) {
+    if (typeof id !== "string" || !transactionID.test(id) || typeof sandbox !== "boolean") return fail(400);
+    const purchase = (sandbox ? "sandbox:" : "production:") + id;
+    const lookup = () => this.sql.exec("SELECT * FROM headshot_packs WHERE purchase = ?", purchase).toArray()[0];
+    const current = lookup();
+    if (current?.owner === owner && current.completed) return json({delivered: true});
+    if (current && current.owner !== owner) return fail(403);
+    if (!enabled(this.env) || (sandbox && this.env.HEADSHOT_ALLOW_SANDBOX !== "true")) return fail(503);
+    if (typeof photo !== "string" || photo.length > 650_000 || !jpeg.test(photo)) return fail(422);
+
+    const lease = crypto.randomUUID();
+    const now = Date.now();
+    try {
+      if (!await verifyPurchase(this.env, id, owner, sandbox)) return fail(403);
+      const acquired = this.storage.transactionSync(() => {
+        const row = lookup();
+        if (row?.completed) return false;
+        if (row && row.expires > Date.now()) return false;
+        this.sql.exec(`INSERT INTO headshot_packs (purchase, owner, created, lease, expires)
+          VALUES (?, ?, ?, ?, ?) ON CONFLICT(purchase) DO UPDATE SET lease = excluded.lease, expires = excluded.expires`,
+          purchase, owner, now, lease, Date.now() + leaseDuration);
+        return true;
+      });
+      if (!acquired) return lookup()?.completed ? json({delivered: true}) : fail(409);
+
+      const images = await generateHeadshots(this.env, photo);
+      const delivered = this.storage.transactionSync(() => {
+        if (lookup()?.lease !== lease) return false;
+        images.forEach((image, position) => this.sql.exec(
+          "INSERT INTO headshot_images VALUES (?, ?, ?, ?)", crypto.randomUUID(), purchase, position, image
+        ));
+        this.sql.exec("UPDATE headshot_packs SET completed = 1, lease = NULL, expires = 0 WHERE purchase = ?", purchase);
+        return true;
+      });
+      return delivered ? json({delivered: true}) : fail(409);
+    } catch {
+      return fail(502);
+    } finally {
+      this.sql.exec("UPDATE headshot_packs SET lease = NULL, expires = 0 WHERE purchase = ? AND lease = ?", purchase, lease);
+    }
+  }
+}

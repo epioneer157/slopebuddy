@@ -1,3 +1,5 @@
+import { Headshots } from "./headshots.mjs";
+
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const secret = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}(?:\.[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})?$/i;
 const json = (body, status = 200) => Response.json(body, {status, headers: {"Cache-Control":"no-store"}});
@@ -27,8 +29,9 @@ const receiptTTL = 12*3600;
 const metric = (value,min,max) => Number.isFinite(value)&&value>=min&&value<=max?value:null;
 
 export class SkiFriends {
-  constructor(state) {
+  constructor(state, env = {}) {
     this.storage=state.storage;
+    this.headshots=new Headshots(state.storage,env);
     this.sql=state.storage.sql;
     this.sql.exec("CREATE TABLE IF NOT EXISTS profiles(id TEXT PRIMARY KEY, token TEXT UNIQUE, name TEXT NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS profile_photos(id TEXT PRIMARY KEY, url TEXT NOT NULL)");
@@ -47,11 +50,11 @@ export class SkiFriends {
 
   async fetch(request) {
     const action=new URL(request.url).pathname.split("/")[2];
-    if(request.method!==(action==="status"?"GET":"POST"))return fail(405);
+    if(request.method!==(action==="status"||action==="headshots"?"GET":"POST"))return fail(405);
     let body={};
     if(request.method==="POST"){
       const bytes=await request.text();
-      if(bytes.length>(action==="profile"||action==="accept"?26000:4096))return fail(413);
+      if(bytes.length>(action==="headshot-redeem"?660000:action==="profile"||action==="accept"?26000:4096))return fail(413);
       try{body=JSON.parse(bytes)}catch{return fail(400)}
       if(!body||typeof body!=="object"||Array.isArray(body))return fail(400);
     }
@@ -68,6 +71,7 @@ export class SkiFriends {
     if(!me)return fail(403);
     const id=me.id;
     if(action==="status")return json(this.snapshot(me));
+    if(action.startsWith("headshot"))return this.headshots.handle(action,id,body);
     if(action==="profile"){
       const profile=profileOf(body);
       if(!profile)return fail(400);

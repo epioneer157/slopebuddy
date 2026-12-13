@@ -70,6 +70,8 @@ final class BuddyService: ObservableObject {
         var incident: String? = nil
         var facebookPhoto: String? = nil
         var avatar: String? = nil
+        var sandbox: Bool? = nil
+        var photo: String? = nil
     }
 
     @Published private(set) var roster: Roster?
@@ -153,9 +155,10 @@ final class BuddyService: ObservableObject {
         }
     }
 
-    private func request<Response: Decodable>(_ action: String, payload: Payload? = nil) async throws -> Response {
+    private func request<Response: Decodable>(_ action: String, payload: Payload? = nil,
+                                               timeout: TimeInterval = 12) async throws -> Response {
         guard let endpoint else { throw URLError(.unsupportedURL) }
-        var request = URLRequest(url: endpoint.appending(path: "friends").appending(path: action), timeoutInterval: 12)
+        var request = URLRequest(url: endpoint.appending(path: "friends").appending(path: action), timeoutInterval: timeout)
         request.httpMethod = payload == nil ? "GET" : "POST"
         if let token { request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
         if let payload {
@@ -166,7 +169,9 @@ final class BuddyService: ObservableObject {
         }
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-            throw URLError((response as? HTTPURLResponse)?.statusCode == 404 ? .resourceUnavailable : .badServerResponse)
+            let status = (response as? HTTPURLResponse)?.statusCode
+            if action.hasPrefix("headshot") { throw HeadshotServiceError(status: status) }
+            throw URLError(status == 404 ? .resourceUnavailable : .badServerResponse)
         }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .secondsSince1970
@@ -193,6 +198,26 @@ final class BuddyService: ObservableObject {
 
     private func refresh() async {
         if let newRoster: Roster = try? await request("status"), !Task.isCancelled { apply(newRoster) }
+    }
+
+    func headshotGallery(name: String) async throws -> HeadshotGallery {
+        try await createIdentity(name)
+        return try await request("headshots")
+    }
+
+    func headshotImage(id: String) async throws -> Data {
+        struct ImageResponse: Decodable { let image: String }
+        let result: ImageResponse = try await request("headshot-image", payload: Payload(id: id))
+        guard let bytes = Data(base64Encoded: result.image) else { throw URLError(.cannotDecodeContentData) }
+        return bytes
+    }
+
+    func deliverHeadshots(transaction: UInt64, sandbox: Bool, photo: Data?) async throws {
+        struct Delivery: Decodable { let delivered: Bool }
+        let result: Delivery = try await request("headshot-redeem",
+            payload: Payload(id: String(transaction), sandbox: sandbox, photo: photo?.base64EncodedString()),
+            timeout: 150)
+        guard result.delivered else { throw URLError(.badServerResponse) }
     }
 
     func saveProfile(name: String, facebookPhoto: String, avatar: String) async throws {
