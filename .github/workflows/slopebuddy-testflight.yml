@@ -2,7 +2,7 @@ name: SlopeBuddy TestFlight
 on:
   push:
     branches: [main, watch-companion, watch-companion-testflight]
-    paths: ["ios/**", ".github/workflows/slopebuddy-testflight.yml"]
+    paths: ["ios/**", "app.js", "index.html", ".github/workflows/slopebuddy-testflight.yml"]
   workflow_dispatch:
     inputs:
       upload:
