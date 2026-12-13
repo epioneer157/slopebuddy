@@ -35,3 +35,38 @@
   background: #082b49; color: #fff; font-size: .75rem; white-space: nowrap;
 }
 .buddy-message-dialog p { margin: .55em 0 1em; }
+
+.session-panorama {
+  height: clamp(438px, 73svh, 710px);
+  position: relative;
+  display:grid;
+  grid-template-rows:minmax(0,1fr) auto;
+  margin: 0 -10px 14px;
+  overflow: hidden;
+  border: 1px solid #81bad8;
+  border-radius: 14px;
+  background: #eaf5fb;
+}
+.session-panorama iframe { display: block; width: 100%; height: 100%; border: 0; }
+
+.panorama-credit {
+  background:#f3faff; color:#314e65; padding:4px 9px; font-size:.72rem;
+}
+.panorama-credit a { color:inherit; }
+.panorama-expand {
+  position:absolute; top:8px; right:8px; z-index:1; min-width:42px;
+  min-height:42px; padding:8px; border:1px solid white; border-radius:50%;
+  background:#101923; color:white;
+}
+.panorama-expand svg { width:20px;height:20px;display:block; }
+.panorama-expanded {
+  position:fixed; inset:0; z-index:50; height:100dvh; margin:0;
+  padding-top:env(safe-area-inset-top); padding-bottom:env(safe-area-inset-bottom);
+  border:none; border-radius:0;
+}
+.panorama-expanded .panorama-expand { top:max(8px, env(safe-area-inset-top)); }
+html:has(.panorama-expanded) { overflow:hidden; }
+
+.map-resorts { display:flex; gap:.5rem; margin-bottom:10px; }
+.map-resorts button { flex:1; min-height:44px; }
+.map-resorts button[aria-pressed="true"] { background:#075887;color:white; }

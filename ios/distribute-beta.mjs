@@ -51,10 +51,11 @@ async function assign(group) {
 await assign(fieldTest);
 console.log("Verified build "+buildNumber+" in SlopeBuddy Field Test.");
 const notes=requireOK(await request("builds/"+build.id+"/betaBuildLocalizations"),"Read test notes");
-const whatToTest="In Buddies, add a friend and share the one-time link by email, text, or QR. On a second iPhone, join the group. On both devices, start a session with buddies and check Find Buddies on Terrain Map. End and start another ski session to verify the group persists. Remove a friend to verify that either member can disconnect.";
+const whatToTest="In Runs, try the Sugar and Beech 3D maps. Load a sample run and watch both demo buddies ski downhill. Expand the map to rotate and pinch, then change which slope names are shown. At the resort, start a session and confirm your GPS track and any shared buddy locations line up with the terrain.";
 if(!notes.data.some(entry=>entry.attributes.locale.toLowerCase()==="en-us")){
   requireOK(await request("betaBuildLocalizations",{data:{type:"betaBuildLocalizations",attributes:{locale:"en-US",whatsNew:whatToTest},relationships:{build:{data:{type:"builds",id:build.id}}}}}),"Set beta test notes");
 }
+if(process.argv.includes('--internal-only')) process.exit(0);
 await assign(friends);
 console.log("Verified build "+buildNumber+" in SlopeBuddy Friends.");
 let detail=requireOK(await request("builds/"+build.id+"/buildBetaDetail"),"Read beta status").data;

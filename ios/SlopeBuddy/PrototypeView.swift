@@ -237,8 +237,13 @@ struct PrototypeView: UIViewRepresentable {
             var data: Data?
             if filename == "sugar-official.jpg" {
                 data = maps.result(for: .sugar)?.imageData
-            } else if url.path == "/" + filename, let root = Bundle.main.resourceURL {
-                data = try? Data(contentsOf: root.appending(path: "Web/" + filename))
+            } else if let root = Bundle.main.resourceURL {
+                let isTopLevel = url.path == "/" + filename
+                let isPanoramaResource = url.path == "/map-study/" + filename
+                if !filename.isEmpty && (isTopLevel || isPanoramaResource) && types[ext] != nil {
+                    let folder = isPanoramaResource ? "Web/map-study" : "Web"
+                    data = try? Data(contentsOf: root.appending(path: folder).appending(path: filename))
+                }
             }
             guard let data, let type = types[ext] else {
                 task.didFailWithError(URLError(.fileDoesNotExist)); return
@@ -253,6 +258,7 @@ struct PrototypeView: UIViewRepresentable {
 }
 
 private struct Snapshot: Encodable {
+    let sessionPanorama = true
     let session: Day?
     let history: [Day]
     let resort: Resort?

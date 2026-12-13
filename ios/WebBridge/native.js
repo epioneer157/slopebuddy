@@ -211,17 +211,20 @@ function NativeProfile() {
 }
 
 function NativeRuns({native,day,findBuddies=false}) {
-  const buddies=findBuddies&&native?.buddy?.sharing?native.buddy.roster?.skiers||[]:[];
-  const ownLocation=day?.endedAt?null:native?.location;
-  const coordinate=ownLocation||day?.runs[0]?.points[0]||buddies[0]?.location;
-  const match=day?.match||(!day?.endedAt&&native?.resort)||(coordinate?{...coordinate,radius:1400,name:'Terrain Map'}:null);
-  const resort=match?skiResorts[match.key]:skiResorts.sugar;
-  const previousSugarDay=!!day?.endedAt&&match?.key==='sugar';
-  React.useEffect(()=>{
-    if(previousSugarDay)nativeCommand('retryMap');
-  },[previousSugarDay]);
+  const pastDay=!findBuddies&&!!day?.endedAt;
+  const buddies=!pastDay&&native?.buddy?.sharing?native.buddy.roster?.skiers||[]:[];
+  const demoDay=day||native?.session;
+  const example=demoDay?.mode==='demo'&&Boolean(demoDay.runs?.length);
+  const runs=findBuddies?(example?demoDay.runs:[]):day?.runs||[];
+  const ownLocation=pastDay?null:native?.location;
+  const coordinate=ownLocation||runs[0]?.segments?.[0]?.[0]||runs[0]?.points?.[0]||buddies[0]?.location;
+  const match=(!findBuddies&&day?.match)||(!pastDay&&native?.resort)||
+    (!native?.previewResort&&coordinate?{...coordinate,radius:1400,name:'Terrain Map'}:null);
+  const resort=match?skiResorts[match.key]:skiResorts[native?.previewResort||'sugar'];
   if(findBuddies&&!match)return null;
-  const nativeMap={match,coordinate:ownLocation,buddies,buddy:native?.buddy,runs:findBuddies?[]:day?.runs||[],findBuddies,
+  const art=resort===skiResorts.sugar?resort.terrain:undefined;
+  const nativeMap={match,coordinate:ownLocation,buddies,buddy:native?.buddy,runs,findBuddies,art,
+    previewTrack:!findBuddies&&day?.track,sessionId:native?.session?.id,mapRevision:native?.mapRevision,example,
     officialMapDate:resort===skiResorts.sugar?native?.officialMapDate:undefined,
     officialMapFailed:native?.officialMapFailed};
   if(resort){
