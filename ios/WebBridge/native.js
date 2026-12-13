@@ -15,15 +15,35 @@ function nativeResortLookup(native) {
   };
 }
 
-function NativeStartPicker({onStart,onClose,hasFriends}) {
-  const dialog=React.useRef(null);
-  React.useLayoutEffect(()=>{dialog.current.showModal()},[]);
-  return h('dialog',{className:'buddy-picker',ref:dialog,'aria-labelledby':'native-picker-title',onClose},
-    h(CloseButton,{className:'buddy-picker-close',label:'Close buddy picker',onClick:()=>dialog.current.close()}),
-    h('h2',{id:'native-picker-title'},'Add buddies?'),
+function BuddyChecklist({members,selected,onChange}) {
+  return h('div',{className:'buddy-checklist'},...members.map(member=>
+    h('label',{key:member.id},h('input',{type:'checkbox',checked:selected.includes(member.id),
+      onChange:event=>onChange(event.target.checked?[...selected,member.id]:selected.filter(id=>id!==member.id))}),
+      h(BuddyAvatar,{name:member.name,photo:member.avatar||member.facebookPhoto}),h('span',null,member.name))));
+}
+
+function LiveSessionList({rooms,onJoin,eligible}) {
+  if(!rooms.length)return null;
+  return h('div',{className:'live-session-list'},h('h3',null,'Live buddy sessions'),
+    ...rooms.map(room=>h('div',{className:'live-session-row',key:room.id},
+      h('div',null,h('b',null,room.host+' · '+room.name),
+        h('small',null,room.sharing.length?'Sharing now: '+room.sharing.join(', '):'Waiting for shared GPS')),
+      room.joined?null:onJoin?h('button',{type:'button',disabled:!eligible(room),onClick:()=>onJoin(room.id)},'Join & share'):
+        h('small',null,'Join from Start Session'))));
+}
+
+function NativeStartPicker({onStart,onClose,native}) {
+  const [selected,setSelected]=React.useState([]);
+  const members=native?.buddy?.roster?.members?.filter(person=>person.status==='accepted')||[];
+  const rooms=native?.buddy?.roster?.liveSessions?.filter(room=>!room.joined)||[];
+  const resort=native?.startResort;
+  return h(BuddyMessageDialog,{title:'Start Session',onClose},
+    members.length?h(React.Fragment,null,h('p',null,'Choose buddies to invite to live location sharing.'),
+      h(BuddyChecklist,{members,selected,onChange:setSelected})):h('p',null,'No buddies to invite yet.'),
+    h(LiveSessionList,{rooms,eligible:room=>room.resort===(resort?.key||resort?.name),onJoin:room=>onStart([],room)}),
     h('div',{className:'buddy-picker-actions'},
-      h('button',{className:'hot',onClick:()=>onStart([true])},hasFriends?'Ski with Buddies':'Add buddies'),
-      h('button',{onClick:()=>onStart([])},'Start solo')));
+      selected.length>0&&h('button',{type:'button',className:'hot',onClick:()=>onStart(selected)},'Start Session'),
+      h('button',{type:'button',className:selected.length?'':'hot',onClick:()=>onStart([])},'Skip')));
 }
 
 function BuddyAvatar({name,photo}) {
@@ -74,7 +94,7 @@ function AddBuddySheet({buddy,name,onClose}) {
     (buddy.error||buddy.qrStatus)&&h('p',{role:'status'},buddy.error||buddy.qrStatus));
 }
 
-function NativeBuddies({native}) {
+function NativeBuddies({native,active}) {
   const [adding,setAdding]=React.useState(false);
   const [removing,setRemoving]=React.useState(null);
   const [joinName,setJoinName]=React.useState('');
@@ -118,6 +138,10 @@ function NativeBuddies({native}) {
         h('button',{onClick:()=>{nativeCommand('remove',member.id);setRemoving(null)}},'Confirm'),
         h('button',{onClick:()=>setRemoving(null)},'Cancel')):
         h(CloseButton,{className:'buddy-remove',onClick:()=>setRemoving(member.id),label:'Remove '+member.name})))):h('p',null,'No buddies yet.'),
+    h(LiveSessionList,{rooms:buddy.roster?.liveSessions||[],
+      eligible:room=>room.resort===(native?.session?.match?.key||native?.session?.match?.name)&&!buddy.sharing,
+      onJoin:active?id=>nativeCommand('joinLiveSession',id):null}),
+    buddy.sessionStatus&&h('p',{role:'status'},buddy.sessionStatus),
     buddy.pendingCode&&h('section',{className:'panel buddy-invitations'},h('h3',null,'Invitation'),
       buddy.inviter?h(React.Fragment,null,h('p',null,buddy.inviter+' invited you to SlopeBuddy.'),
         h('button',{onClick:()=>nativeCommand('accept')},'Accept'),
@@ -135,18 +159,70 @@ function NativeBuddies({native}) {
 
 function ActiveRunBuddies({native,onClose}) {
   const buddy=native?.buddy||{};
-  const groups=buddy.roster?.groups||[];
-  if(!native)return null;
+  const rooms=buddy.roster?.liveSessions||[];
+  const resort=native?.session?.match;
   return h(BuddyMessageDialog,{title:'Session buddies',onClose},
-    buddy.configured?h(React.Fragment,null,
-      groups.length>1&&h('label',{className:'buddy-native-field'},'Ski group',
-        h('select',{value:buddy.selectedGroup||'',onChange:e=>nativeCommand('selectGroup',e.target.value)},
-          ...groups.map(group=>h('option',{key:group.id,value:group.id},group.name+'’s group')))),
-      h('button',{className:'full',disabled:!groups.length,onClick:()=>nativeCommand('sharing',buddy.sharing?'no':'yes')},
-        buddy.sharing?'Stop sharing my location':'Share my location'),
-      buddy.sharing&&h(BuddySafetyControls,{buddy}),
-      !groups.length&&h('p',null,'Add buddies before sharing your location.')):
-      h('p',null,'Buddies service unavailable.'));
+    h(LiveSessionList,{rooms,eligible:room=>!buddy.sharing&&room.resort===(resort?.key||resort?.name),
+      onJoin:room=>nativeCommand('joinLiveSession',room)}),
+    buddy.sharing&&h(React.Fragment,null,h(BuddySafetyControls,{buddy}),
+      h('button',{className:'full',onClick:()=>nativeCommand('sharing','no')},'Stop sharing my location')),
+    !rooms.length&&h('p',null,'Invited live sessions will appear here.'),
+    buddy.sessionStatus&&h('p',{role:'status'},buddy.sessionStatus));
+}
+
+function ShareSavedSession({native,day,onClose}) {
+  const [selected,setSelected]=React.useState([]);
+  const members=native?.buddy?.roster?.members?.filter(person=>person.status==='accepted')||[];
+  return h(BuddyMessageDialog,{title:'Share session',onClose},
+    members.length?h(BuddyChecklist,{members,selected,onChange:setSelected}):h('p',null,'Add a buddy before sharing a session.'),
+    h('button',{type:'button',className:'hot full',disabled:!selected.length,onClick:()=>{
+      nativeCommand('shareSession',day.id,{recipients:selected});
+      onClose();
+    }},'Share session'));
+}
+
+function SharedSessions({native,days}) {
+  const [open,setOpen]=React.useState(null);
+  const [selected,setSelected]=React.useState(null);
+  const [picking,setPicking]=React.useState(false);
+  const entries=native?.buddy?.sharedSessions||[];
+  const same=(a,b)=>!!a?.buddySession&&!!b?.buddySession&&a.buddySession.toLowerCase()===b.buddySession.toLowerCase();
+  const keyFor=entry=>(entry.sender||entry.buddy)+":"+entry.id;
+  const current=entries.find(entry=>keyFor(entry)===open);
+  const own=days.find(day=>day.id===selected);
+  const ownMetrics=own&&{...own,runs:own.runs?.length||0};
+  const metrics=[
+    ['Top speed',day=>day.top.toFixed(1)+' mph'],['Distance',day=>day.mi.toFixed(2)+' mi'],
+    ['Vertical',day=>Math.round(day.ft).toLocaleString()+' ft'],['Runs',day=>String(day.runs)],
+    ['Elapsed',day=>time(Math.floor(day.sec))]
+  ];
+  React.useEffect(()=>{nativeCommand('loadSharedSessions')},[]);
+  function select(entry) {
+    setOpen(keyFor(entry));
+    setSelected(days.find(day=>same(entry,day))?.id||null);
+    window.scrollTo(0,0);
+  }
+  return h('section',{className:'shared-sessions'},
+    current&&h('div',{className:'panel shared-dashboard'},
+      h('h3',null,current.buddy+'’s session'),h('p',null,current.resort+' · '+historyDate(current)),
+      h('button',{type:'button',className:'full',onClick:()=>setPicking(true)},own?'Change comparison session':'Select my session'),
+      own&&same(current,own)&&h('p',{className:'same-session'},'Same buddy session'),
+      h('table',null,h('thead',null,h('tr',null,h('th',{scope:'col'},'Metric'),
+        h('th',{scope:'col'},current.buddy),h('th',{scope:'col'},'You'))),
+        h('tbody',null,...metrics.map(([label,format])=>h('tr',{key:label},
+          h('th',{scope:'row'},label),h('td',null,format(current)),h('td',null,ownMetrics?format(ownMetrics):'—')))))),
+    entries.length?h('div',{className:'history-list'},...entries.map(entry=>
+      h('button',{type:'button',className:'history-row shared-row',key:keyFor(entry), onClick:()=>select(entry)},
+        icon('route'),h('span',{className:'history-info'},h('b',null,entry.buddy+' · '+entry.resort),
+          h('small',null,historyDate(entry)),days.some(day=>same(entry,day))&&h('small',{className:'same-session'},'Same buddy session')),icon('next')))):
+      h('p',{className:'panel'},'Sessions shared by your buddies will appear here.'),
+    picking&&h(BuddyMessageDialog,{title:'Select my session',onClose:()=>setPicking(false)},
+      days.length?h('div',{className:'history-list'},...[...days].sort((a,b)=>Number(same(current,b))-Number(same(current,a))).map(day=>
+        h('button',{type:'button',className:'history-row'+(same(current,day)?' matched-session':''),key:day.id,
+          onClick:()=>{setSelected(day.id);setPicking(false)}},
+          h('span',{className:'history-info'},h('b',null,day.match?.name||'Ski session'),h('small',null,historyDate(day)),
+            same(current,day)&&h('small',{className:'same-session'},'Same buddy session'))))):
+        h('p',null,'Record a session to compare it here.')));
 }
 
 function BuddyQR({code}) {
@@ -261,16 +337,13 @@ function BuddyPin({member,ownLocation,onFound,busy}) {
 function NativeProfile({native}) {
   const profile=native?.profile||{};
   const [name,setName]=React.useState('');
-  const [facebook,setFacebook]=React.useState('');
   const [photoSources,setPhotoSources]=React.useState(false);
-  const [editingFacebook,setEditingFacebook]=React.useState(false);
-  React.useEffect(()=>{setName(profile.name||'');setFacebook(profile.facebookPhoto||'')},[profile.name,profile.facebookPhoto]);
+  React.useEffect(()=>{setName(profile.name||'')},[profile.name]);
   function save(event) {
     event.preventDefault();
     nativeCommand('profileSave',name.trim(),{facebookPhoto:profile.facebookPhoto||''});
   }
   function closeSources() {
-    setEditingFacebook(false);
     setPhotoSources(false);
   }
   return h('div',null,title('Profile'),
@@ -285,15 +358,7 @@ function NativeProfile({native}) {
       h('div',{className:'buddy-picker-actions'},
         h('button',{type:'button',onClick:()=>{closeSources();nativeCommand('profilePickPhoto')}},'Choose from Photos'),
         h('button',{type:'button',onClick:()=>{closeSources();nativeCommand('profileHeadshots')}},'AI headshots'),
-        h('button',{type:'button',onClick:()=>setEditingFacebook(true)},'Facebook photo')),
-      editingFacebook&&h('form',{onSubmit:event=>{
-        event.preventDefault();
-        nativeCommand('profileSave',name.trim(),{facebookPhoto:facebook.trim(),useFacebook:true});
-        closeSources();
-      }},
-        h('label',{className:'buddy-native-field'},'Public Facebook image URL',
-          h('input',{type:'url',value:facebook,required:true,onChange:e=>setFacebook(e.target.value),autoCapitalize:'none',placeholder:'https://…'})),
-        h('button',{className:'hot full',type:'submit',disabled:!name.trim()},'Use Facebook photo'))));
+        h('button',{type:'button',onClick:()=>{closeSources();nativeCommand('profileFacebook')}},'Use Facebook photo'))));
 }
 
 function MarshallSettings({native,active}) {
@@ -310,8 +375,9 @@ function MarshallSettings({native,active}) {
     event.preventDefault();
     nativeCommand('marshallPin',undefined,{latitude:Number(latitude),longitude:Number(longitude)});
   }
-  return     h('section',{className:'panel preferences marshall-controls','aria-label':'Marshall Hills'},
-      h('h3',null,'Marshall Hills'),
+  return h('details',{className:'panel preferences marshall-controls'},
+      h('summary',null,'Marshall Hills private test resort'),
+      h('button',{className:'full',type:'button',disabled:active,onClick:()=>nativeCommand('locateMarshall')},'Use my current location'),
       h('form',{onSubmit:savePin},
         h('label',null,'Latitude',h('input',{type:'number',inputMode:'decimal',step:'any',
           value:latitude,required:true,onChange:event=>setLatitude(event.target.value)})),

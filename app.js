@@ -640,6 +640,8 @@ function SkiApp({profileId,changeProfile}){
   const [parties,setParties]=React.useState(readBuddyParties);
   const [pickBuddies,setPickBuddies]=React.useState(false);
   const [continueDay,setContinueDay]=React.useState(null);
+  const [shareDay,setShareDay]=React.useState(null);
+  const [runsTab,setRunsTab]=React.useState("Mine");
   const resumeId=React.useRef(null);
   const [buddyMessage,setBuddyMessage]=React.useState('');
   const activityKey='slope-buddy-seen:'+profileId;
@@ -658,7 +660,7 @@ function SkiApp({profileId,changeProfile}){
     const previous=current.current;
     if(nativeUI){
       if(action.type==='end'||action.type==='start'||(action.type==='set'&&action.key==='paused')){
-        window.slopeNative(action.type==='set'?'pause':action.type,action.share?'buddies':undefined,action.resumeId?{resumeId:action.resumeId}:undefined);
+        window.slopeNative(action.type==='set'?'pause':action.type,undefined,action.type==='start'?{resumeId:action.resumeId,invitees:action.invitees,room:action.room}:undefined);
         const tab=action.type==='end'?'Summary':action.tab;
         if(tab){
           current.current={...current.current,tab,selected:null};
@@ -689,7 +691,7 @@ function SkiApp({profileId,changeProfile}){
       const previous=current.current;
       const data=value.session||value.history[0]||fresh();
       const removed=previous.tab==='RunsDay'&&previous.history.some(day=>day.id===previous.selected)&&!value.history.some(day=>day.id===previous.selected);
-      const tab=value.buddy?.openInvitation?'Buddies':removed?'Runs':previous.tab;
+      const tab=value.buddy?.openInvitation?'Buddies':previous.active&&!value.session&&value.status?.startsWith('Session ended')?'Summary':removed?'Runs':previous.tab;
       if(value.buddy?.openInvitation)window.slopeNative('handleInvitation');
       current.current={...previous,active:!!value.session,paused:value.paused,owner:'Phone',
         d:data,p:data,tab,history:value.history,selected:removed?null:previous.selected};
@@ -719,13 +721,14 @@ function SkiApp({profileId,changeProfile}){
 
   function chooseSession() {
     resumeId.current=null;
+    if(nativeUI&&!native?.startResort){nativeCommand('checkStartResort');return}
     if(native?.continuableSession)setContinueDay(native.continuableSession);
     else setPickBuddies(true);
   }
 
-  function startWithBuddies(invitees) {
+  function startWithBuddies(invitees,room) {
     if(nativeUI){
-      dispatch({type:'start',resumeId:resumeId.current,share:invitees.length>0,tab:'Session'});
+      dispatch({type:'start',resumeId:resumeId.current,invitees,room,tab:'Session'});
       setPickBuddies(false);
       return true;
     }
@@ -813,6 +816,8 @@ if(s.tab==='Simulator')v=h('div',null,h('h2',null,'Developer Tools'),h('div',{cl
   const day=active?native?.session||s.d:historyDays.find(entry=>sessionKey(entry)===s.selected);
   v=h('div',null,b([icon('back'),'Back'],()=>{set('tab','Runs');window.scrollTo(0,0)},'history-back'),
     day&&h(SessionRuns,{key:day.id||day.endedAt||'active',day,native,active}),
+    nativeUI&&!active&&day?.id&&day.endedAt&&b('Share session',()=>setShareDay(day),'hot full'),
+    native?.buddy?.sessionStatus&&h('p',{role:'status'},native.buddy.sessionStatus),
     nativeUI&&!active&&day?.id&&day.endedAt&&b('Delete session',()=>nativeCommand('deleteSavedSession',day.id),'delete-saved-session full'),
     native?.historyStatus?.startsWith('Could not')&&h('p',{role:'status'},native.historyStatus));
 }else if(s.tab==='Runs'){
@@ -820,7 +825,11 @@ if(s.tab==='Simulator')v=h('div',null,h('h2',null,'Developer Tools'),h('div',{cl
     runs:a.runs+(x.runs?.length||0),mi:a.mi+(x.mi||0),ft:a.ft+(x.ft||0)
   }),{runs:0,mi:0,ft:0});
   const days=new Set(savedDays.filter(day=>day.mode!=='demo'&&day.endedAt).map(day=>toSkiDate(day.endedAt)));
-  v=h('div',null,title('Runs'),
+  const runsNav=nativeUI&&h('nav',{className:'runs-tabs','aria-label':'Run history'},
+    ...[['Mine','My Sessions'],['Shared','Shared Sessions']].map(([id,label])=>
+      h('button',{key:id,type:'button','aria-current':runsTab===id?'page':undefined,onClick:()=>setRunsTab(id)},label)));
+  v=nativeUI&&runsTab==='Shared'?h('div',null,title('Runs'),runsNav,h(SharedSessions,{native,days:savedDays})):
+    h('div',null,title('Runs'),runsNav,
     h('div',{className:'stats season-stats'},
       tile('Ski days',days.size,'calendar'),tile('Runs',total.runs,'flag'),
       tile('Vertical',Math.round(total.ft).toLocaleString()+' ft','mountain'),
@@ -872,7 +881,7 @@ if(s.tab==='Simulator')v=h('div',null,h('h2',null,'Developer Tools'),h('div',{cl
           h('div',{className:'welcome-feature',key:label},icon(symbol),label))),
       b([h('span',{key:'icon'},icon('play')),'Start Ski Session'],
         chooseSession,'hot welcome-start'),
-      native?.marshall?.pin&&h(MarshallSettings,{native,active:s.active}),
+      nativeUI&&h(MarshallSettings,{native,active:s.active}),
       !native?.marshall?.watching&&h(ResortLocationControls,{lookup})));
 }else{
   v=h('div',null,
@@ -880,6 +889,9 @@ if(s.tab==='Simulator')v=h('div',null,h('h2',null,'Developer Tools'),h('div',{cl
       h('div',null,h('b',null,h('span',{className:'recording-dot','aria-hidden':true}),s.owner==='Watch'?'Apple Watch Recording':'Phone Recording'),
         h('small',null,s.paused?'Paused':nativeUI?(native?.status||'Waiting for GPS…'):s.connected||s.owner==='Phone'?'Simulated ski day in progress':'Watch disconnected · last snapshot'))),
     speedGauge(d.speed),stats(d),
+    nativeUI&&h(LiveSessionList,{rooms:native?.buddy?.roster?.liveSessions||[],
+      eligible:room=>!native?.buddy?.sharing&&room.resort===(native?.session?.match?.key||native?.session?.match?.name),
+      onJoin:room=>nativeCommand('joinLiveSession',room)}),
     b('End Session',()=>send('end'),'hot full',s.owner==='Watch'&&!s.connected),
     b(s.paused?'Resume':'Pause',()=>set('paused',!s.paused),'full session-pause',s.owner==='Watch'&&!s.connected));
 }
@@ -887,13 +899,14 @@ if(s.tab==='Simulator')v=h('div',null,h('h2',null,'Developer Tools'),h('div',{cl
 const recording=s.active&&s.tab==='Session';
 const currentTab=s.tab==='RunsDay'?'Runs':s.tab;
 const tabs=[['Session','session'],['Runs','route'],['Buddies','buddies'],['Profile','user']];
-return h('div',{className:welcome?'welcome-shell':'app-shell'+(recording?' recording-shell':'')},
+return h('div',{className:(welcome?'welcome-shell':'app-shell'+(recording?' recording-shell':''))+(nativeUI?' native-shell':'')},
   !welcome&&h('header',{className:'app-header'},brand()),
   h('main',{className:recording?'dark':''},v,buddyMessage&&h('p',{role:'status',className:'resort-location-status'},buddyMessage)),
   nativeUI&&native?.buddy?.roster?.receipt&&h(BuddyReceipt,{key:native.buddy.roster.receipt.incident,buddy:native.buddy}),
   continueDay&&h(SameDaySessionChoice,{day:continueDay,onClose:()=>setContinueDay(null),
     onChoose:id=>{resumeId.current=id;setContinueDay(null);setPickBuddies(true)}}),
-  pickBuddies&&(nativeUI?h(NativeStartPicker,{hasFriends:native?.buddy?.roster?.members?.some(member=>member.status==='accepted'),onStart:startWithBuddies,onClose:()=>setPickBuddies(false)}):
+  shareDay&&h(ShareSavedSession,{native,day:shareDay,onClose:()=>setShareDay(null)}),
+  pickBuddies&&(nativeUI?h(NativeStartPicker,{native,onStart:startWithBuddies,onClose:()=>setPickBuddies(false)}):
     h(BuddyPicker,{profileId,onStart:startWithBuddies,onClose:()=>setPickBuddies(false)})),
   h('nav',{className:'nav','aria-label':'Main navigation'},
     ...tabs.map(([tab,symbol])=>{

@@ -28,11 +28,14 @@ final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
         return manager
     }()
 
-    private var startResort: Resort? {
-        if let pin = marshallPin, let fix = location,
-           abs(fix.time.timeIntervalSinceNow) < 90, isNearMarshall(fix, pin: pin) { return pin }
-        if marshallWatching { return marshallDetected ? marshallPin : nil }
-        return resort?.key == "marshall-hill" ? nil : resort
+    private var pinningCurrentLocation = false
+
+    var startResort: Resort? {
+        guard let fix = location, abs(fix.time.timeIntervalSinceNow) < 90 else { return nil }
+        if let pin = marshallPin, isNearMarshall(fix, pin: pin) { return pin }
+        if let resort, resort.key != "marshall-hill", resort.containsForStart(fix) { return resort }
+        let verified = Resort.nearby(fix).filter { $0.containsForStart(fix) }
+        return verified.count == 1 ? verified.first : nil
     }
 
     var displayedResort: Resort? { session?.resort ?? startResort }
@@ -135,6 +138,7 @@ final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
             recordingStatus = "Allow location access in Settings to record a ski session."
             return false
         }
+        guard let startResort else { return false }
         if let id {
             guard var saved = continuableSession, saved.id == id else {
                 recordingStatus = "That session is no longer available to continue."
@@ -153,6 +157,39 @@ final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
         return true
     }
 
+    func attachBuddySession(_ id: UUID) {
+        guard session != nil else { return }
+        session?.buddySession = id
+        save()
+    }
+
+    func canShareLocation(_ fix: SkiFix) -> Bool {
+        guard let resort = session?.resort else { return false }
+        return resort.distanceOutsideBoundary(fix) <= fix.accuracy
+    }
+
+    private func checkBoundary(_ fix: SkiFix) {
+        guard let resort = session?.resort, fix.accuracy <= 45 else { return }
+        guard resort.distanceOutsideBoundary(fix) > max(25, fix.accuracy) else { return }
+        end()
+        recordingStatus = "Session ended after leaving the resort."
+    }
+
+    func useCurrentLocationForMarshall() {
+        guard session == nil else { return }
+        if let fix = location, abs(fix.time.timeIntervalSinceNow) < 30, fix.accuracy <= 45 {
+            saveMarshallPin(latitude: fix.latitude, longitude: fix.longitude)
+            return
+        }
+        pinningCurrentLocation = true
+        marshallStatus = "Getting your current location…"
+        locate()
+        if !locating {
+            pinningCurrentLocation = false
+            marshallStatus = recordingStatus
+        }
+    }
+
     private static func marshallHills(latitude: Double, longitude: Double) -> Resort {
         Resort(name: "Marshall Hills", latitude: latitude, longitude: longitude, radius: 250, key: "marshall-hill")
     }
@@ -164,9 +201,8 @@ final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
 
     func saveMarshallPin(latitude: Double, longitude: Double) {
-        guard CLLocationCoordinate2DIsValid(.init(latitude: latitude, longitude: longitude)),
-              (35.9...36.6).contains(latitude), (-83.0 ... -82.0).contains(longitude) else {
-            marshallStatus = "Enter a latitude and negative longitude near Jonesborough."
+        guard CLLocationCoordinate2DIsValid(.init(latitude: latitude, longitude: longitude)) else {
+            marshallStatus = "Enter valid latitude and longitude coordinates."
             return
         }
         let pin = Self.marshallHills(latitude: latitude, longitude: longitude)
@@ -225,7 +261,7 @@ final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
 
     func resume() {
-        guard session != nil, !paused || sharingLocation else { return }
+        guard session != nil else { return }
         switch manager.authorizationStatus {
         case .authorizedAlways, .authorizedWhenInUse:
             manager.distanceFilter = paused ? kCLDistanceFilterNone : 4
@@ -254,8 +290,7 @@ final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
         guard sharingLocation != enabled else { return }
         sharingLocation = enabled
         if paused {
-            if enabled { resume() }
-            else { stopLocationUpdates() }
+            resume()
         }
     }
 
@@ -280,7 +315,7 @@ final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
         paused.toggle()
         if paused {
             session?.pauseTracking()
-            if !sharingLocation { stopLocationUpdates() }
+            // Keep receiving fixes to enforce the boundary while paused.
         }
         resume()
         save()
@@ -339,12 +374,20 @@ final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
                   let fix = locations.compactMap(skiFix).max(by: { $0.time < $1.time }),
                   fix.accuracy <= 45, abs(fix.time.timeIntervalSinceNow) < 30,
                   fix.time >= (location?.time ?? .distantPast) else { return }
+            checkBoundary(fix)
             location = fix
             return
         }
         for item in locations.sorted(by: { $0.timestamp < $1.timestamp }) {
             guard let fix = skiFix(item) else { continue }
-            if fix.time >= (location?.time ?? .distantPast) { location = fix }
+            if fix.time >= (location?.time ?? .distantPast) {
+                checkBoundary(fix)
+                location = fix
+                if pinningCurrentLocation, fix.accuracy <= 65 {
+                    pinningCurrentLocation = false
+                    saveMarshallPin(latitude: fix.latitude, longitude: fix.longitude)
+                }
+            }
             if let pin = marshallPin, isNearMarshall(fix, pin: pin),
                session?.resort == nil, resort?.id != pin.id || session != nil {
                 choose(pin)
@@ -373,6 +416,10 @@ final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
 
     func locationManager(_ manager: CLLocationManager, didFailWithError error: any Error) {
+        if manager === self.manager, pinningCurrentLocation {
+            pinningCurrentLocation = false
+            marshallStatus = "Could not get your location. Try again outdoors."
+        }
         if marshallWatching, manager !== self.manager, manager === marshallManager {
             marshallStatus = "Waiting for a usable GPS fix…"
             return

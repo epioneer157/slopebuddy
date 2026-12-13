@@ -8,6 +8,10 @@ settings:
     SWIFT_VERSION: "5.0"
     MARKETING_VERSION: "1.0"
     CURRENT_PROJECT_VERSION: 1
+packages:
+  Facebook:
+    url: https://github.com/facebook/facebook-ios-sdk.git
+    exactVersion: 19.0.1
 targets:
   SlopeBuddy:
     type: application
@@ -21,6 +25,8 @@ targets:
       - path: ../resort-catalog.json
         buildPhase: resources
     dependencies:
+      - package: Facebook
+        products: [FacebookCore, FacebookLogin]
       - target: SlopeBuddyWatch
         embed: true
     info:
@@ -36,15 +42,26 @@ targets:
         UILaunchScreen: {}
         UIApplicationSupportsIndirectInputEvents: true
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         CFBundleURLTypes:
           - CFBundleURLName: com.epioneer.slopebuddy.invite
             CFBundleURLSchemes: [slopebuddy]
+          - CFBundleURLName: com.epioneer.slopebuddy.facebook
+            CFBundleURLSchemes: ["fb$(META_FB_APP_ID)"]
+        FacebookAppID: "$(META_FB_APP_ID)"
+        FacebookClientToken: "$(META_FB_CLIENT_TOKEN)"
+        FacebookDisplayName: SlopeBuddy
+        FacebookAutoLogAppEventsEnabled: false
+        FacebookAdvertiserIDCollectionEnabled: false
+        LSApplicationQueriesSchemes: [fbapi, fb-messenger-share-api]
         BuddyServiceURL: "$(BUDDY_SERVICE_URL)"
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.epioneer.slopebuddy
         PROVISIONING_PROFILE_SPECIFIER: "$(PHONE_APP_PROFILE)"
-        TARGETED_DEVICE_FAMILY: 1
+        TARGETED_DEVICE_FAMILY: "1,2"
+        META_FB_APP_ID: "0"
+        META_FB_CLIENT_TOKEN: ""
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
   SlopeBuddyWatch:
     type: application

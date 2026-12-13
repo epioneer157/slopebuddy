@@ -35,7 +35,7 @@ async function appleToken(env) {
   return input + "." + encode(String.fromCharCode(...new Uint8Array(signature)));
 }
 
-class PurchaseVerificationError extends Error {}
+class HeadshotError extends Error {}
 
 function matchesPurchase(transaction, id, account, sandbox) {
   return transaction.transactionId === id && transaction.appAccountToken?.toLowerCase() === account &&
@@ -63,7 +63,7 @@ async function verifyPurchase(env, id, account, sandbox, proof) {
 
   const subdomain = sandbox ? "api.storekit-sandbox" : "api.storekit";
   const token = await appleToken(env).catch(() => {
-    throw new PurchaseVerificationError("apple_signing_key");
+    throw new HeadshotError("apple_signing_key");
   });
   const lookup = domain => fetch("https://" + subdomain + "." + domain + "/inApps/v1/transactions/" + id, {
     headers: {Authorization: "Bearer " + token},
@@ -72,39 +72,60 @@ async function verifyPurchase(env, id, account, sandbox, proof) {
   });
   // Apple continues to support the original StoreKit domains.
   const response = await lookup("apple.com").catch(() => lookup("itunes.apple.com")).catch(() => {
-    throw new PurchaseVerificationError("apple_connection");
+    throw new HeadshotError("apple_connection");
   });
   if (response.status === 400 || response.status === 404) return false;
-  if (!response.ok) throw new PurchaseVerificationError("apple_http_" + response.status);
+  if (!response.ok) throw new HeadshotError("apple_http_" + response.status);
   // Read only the signed transaction returned by Apple's authenticated HTTPS endpoint.
   const {signedTransactionInfo} = await response.json();
   const transaction = JSON.parse(decode(signedTransactionInfo.split(".")[1]));
   return matchesPurchase(transaction, id, account, sandbox);
 }
 
+const portraitPrompt = "Create a friendly illustrated head-and-shoulders ski profile avatar from the single person in the reference selfie. Preserve their recognizable facial features, hair and skin tone. Use a centered composition for a circular crop. Show the face clearly. One portrait per image. No text, borders, logos, grids, or additional people.";
+const portraitStyles = [
+  "Orange ski jacket with a navy collar, snowy pine trees behind them.",
+  "Navy ski jacket and a softly lit blue alpine ridge.",
+  "Forest green ski jacket with a warm peach-sky mountain backdrop.",
+  "Burgundy ski jacket with a pale winter landscape.",
+];
+
 async function generateHeadshots(env, source) {
-  const response = await fetch("https://api.openai.com/v1/images/edits", {
-    method: "POST",
-    headers: {Authorization: "Bearer " + env.OPENAI_API_KEY, "Content-Type": "application/json"},
-    body: JSON.stringify({
-      model: "gpt-image-2.6-flare",
-      images: [{image_url: "data:image/jpeg;base64," + source}],
-      prompt: "Create a friendly illustrated head-and-shoulders ski profile avatar based on the single person in the reference selfie. Preserve their recognizable facial features, hair and skin tone. Use alpine outerwear, a softly lit winter backdrop, and a centered composition that fits a circular crop. Vary the winter clothes, backdrop or illustration treatment between outputs. Show the face clearly. One portrait per image. No text, borders, logos, grids, or additional people.",
-      n: packSize,
-      size: "1024x1024",
-      quality: "low",
-      output_format: "jpeg",
-      output_compression: 75,
-    }),
-    signal: AbortSignal.timeout(125_000),
-    redirect: "error",
+  const signal = AbortSignal.timeout(120_000);
+  const photo = Uint8Array.from(atob(source), char => char.charCodeAt(0));
+  // One edit per portrait gives each option a different explicit style. All four
+  // still complete as a single pack before recording delivery of the purchase.
+  const results = await Promise.allSettled(portraitStyles.map(async style => {
+    const body = new FormData();
+    body.append("image", new Blob([photo], {type: "image/jpeg"}), "selfie.jpg");
+    body.append("model", "gpt-image-2.6-flare");
+    body.append("prompt", portraitPrompt + " " + style);
+    body.append("size", "1024x1024");
+    body.append("quality", "low");
+    body.append("output_format", "jpeg");
+    body.append("output_compression", "75");
+    const response = await fetch("https://api.openai.com/v1/images/edits", {
+      method: "POST", headers: {Authorization: "Bearer " + env.OPENAI_API_KEY},
+      body, signal, redirect: "error",
+    }).catch(() => { throw new HeadshotError("image_connection"); });
+    if (!response.ok) {
+      const problem = await response.json().catch(() => null);
+      if (["credit_balance_exhausted", "billing_hard_limit_reached", "insufficient_quota"].includes(problem?.error?.code)) {
+        throw new HeadshotError("image_billing");
+      }
+      throw new HeadshotError("image_http_" + response.status);
+    }
+    const {data} = await response.json();
+    const image = data?.[0]?.b64_json;
+    if (typeof image !== "string" || image.length > 1_500_000 || !jpeg.test(image)) {
+      throw new HeadshotError("image_response");
+    }
+    return image;
+  }));
+  return results.map(result => {
+    if (result.status === "rejected") throw result.reason;
+    return result.value;
   });
-  if (!response.ok) throw new Error("Headshot generation failed");
-  const {data} = await response.json();
-  const images = data?.map(item => item.b64_json);
-  if (images?.length !== packSize || !images.every(image => typeof image === "string" &&
-    image.length <= 1_500_000 && jpeg.test(image))) throw new Error("Invalid headshot pack");
-  return images;
 }
 
 export class Headshots {
@@ -162,7 +183,9 @@ export class Headshots {
     const lease = crypto.randomUUID();
     const now = Date.now();
     try {
-      if (!await verifyPurchase(this.env, id, owner, sandbox, proof)) return fail(403);
+      if (!await verifyPurchase(this.env, id, owner, sandbox, proof)) {
+        return json({error: 403, reason: "apple_transaction"}, 403);
+      }
       const acquired = this.storage.transactionSync(() => {
         const row = lookup();
         if (row?.completed) return false;
@@ -185,7 +208,7 @@ export class Headshots {
       });
       return delivered ? json({delivered: true}) : fail(409);
     } catch (error) {
-      if (error instanceof PurchaseVerificationError) return json({error: 502, reason: error.message}, 502);
+      if (error instanceof HeadshotError) return json({error: 502, reason: error.message}, 502);
       return fail(502);
     } finally {
       this.sql.exec("UPDATE headshot_packs SET lease = NULL, expires = 0 WHERE purchase = ? AND lease = ?", purchase, lease);

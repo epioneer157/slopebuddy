@@ -71,6 +71,16 @@ struct Resort: Codable, Identifiable, Equatable {
         return catalog.areas
     }()
 
+    func distanceOutsideBoundary(_ fix: SkiFix) -> Double {
+        if let area = Self.areas.first(where: { $0.resort.id == id }) { return area.distance(from: fix) }
+        return max(0, hypot((fix.latitude - latitude) * 111_195,
+                            (fix.longitude - longitude) * 111_195 * cos(latitude * .pi / 180)) - radius)
+    }
+
+    func containsForStart(_ fix: SkiFix) -> Bool {
+        fix.accuracy <= 65 && distanceOutsideBoundary(fix) <= fix.accuracy
+    }
+
     static func nearby(_ fix: SkiFix) -> [Resort] {
         let tolerance = min(1000, max(160, fix.accuracy + 90))
         var names = Set<String>()

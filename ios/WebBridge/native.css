@@ -100,7 +100,7 @@ html:has(.panorama-expanded) { overflow:hidden; }
 .native-profile-card { background:#fff; }
 .profile-avatar-editor {
   display:grid;justify-items:center;gap:2px;margin:-12px -12px 16px;padding-top:24px;
-  border-radius:13px 13px 0 0;background:linear-gradient(#ee987f 100px,transparent 100px);
+  border-radius:13px 13px 0 0;background:linear-gradient(var(--orange) 100px,transparent 100px);
 }
 .profile-avatar-editor .buddy-avatar {
   width:152px;height:152px;border:5px solid #fff;font-size:3rem;font-weight:700;
@@ -115,3 +115,69 @@ html:has(.panorama-expanded) { overflow:hidden; }
 @keyframes buddy-slide { from {transform:translateY(100%)} to {transform:translateY(0)} }
 
 .delete-saved-session { margin-top:16px;min-height:44px;background:none;color:#aa2631;border:1px solid currentColor; }
+
+.native-buddies .buddy-group .buddy-remove {
+  flex-basis: 44px;
+  width: 44px;
+  height: 44px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--ink);
+  border: 0;
+}
+.buddy-remove::before {
+  content: "";
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  border: 1px solid #bed5e3;
+  border-radius: 50%;
+  background: var(--light-tile);
+}
+.native-buddies .buddy-remove svg { position: relative; width: 13px; height: 13px; }
+.marshall-controls summary { cursor: pointer; font-weight: 750; }
+.buddy-checklist { display: grid; gap: 6px; margin: 12px 0; }
+.buddy-checklist label, .live-session-row { display: flex; align-items: center; gap: 10px; min-height: 48px; }
+.buddy-checklist input { width: 20px; height: 20px; accent-color: var(--orange); flex: none; }
+.buddy-checklist .buddy-avatar { width: 32px; height: 32px; flex-basis: 32px; }
+.live-session-list { margin: 10px 0 14px; }
+.live-session-row { justify-content: space-between; padding: 8px 0; border-top: 1px solid #8dabbe55; }
+.live-session-row small { display: block; margin-top: 3px; }
+.live-session-row button { flex-shrink: 0; font-size: .84rem; }
+.runs-tabs { display: flex; gap: 6px; margin: 0 0 14px; }
+.runs-tabs button { flex: 1; }
+.runs-tabs button[aria-current="page"] { background: var(--navy); color: #fff; }
+.shared-dashboard { margin-bottom: 14px; }
+.shared-dashboard h3 { margin-top: 0; }
+.shared-dashboard table { width: 100%; margin-top: 14px; border-collapse: collapse; }
+.shared-dashboard th, .shared-dashboard td { padding: 9px 6px; border-bottom: 1px solid #ccdfeb; text-align: left; }
+.shared-dashboard tbody th { font-weight: 600; }
+.shared-row svg { margin-inline: 5px; }
+.same-session { display: inline-block; width: fit-content; margin-top: 4px; padding: 3px 7px; border-radius: 5px; background: #ffeaca; color: #783900; font-weight: 750; }
+.matched-session { border-color: #e7862b; }
+
+@media (min-width: 720px) {
+  .native-shell { --tablet-rail: 108px; max-width: 1360px; padding-left: var(--tablet-rail); }
+  .native-shell .nav {
+    inset: 0 auto 0 max(0px, calc((100vw - 1360px) / 2));
+    width: var(--tablet-rail);
+    transform: none;
+    padding: calc(24px + env(safe-area-inset-top)) 9px calc(12px + env(safe-area-inset-bottom));
+    flex-direction: column;
+    justify-content: flex-start;
+    gap: 8px;
+    border-top: 0;
+    border-right: 1px solid #3481af;
+  }
+  .native-shell .nav button { flex: none; min-height: 66px; font-size: .88rem; }
+  .native-shell .nav button[aria-current="page"] { background: #174b68; }
+  .native-shell.app-shell main { padding: 0 clamp(20px, 4vw, 56px) 40px; }
+  .native-shell .welcome { display: grid; grid-template-columns: 1fr 1fr; align-items: stretch; min-height: 100dvh; }
+  .native-shell .welcome-artwork img { height: 100%; min-height: 460px; object-fit: cover; }
+  .native-shell .welcome-content { align-self: center; padding: 26px; }
+  .native-shell.welcome-shell::after { display: none; }
+  .native-shell .stats { grid-template-columns: repeat(3, minmax(0,1fr)); gap: 12px; }
+  .native-shell .season-stats { grid-template-columns: repeat(4, minmax(0,1fr)); }
+  .native-shell .native-buddies .buddy-add-circle { right: max(30px, calc((100vw - 1360px) / 2 + 24px)); bottom: 30px; }
+  .native-shell .history-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); }
+}

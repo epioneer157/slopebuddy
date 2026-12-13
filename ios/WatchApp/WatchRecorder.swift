@@ -7,6 +7,7 @@ final class WatchRecorder: NSObject, ObservableObject, @preconcurrency CLLocatio
     @Published private(set) var session: SkiSession?
     @Published private(set) var recording = false
     @Published private(set) var status = ""
+    @Published var resortRequired = false
     @Published private(set) var latest = ComplicationSnapshot.load()
 
     let outbox = WatchOutbox()
@@ -15,7 +16,7 @@ final class WatchRecorder: NSObject, ObservableObject, @preconcurrency CLLocatio
     private let activeFile = URL.applicationSupportDirectory.appending(path: "ActiveWatchSkiDay.json")
     private var awaitingPermission = false
     private var nextCheckpoint = Date.distantPast
-    private var nextResortCheck = Date.distantPast
+    private var checkingResort = false
     private var nextComplicationUpdate = Date.distantPast
 
     override init() {
@@ -38,7 +39,7 @@ final class WatchRecorder: NSObject, ObservableObject, @preconcurrency CLLocatio
     }
 
     func startOrResume() {
-        guard !recording else { return }
+        guard !recording, !checkingResort else { return }
         switch manager.authorizationStatus {
         case .notDetermined:
             awaitingPermission = true
@@ -48,23 +49,30 @@ final class WatchRecorder: NSObject, ObservableObject, @preconcurrency CLLocatio
                 status = "Turn on Precise Location in Settings to record ski runs."
                 return
             }
-            var current = session ?? SkiSession()
-            if session != nil { current.pauseTracking() }
-            do { try saveActive(current) }
-            catch {
-                status = "Could not save the ski day. Try again."
-                return
-            }
-            session = current
-            outbox.activeSince = current.startedAt
-            recording = true
-            status = "Waiting for GPS…"
-            manager.allowsBackgroundLocationUpdates = true
-            manager.startUpdatingLocation()
-            refreshComplication(current, isRecording: true, force: true)
+            checkingResort = true
+            status = "Checking your ski resort…"
+            manager.requestLocation()
         default:
             status = "Allow precise location in Settings to record a ski day."
         }
+    }
+
+    private func begin(at resort: Resort) {
+        var current = session ?? SkiSession()
+        if session != nil { current.pauseTracking() }
+        current.resort = resort
+        do { try saveActive(current) }
+        catch {
+            status = "Could not save the ski day. Try again."
+            return
+        }
+        session = current
+        outbox.activeSince = current.startedAt
+        recording = true
+        status = "Waiting for GPS…"
+        manager.allowsBackgroundLocationUpdates = true
+        manager.startUpdatingLocation()
+        refreshComplication(current, isRecording: true, force: true)
     }
 
     func finish() {
@@ -121,20 +129,35 @@ final class WatchRecorder: NSObject, ObservableObject, @preconcurrency CLLocatio
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        let fixes = locations.compactMap { item -> SkiFix? in
+            guard CLLocationCoordinate2DIsValid(item.coordinate), item.horizontalAccuracy > 0,
+                  abs(item.timestamp.timeIntervalSinceNow) < 90 else { return nil }
+            return SkiFix(latitude: item.coordinate.latitude, longitude: item.coordinate.longitude,
+                          elevation: item.altitude, speed: max(0, item.speed), time: item.timestamp,
+                          accuracy: item.horizontalAccuracy, verticalAccuracy: item.verticalAccuracy)
+        }.sorted { $0.time < $1.time }
+        if checkingResort {
+            checkingResort = false
+            guard let fix = fixes.last,
+                  let resort = Resort.nearby(fix).first(where: { $0.containsForStart(fix) }),
+                  (session?.resort == nil || session?.resort?.id == resort.id) else {
+                resortRequired = true
+                status = ""
+                return
+            }
+            begin(at: resort)
+        }
         guard recording, var current = session else { return }
         let lastFix = current.lastFix
-        for item in locations.sorted(by: { $0.timestamp < $1.timestamp }) {
-            guard CLLocationCoordinate2DIsValid(item.coordinate), item.horizontalAccuracy > 0,
-                  abs(item.timestamp.timeIntervalSinceNow) < 90 else { continue }
-            let fix = SkiFix(latitude: item.coordinate.latitude, longitude: item.coordinate.longitude,
-                             elevation: item.altitude, speed: max(0, item.speed), time: item.timestamp,
-                             accuracy: item.horizontalAccuracy, verticalAccuracy: item.verticalAccuracy)
-            current.record(fix)
-            if current.resort == nil, current.lastFix == fix, fix.time >= nextResortCheck {
-                let matches = Resort.nearby(fix)
-                if matches.count == 1 { current.resort = matches.first }
-                nextResortCheck = fix.time.addingTimeInterval(30)
+        for fix in fixes {
+            if let resort = current.resort, fix.accuracy <= 45,
+               resort.distanceOutsideBoundary(fix) > max(25, fix.accuracy) {
+                session = current
+                finish()
+                if !recording { status = "Session ended after leaving the resort." }
+                return
             }
+            current.record(fix)
         }
         guard current.lastFix != lastFix else { return }
         let runsChanged = current.runs.count != session?.runs.count
@@ -150,6 +173,10 @@ final class WatchRecorder: NSObject, ObservableObject, @preconcurrency CLLocatio
     }
 
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
-        if recording { status = "Waiting for a usable GPS fix…" }
+        if checkingResort {
+            checkingResort = false
+            resortRequired = true
+            status = ""
+        } else if recording { status = "Waiting for a usable GPS fix…" }
     }
 }

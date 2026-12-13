@@ -13,6 +13,7 @@ struct HeadshotGallery: Decodable {
 
 struct HeadshotServiceError: Error {
     let status: Int?
+    let reason: String?
 }
 
 @MainActor
@@ -226,6 +227,16 @@ final class HeadshotStore: ObservableObject {
             status = "Choose a selfie to finish this purchase."
         } catch let error as HeadshotServiceError where error.status == 409 {
             status = "Your headshots are still being created. Check again in a moment."
+        } catch let error as HeadshotServiceError {
+            if error.reason?.hasPrefix("apple_") == true {
+                status = "Apple couldn’t verify the saved purchase. Retry with Finish purchase. If it fails again, contact support with code \(error.reason ?? "apple")."
+            } else if error.reason == "image_billing" {
+                status = "The image service is out of credits. Your purchase is saved for a retry."
+            } else if let reason = error.reason, reason.hasPrefix("image_") {
+                status = "The image service couldn’t create the pack. Your purchase is saved. Support code: \(reason)."
+            } else {
+                status = "Your purchase is saved. Try again to finish creating your headshots."
+            }
         } catch {
             status = "Your purchase is saved. Try again to finish creating your headshots."
         }

@@ -65,6 +65,7 @@ struct SkiSession: Codable, Identifiable {
     let startedAt: Date
     var endedAt: Date?
     var resort: Resort?
+    var buddySession: UUID?
     private(set) var runs: [SkiRun] = []
     private(set) var current = SkiRun()
     private(set) var lastFix: SkiFix?

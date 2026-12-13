@@ -56,6 +56,11 @@ private struct WatchSkiDayView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { outbox.sync() }
         }
+        .alert("Ski resort required", isPresented: $recorder.resortRequired) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Get a GPS fix inside a ski resort before starting a session.")
+        }
         .confirmationDialog("End this ski day?", isPresented: $confirmEnd) {
             Button("End Ski Day", role: .destructive, action: recorder.finish)
         }

@@ -1,4 +1,5 @@
 import { Headshots } from "./headshots.mjs";
+import { BuddySessions } from "./sessions.mjs";
 
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const secret = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}(?:\.[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})?$/i;
@@ -33,6 +34,7 @@ export class SkiFriends {
     this.storage=state.storage;
     this.headshots=new Headshots(state.storage,env);
     this.sql=state.storage.sql;
+    this.sessions=new BuddySessions(state.storage);
     this.sql.exec("CREATE TABLE IF NOT EXISTS profiles(id TEXT PRIMARY KEY, token TEXT UNIQUE, name TEXT NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS profile_photos(id TEXT PRIMARY KEY, url TEXT NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS profile_avatars(id TEXT PRIMARY KEY, image TEXT NOT NULL)");
@@ -50,7 +52,7 @@ export class SkiFriends {
 
   async fetch(request) {
     const action=new URL(request.url).pathname.split("/")[2];
-    if(request.method!==(action==="status"||action==="headshots"?"GET":"POST"))return fail(405);
+    if(request.method!==(action==="status"||action==="headshots"||action==="session-shared"?"GET":"POST"))return fail(405);
     let body={};
     if(request.method==="POST"){
       const bytes=await request.text();
@@ -72,6 +74,13 @@ export class SkiFriends {
     const id=me.id;
     if(action==="status")return json(this.snapshot(me));
     if(action.startsWith("headshot"))return this.headshots.handle(action,id,body);
+    if(action==="session-shared")return json({sessions:this.sessions.sharedWith(id)});
+    if(action==="session-start"||action==="session-join"||action==="session-end"||action==="session-share"){
+      const status=action==="session-start"?this.sessions.start(id,body):
+        action==="session-join"?this.sessions.join(id,body):
+        action==="session-end"?this.sessions.end(id,body.group):this.sessions.share(id,body);
+      return status===200?json(this.snapshot(me)):fail(status);
+    }
     if(action==="profile"){
       const profile=profileOf(body);
       if(!profile)return fail(400);
@@ -179,7 +188,7 @@ export class SkiFriends {
   }
 
   canJoin(id,host) {
-    return this.rows("SELECT 1 FROM ski_groups WHERE host=? AND (guest=? OR host=?) LIMIT 1",host,id,id).length>0;
+    return this.sessions.canJoin(id,host);
   }
 
   liveGroup(id,maxAge=liveFix) {
@@ -203,11 +212,11 @@ export class SkiFriends {
       FROM active_groups JOIN locations USING(id) JOIN profiles USING(id)
       LEFT JOIN location_metrics ON location_metrics.id=profiles.id AND location_metrics.time=locations.time
       LEFT JOIN ski_safety ON ski_safety.id=profiles.id AND ski_safety.host=active_groups.host
-      WHERE active_groups.host=? AND profiles.id<>? AND locations.time>?
-        AND (profiles.id=? OR profiles.id IN (SELECT guest FROM ski_groups WHERE host=?))`,host,id,now()-ttl,host,host)
+      WHERE active_groups.host=? AND profiles.id<>? AND locations.time>?`,host,id,now()-liveFix)
+        .filter(member=>this.canJoin(member.id,host))
         .map(({id,name,time,latitude,longitude,accuracy,speed,elevation,safety,incident,foundBy})=>
           ({id,name,status:"accepted",safety:safety||"ok",incident,foundBy,location:{time,latitude,longitude,accuracy,speed,elevation}})):[];
-    return {name:me.name,facebookPhoto:this.rows("SELECT url FROM profile_photos WHERE id=?",id)[0]?.url,groups,skiers,safety:host&&own?this.rows("SELECT status FROM ski_safety WHERE id=? AND host=?",id,host)[0]?.status||"ok":"ok",receipt,members:[
+    return {name:me.name,facebookPhoto:this.rows("SELECT url FROM profile_photos WHERE id=?",id)[0]?.url,groups,skiers,liveSessions:this.sessions.listFor(id),safety:host&&own?this.rows("SELECT status FROM ski_safety WHERE id=? AND host=?",id,host)[0]?.status||"ok":"ok",receipt,members:[
       ...list.map(({id,name,facebookPhoto,avatar})=>({id,name,facebookPhoto,avatar,status:"accepted",location:null})),
       ...this.rows("SELECT id,name,'invited' AS status FROM invites WHERE sender=? AND expires>?",id,now())
     ]};

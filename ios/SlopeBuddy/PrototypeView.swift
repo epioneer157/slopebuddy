@@ -49,6 +49,7 @@ struct PrototypeView: UIViewRepresentable {
         weak var webView: WKWebView?
         private let recorder: Recorder
         private let buddies = BuddyService()
+        private let facebookLogin = FacebookPhoto()
         private lazy var headshots = HeadshotStore(buddies: buddies)
         private let maps = OfficialMapStore()
         private var subscriptions = Set<AnyCancellable>()
@@ -69,8 +70,11 @@ struct PrototypeView: UIViewRepresentable {
         private var profileUpdate: Task<Void, Never>?
         private let marshallModelURL = URL.applicationSupportDirectory.appending(path: "Marshall-Hills.usdz")
         private var marshallModelStatus = ""
+        private var activeRoom: UUID?
         private var sharing: Bool {
-            guard let sessionID = recorder.session?.id.uuidString else { return false }
+            guard let session = recorder.session, let room = session.buddySession,
+                  buddies.selectedGroup == room.uuidString.lowercased() else { return false }
+            let sessionID = session.id.uuidString
             return UserDefaults.standard.string(forKey: "slope.friends.sharingSession") == sessionID
         }
 
@@ -91,7 +95,7 @@ struct PrototypeView: UIViewRepresentable {
 
         private func refreshBuddyLocation() {
             guard sharing, buddies.selectedGroup != nil else { return }
-            if let fix = recorder.location, buddies.canShare(fix) {
+            if let fix = recorder.location, recorder.canShareLocation(fix), buddies.canShare(fix) {
                 buddies.publish(fix)
             } else {
                 recorder.requestSharingLocation()
@@ -101,6 +105,10 @@ struct PrototypeView: UIViewRepresentable {
         init(recorder: Recorder) {
             self.recorder = recorder
             super.init()
+            if let session = recorder.session,
+               UserDefaults.standard.string(forKey: "slope.friends.sharingSession") == session.id.uuidString {
+                activeRoom = session.buddySession
+            }
             if let photo = try? Data(contentsOf: photoURL) {
                 localPhoto = "data:image/jpeg;base64," + photo.base64EncodedString()
                 if let image = UIImage(data: photo), let jpeg = avatarJPEG(image) {
@@ -111,8 +119,16 @@ struct PrototypeView: UIViewRepresentable {
             Publishers.Merge3(recorder.objectWillChange, buddies.objectWillChange, maps.objectWillChange)
                 .sink { [weak self] _ in self?.scheduleSnapshot() }.store(in: &subscriptions)
             recorder.$location.compactMap { $0 }.removeDuplicates().sink { [weak self] fix in
-                guard let self, self.sharing else { return }
+                guard let self, self.sharing, self.recorder.canShareLocation(fix) else { return }
                 self.buddies.publish(fix)
+            }.store(in: &subscriptions)
+            recorder.$session.map { $0?.id }.removeDuplicates().dropFirst()
+                .sink { [weak self] id in
+                    guard id == nil else { return }
+                    self?.finishLiveSharing()
+                }.store(in: &subscriptions)
+            buddies.$roster.sink { [weak self] roster in
+                Task { @MainActor in self?.restoreLiveSharing(using: roster) }
             }.store(in: &subscriptions)
             recorder.$resort.removeDuplicates().sink { [weak self] resort in
                 Task { await self?.maps.load(resort) }
@@ -154,6 +170,7 @@ struct PrototypeView: UIViewRepresentable {
                 history: recorder.history.map(Day.init),
                 historyStatus: recorder.historyStatus,
                 continuableSession: recorder.continuableSession.map(Day.init),
+                startResort: recorder.startResort,
                 profile: NativeProfileData(name: profileName, photo: localPhoto, facebookPhoto: facebookPhoto, status: profileStatus),
                 marshall: MarshallTest(pin: recorder.marshallPin, watching: recorder.marshallWatching,
                     detected: recorder.marshallDetected, status: recorder.marshallStatus,
@@ -166,7 +183,8 @@ struct PrototypeView: UIViewRepresentable {
                     invitationReady: buddies.inviteLink != nil, busy: buddies.busy,
                     activity: buddies.activity, error: buddies.error, sharing: sharing,
                     sharedLocationTime: buddies.sharedLocationTime,
-                    openInvitation: showingInvitation, qrCode: qrCode, qrStatus: qrStatus),
+                    openInvitation: showingInvitation, qrCode: qrCode, qrStatus: qrStatus,
+                    sharedSessions: buddies.sharedSessions, sessionStatus: buddies.sessionStatus),
                 officialMapDate: maps.result(for: .sugar)?.date, officialMapFailed: maps.failed == "sugar"
             )
             guard let bytes = try? encoder.encode(value), let json = String(data: bytes, encoding: .utf8) else { return }
@@ -182,10 +200,27 @@ struct PrototypeView: UIViewRepresentable {
                 ready = true
                 activate(UIApplication.shared.applicationState == .active)
                 pushSnapshot()
+            case "checkStartResort": showResortRequired()
             case "start":
                 let id = (body["resumeId"] as? String).flatMap(UUID.init(uuidString:))
+                let room = (body["room"] as? String).flatMap(UUID.init(uuidString:))
+                let invitees = body["invitees"] as? [String] ?? []
                 if recorder.start(resuming: id) {
-                    setSharing(text == "buddies" && !recorder.marshallWatching)
+                    if let room { connectLiveSession(room, invitees: nil) }
+                    else if !invitees.isEmpty { connectLiveSession(UUID(), invitees: invitees) }
+                } else if recorder.startResort == nil {
+                    showResortRequired()
+                }
+            case "locateMarshall":
+                recorder.useCurrentLocationForMarshall()
+            case "joinLiveSession":
+                if let room = UUID(uuidString: text) { connectLiveSession(room, invitees: nil) }
+            case "loadSharedSessions":
+                Task { await buddies.loadSharedSessions() }
+            case "shareSession":
+                if let id = UUID(uuidString: text), let session = recorder.history.first(where: { $0.id == id }),
+                   let summary = SharedSkiDay(session), let recipients = body["recipients"] as? [String] {
+                    Task { await buddies.share(summary, recipients: recipients) }
                 }
             case "marshallPin":
                 if let latitude = body["latitude"] as? Double, let longitude = body["longitude"] as? Double {
@@ -198,12 +233,13 @@ struct PrototypeView: UIViewRepresentable {
                 saveProfile(name: text, facebook: body["facebookPhoto"] as? String ?? "",
                             useFacebook: body["useFacebook"] as? Bool ?? false)
             case "profilePickPhoto": chooseProfilePhoto()
+            case "profileFacebook": chooseFacebookPhoto()
             case "profileHeadshots": showHeadshots()
             case "scanBuddyQR": scanBuddyQR(name: text)
             case "storeQR": makeQR("https://apps.apple.com/app/id6846233511")
             case "marshallImportModel": importMarshallModel()
             case "marshallViewModel": viewMarshallModel()
-            case "end": setSharing(false); recorder.end()
+            case "end": recorder.end()
             case "pause":
                 recorder.togglePause()
                 refreshBuddyLocation()
@@ -229,8 +265,8 @@ struct PrototypeView: UIViewRepresentable {
             case "remove": Task { await buddies.remove(text) }
             case "read": buddies.markRead(text == "yes")
             case "handleInvitation": showingInvitation = false
-            case "sharing": setSharing(text == "yes")
-            case "selectGroup": buddies.select(text); refreshBuddyLocation()
+            case "sharing":
+                if text == "no" { finishLiveSharing() }
             case "buddySafety":
                 if sharing { Task { await buddies.reportSafety(text) } }
             case "buddyFound":
@@ -283,6 +319,57 @@ struct PrototypeView: UIViewRepresentable {
             if let image = filter.outputImage?.transformed(by: CGAffineTransform(scaleX: 8, y: 8)),
                let bitmap = CIContext().createCGImage(image, from: image.extent) {
                 qrCode = UIImage(cgImage: bitmap).pngData()?.base64EncodedString()
+            }
+        }
+
+        private func showResortRequired() {
+            guard let presenter = webView?.window?.rootViewController, presenter.presentedViewController == nil else { return }
+            let message = recorder.authorization == .denied || recorder.authorization == .restricted
+                ? "Allow Location in Settings so SlopeBuddy can verify the resort."
+                : "Move inside a ski resort and get a fresh GPS fix before starting a session."
+            let alert = UIAlertController(title: "Ski resort required", message: message, preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "OK", style: .cancel))
+            alert.addAction(UIAlertAction(title: "Check location", style: .default) { [weak self] _ in self?.recorder.locate() })
+            presenter.present(alert, animated: true)
+        }
+
+        private func connectLiveSession(_ room: UUID, invitees: [String]?) {
+            guard activeRoom == nil, let session = recorder.session, let resort = session.resort else { return }
+            Task {
+                guard await buddies.allowSharing(in: room, resort: resort, invitees: invitees) else { return }
+                guard recorder.session?.id == session.id, activeRoom == nil else {
+                    if invitees != nil { buddies.endRoom(room) }
+                    return
+                }
+                activeRoom = room
+                recorder.attachBuddySession(room)
+                buddies.select(room.uuidString.lowercased())
+                setSharing(true)
+                scheduleSnapshot()
+            }
+        }
+
+        private func restoreLiveSharing(using roster: BuddyService.Roster?) {
+            guard let room = activeRoom, let session = recorder.session, let roster,
+                  UserDefaults.standard.string(forKey: "slope.friends.sharingSession") == session.id.uuidString else { return }
+            let key = room.uuidString.lowercased()
+            guard roster.liveSessions?.contains(where: { $0.id == key && $0.joined }) == true else {
+                finishLiveSharing()
+                return
+            }
+            if buddies.selectedGroup != key {
+                buddies.select(key)
+                recorder.setBuddySharing(sharing)
+                refreshBuddyLocation()
+            }
+        }
+
+        private func finishLiveSharing() {
+            setSharing(false)
+            buddies.select(nil)
+            if let activeRoom {
+                buddies.endRoom(activeRoom)
+                self.activeRoom = nil
             }
         }
 
@@ -348,6 +435,16 @@ struct PrototypeView: UIViewRepresentable {
                 self?.storePhoto(image) ?? false
             }
             presenter.present(UIHostingController(rootView: view), animated: true)
+        }
+
+        private func chooseFacebookPhoto() {
+            guard let presenter = webView?.window?.rootViewController,
+                  presenter.presentedViewController == nil else { return }
+            facebookLogin.authorize(from: presenter) { [weak self] image, error in
+                guard let self else { return }
+                if let image { storePhoto(image) }
+                else if let error { profileStatus = error; scheduleSnapshot() }
+            }
         }
 
         private func chooseProfilePhoto() {
@@ -552,6 +649,7 @@ private struct Snapshot: Encodable {
     let history: [Day]
     let historyStatus: String
     let continuableSession: Day?
+    let startResort: Resort?
     let profile: NativeProfileData
     let marshall: MarshallTest
     let resort: Resort?
@@ -597,6 +695,8 @@ private struct BuddyState: Encodable {
     let openInvitation: Bool
     let qrCode: String?
     let qrStatus: String
+    let sharedSessions: [SharedSkiDay]
+    let sessionStatus: String
 }
 
 private struct Point: Encodable {
@@ -643,6 +743,7 @@ private struct Day: Encodable {
     let runs: [Run]
     let track: [[Point]]?
     let movementMode: Bool
+    let buddySession: UUID?
     let mi: Double
     let ft: Double
     let top: Double
@@ -659,6 +760,7 @@ private struct Day: Encodable {
         runs = session.visibleRuns.map(Run.init)
         track = session.movement.map { Run($0).segments }
         movementMode = session.resort?.key == "marshall-hill"
+        buddySession = session.buddySession
         mi = session.distance / 1609.344
         ft = session.vertical * 3.28084
         top = session.bestSpeed * 2.23694

@@ -1,3 +1,4 @@
+import FacebookCore
 import SwiftUI
 import UIKit
 
@@ -6,6 +7,9 @@ final class SlopeBuddyAppDelegate: NSObject, UIApplicationDelegate {
     let recorder = Recorder()
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        if FacebookPhoto.isConfigured {
+            ApplicationDelegate.shared.application(application, didFinishLaunchingWithOptions: options)
+        }
         recorder.receiveWatchRecordings()
         return true
     }
@@ -21,7 +25,12 @@ struct SlopeBuddyApp: App {
         WindowGroup {
             PrototypeView(invitation: invitation, recorder: appDelegate.recorder)
                 .onOpenURL { url in
-                    guard url.scheme == "slopebuddy" else { return }
+                    guard url.scheme == "slopebuddy" else {
+                        if FacebookPhoto.isConfigured {
+                            ApplicationDelegate.shared.application(.shared, open: url, options: [:])
+                        }
+                        return
+                    }
                     if url.host == "test-resort", let fragment = url.fragment {
                         let pin = fragment.split(separator: ",").compactMap { Double($0) }
                         if pin.count == 2 {

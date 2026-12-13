@@ -40,6 +40,15 @@ final class BuddyService: ObservableObject {
         let name: String
     }
 
+    struct LiveSession: Codable {
+        let id: String
+        let resort: String
+        let name: String
+        let host: String
+        let joined: Bool
+        let sharing: [String]
+    }
+
     struct Receipt: Codable {
         let incident: String
         let name: String
@@ -53,6 +62,7 @@ final class BuddyService: ObservableObject {
         let skiers: [BuddyMember]
         let safety: String?
         let receipt: Receipt?
+        let liveSessions: [LiveSession]?
     }
 
     private struct Identity: Decodable { let token: String }
@@ -73,6 +83,9 @@ final class BuddyService: ObservableObject {
         var sandbox: Bool? = nil
         var photo: String? = nil
         var proof: String? = nil
+        var resort: String? = nil
+        var recipients: [String]? = nil
+        var summary: SharedSkiDay? = nil
     }
 
     @Published private(set) var roster: Roster?
@@ -86,7 +99,10 @@ final class BuddyService: ObservableObject {
     @Published private(set) var busy = false
     @Published private(set) var hasIdentity = false
     @Published private(set) var sharedLocationTime: Date?
-    @Published private(set) var selectedGroup: String? = UserDefaults.standard.string(forKey: "slope.friends.selectedGroup")
+    @Published private(set) var selectedGroup: String?
+    @Published private(set) var sharedSessions: [SharedSkiDay] = []
+    @Published private(set) var sessionStatus = ""
+    private var roomsToEnd = Set(UserDefaults.standard.stringArray(forKey: "slope.friends.roomsToEnd") ?? [])
     private var token: String?
     private var poll: Task<Void, Never>?
     private var lastPublish: Date = .distantPast
@@ -139,6 +155,7 @@ final class BuddyService: ObservableObject {
             while !Task.isCancelled {
                 if let self, self.hasIdentity {
                     if let stop = self.needsClear { await self.clearPresence(stop) }
+                    await self.closeQueuedRooms()
                     await self.refresh()
                     if !Task.isCancelled { refreshLocation() }
                 }
@@ -171,7 +188,11 @@ final class BuddyService: ObservableObject {
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             let status = (response as? HTTPURLResponse)?.statusCode
-            if action.hasPrefix("headshot") { throw HeadshotServiceError(status: status) }
+            if action.hasPrefix("headshot") {
+                struct HeadshotFailure: Decodable { let reason: String? }
+                let reason = (try? JSONDecoder().decode(HeadshotFailure.self, from: data))?.reason
+                throw HeadshotServiceError(status: status, reason: reason)
+            }
             throw URLError(status == 404 ? .resourceUnavailable : .badServerResponse)
         }
         let decoder = JSONDecoder()
@@ -181,11 +202,11 @@ final class BuddyService: ObservableObject {
 
     private func apply(_ roster: Roster) {
         self.roster = roster
-        if !roster.groups.contains(where: { $0.id == selectedGroup }) {
-            let next = roster.groups.first?.id
-            if selectedGroup != next { select(next) }
+        if let selectedGroup, roster.liveSessions?.contains(where: { $0.id == selectedGroup && $0.joined }) != true {
+            select(nil)
         }
-        signature = roster.members.map { $0.id + ":" + $0.status }.sorted().joined(separator: ",")
+        signature = (roster.members.map { $0.id + ":" + $0.status } +
+            (roster.liveSessions ?? []).filter { !$0.joined }.map(\.id)).sorted().joined(separator: ",")
         if visible { markRead(true) }
         else { activity = seen != nil && seen != signature }
     }
@@ -337,11 +358,54 @@ final class BuddyService: ObservableObject {
     }
 
     func select(_ group: String?) {
-        if let group, roster?.groups.contains(where: { $0.id == group }) != true { return }
+        if let group, roster?.liveSessions?.contains(where: { $0.id == group && $0.joined }) != true { return }
         guard selectedGroup != group else { return }
         stopSharing()
         selectedGroup = group
-        UserDefaults.standard.set(group, forKey: "slope.friends.selectedGroup")
+    }
+
+    func allowSharing(in group: UUID, resort: Resort, invitees: [String]?) async -> Bool {
+        let id = group.uuidString.lowercased()
+        do {
+            let action = invitees == nil ? "session-join" : "session-start"
+            let result: Roster = try await request(action,
+                payload: Payload(name: resort.name, group: id, resort: resort.id, recipients: invitees))
+            apply(result)
+            return true
+        } catch {
+            sessionStatus = "Couldn’t join live sharing. Your location is private."
+            return false
+        }
+    }
+
+    func endRoom(_ group: UUID) {
+        roomsToEnd.insert(group.uuidString.lowercased())
+        UserDefaults.standard.set(Array(roomsToEnd), forKey: "slope.friends.roomsToEnd")
+        Task { await closeQueuedRooms() }
+    }
+
+    private func closeQueuedRooms() async {
+        for room in Array(roomsToEnd) {
+            guard let _: Roster = try? await request("session-end", payload: Payload(group: room)) else { continue }
+            roomsToEnd.remove(room)
+        }
+        UserDefaults.standard.set(Array(roomsToEnd), forKey: "slope.friends.roomsToEnd")
+    }
+
+    func loadSharedSessions() async {
+        struct Feed: Decodable { let sessions: [SharedSkiDay] }
+        guard hasIdentity else { return }
+        do {
+            let feed: Feed = try await request("session-shared")
+            sharedSessions = feed.sessions
+        } catch { sessionStatus = "Couldn’t load shared sessions. Try again." }
+    }
+
+    func share(_ summary: SharedSkiDay, recipients: [String]) async {
+        do {
+            let _: Roster = try await request("session-share", payload: Payload(recipients: recipients, summary: summary))
+            sessionStatus = "Session shared."
+        } catch { sessionStatus = "Couldn’t share this session. Try again." }
     }
 
     func publish(_ fix: SkiFix) {
@@ -391,7 +455,7 @@ final class BuddyService: ObservableObject {
         presenceReady = false
         needsClear = stop
         if let roster {
-            self.roster = Roster(name: roster.name, facebookPhoto: roster.facebookPhoto, members: roster.members, groups: roster.groups, skiers: [], safety: nil, receipt: roster.receipt)
+            self.roster = Roster(name: roster.name, facebookPhoto: roster.facebookPhoto, members: roster.members, groups: roster.groups, skiers: [], safety: nil, receipt: roster.receipt, liveSessions: roster.liveSessions)
         }
         Task { await clearPresence(stop) }
     }

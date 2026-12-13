@@ -51,6 +51,8 @@ jobs:
           DIST_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_P12_PASSWORD }}
           TEAM: ${{ secrets.APPLE_TEAM_ID }}
           BUDDY_URL: ${{ vars.SLOPEBUDDY_BUDDY_SERVICE_URL }}
+          META_APP_ID: ${{ vars.SLOPEBUDDY_FACEBOOK_APP_ID }}
+          META_CLIENT_TOKEN: ${{ vars.SLOPEBUDDY_FACEBOOK_CLIENT_TOKEN }}
         run: |
           set -euo pipefail
           : "${KEY_ID:?Configure ASC_KEY_ID}" "${ISSUER:?Configure ASC_ISSUER_ID}" "${KEY_P8:?Configure ASC_PRIVATE_KEY}" "${TEAM:?Configure APPLE_TEAM_ID}"
@@ -82,7 +84,11 @@ jobs:
           fingerprint="$(node prepare-watch-signing.mjs "$signing" "$signing/phone.mobileprovision" "$profiles" "$signing/profiles.xcconfig" "$options")"
           /usr/bin/plutil -insert signingStyle -string manual "$options"
           /usr/bin/plutil -insert signingCertificate -string "$fingerprint" "$options"
-          xcodebuild -project SlopeBuddy.xcodeproj -scheme SlopeBuddy -configuration Release -destination 'generic/platform=iOS' -archivePath "$archive" -xcconfig "$signing/profiles.xcconfig" DEVELOPMENT_TEAM="$TEAM" CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" BUDDY_SERVICE_URL="$BUDDY_URL" CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="$fingerprint" archive
+          meta=()
+          if [[ -n "$META_APP_ID" && -n "$META_CLIENT_TOKEN" ]]; then
+            meta=(META_FB_APP_ID="$META_APP_ID" META_FB_CLIENT_TOKEN="$META_CLIENT_TOKEN")
+          fi
+          xcodebuild -project SlopeBuddy.xcodeproj -scheme SlopeBuddy -configuration Release -destination 'generic/platform=iOS' -archivePath "$archive" -xcconfig "$signing/profiles.xcconfig" DEVELOPMENT_TEAM="$TEAM" CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" BUDDY_SERVICE_URL="$BUDDY_URL" CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="$fingerprint" "${meta[@]}" archive
           app="$archive/Products/Applications/SlopeBuddy.app"
           watch="$app/Watch/SlopeBuddyWatch.app"
           widget="$watch/PlugIns/SlopeBuddyWatchWidgets.appex"
