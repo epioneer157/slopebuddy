@@ -144,6 +144,7 @@ struct PrototypeView: UIViewRepresentable {
             let value = Snapshot(
                 session: recorder.session.map(Day.init),
                 history: recorder.history.map(Day.init),
+                historyStatus: recorder.historyStatus,
                 continuableSession: recorder.continuableSession.map(Day.init),
                 profile: NativeProfileData(name: profileName, photo: localPhoto, facebookPhoto: facebookPhoto, status: profileStatus),
                 marshall: MarshallTest(pin: recorder.marshallPin, watching: recorder.marshallWatching,
@@ -183,6 +184,8 @@ struct PrototypeView: UIViewRepresentable {
                     recorder.saveMarshallPin(latitude: latitude, longitude: longitude)
                 }
             case "marshallToggle": recorder.toggleMarshallTest()
+            case "deleteSavedSession":
+                if let id = UUID(uuidString: text) { confirmSessionDeletion(id) }
             case "profileSave": saveProfile(name: text, facebook: body["facebookPhoto"] as? String ?? "")
             case "profilePickPhoto": chooseProfilePhoto()
             case "scanBuddyQR": scanBuddyQR(name: text)
@@ -240,6 +243,23 @@ struct PrototypeView: UIViewRepresentable {
             default: break
             }
             scheduleSnapshot()
+        }
+
+        private func confirmSessionDeletion(_ id: UUID) {
+            guard let day = recorder.history.first(where: { $0.id == id }),
+                  recorder.session?.id != id,
+                  let presenter = webView?.window?.rootViewController,
+                  presenter.presentedViewController == nil else { return }
+            let date = (day.endedAt ?? day.startedAt).formatted(date: .abbreviated, time: .shortened)
+            let name = day.resort?.name ?? "Ski session"
+            let alert = UIAlertController(title: "Delete session?",
+                message: "\(name) · \(date)\n\nThis permanently removes the session, its runs, and its GPS track from this iPhone.",
+                preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+            alert.addAction(UIAlertAction(title: "Delete Session", style: .destructive) { [weak self] _ in
+                self?.recorder.deleteSession(id)
+            })
+            presenter.present(alert, animated: true)
         }
 
         private func makeQR(_ text: String) {
@@ -450,6 +470,7 @@ private struct Snapshot: Encodable {
     let sessionPanorama = true
     let session: Day?
     let history: [Day]
+    let historyStatus: String
     let continuableSession: Day?
     let profile: NativeProfileData
     let marshall: MarshallTest

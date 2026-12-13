@@ -16,6 +16,8 @@ final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published private(set) var marshallDetected = false
     @Published private(set) var marshallStatus = ""
     @Published private(set) var watchSyncStatus = ""
+    @Published private(set) var historyStatus = ""
+    private var deletedSessionIDs: Set<UUID> = []
     private static let marshallPinKey = "slopebuddy.marshall-hill.pin"
 
     private lazy var marshallManager: CLLocationManager = {
@@ -47,6 +49,7 @@ final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
         var active: SkiSession?
         var history: [SkiSession]
         var paused: Bool?
+        var deletedSessionIDs: Set<UUID>?
     }
 
     private let manager = CLLocationManager()
@@ -68,6 +71,7 @@ final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
         if let data = try? Data(contentsOf: storeURL), let stored = try? JSONDecoder().decode(Store.self, from: data) {
             session = stored.active
             history = stored.history
+            deletedSessionIDs = stored.deletedSessionIDs ?? []
             resort = stored.active?.resort
             paused = stored.active != nil && stored.paused == true
         }
@@ -95,10 +99,25 @@ final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
         watchReceiver?.requestSessionsAutomatically()
     }
 
+    func deleteSession(_ id: UUID) {
+        guard session?.id != id, history.contains(where: { $0.id == id }) else { return }
+        let remaining = history.filter { $0.id != id }
+        let excluded = deletedSessionIDs.union([id])
+        do {
+            try write(Store(active: session, history: remaining, paused: paused, deletedSessionIDs: excluded))
+            deletedSessionIDs = excluded
+            history = remaining
+            historyStatus = "Session deleted."
+        } catch {
+            historyStatus = "Could not delete the session. The recording is still saved."
+        }
+    }
+
     private func importWatchSession(_ recording: SkiSession) -> Bool {
+        guard !deletedSessionIDs.contains(recording.id) else { return true }
         guard let updated = WatchTransfer.inserting(recording, into: history) else { return true }
         do {
-            try write(Store(active: session, history: updated, paused: paused))
+            try write(Store(active: session, history: updated, paused: paused, deletedSessionIDs: deletedSessionIDs))
             history = updated
             let date = (recording.endedAt ?? recording.startedAt).formatted(date: .abbreviated, time: .shortened)
             watchSyncStatus = "Imported Watch session from \(date)."
@@ -287,7 +306,7 @@ final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
 
     private func save() {
         do {
-            try write(Store(active: session, history: history, paused: paused))
+            try write(Store(active: session, history: history, paused: paused, deletedSessionIDs: deletedSessionIDs))
         } catch {
             recordingStatus = "Could not save the current recording."
         }

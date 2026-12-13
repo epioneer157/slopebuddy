@@ -1,4 +1,4 @@
-const PROTOTYPE_VERSION='0.8.1';
+const PROTOTYPE_VERSION='0.8.2';
 async function refreshPrototype(force){
  if(force&&!window.confirm('Clear downloaded app files and reload? Ski history and preferences will be kept.'))return;
  try{
@@ -684,10 +684,11 @@ function SkiApp({profileId,changeProfile}){
     window.slopeReceive=value=>{
       const previous=current.current;
       const data=value.session||value.history[0]||fresh();
-      const tab=value.buddy?.openInvitation?'Buddies':previous.tab;
+      const removed=previous.tab==='RunsDay'&&previous.history.some(day=>day.id===previous.selected)&&!value.history.some(day=>day.id===previous.selected);
+      const tab=value.buddy?.openInvitation?'Buddies':removed?'Runs':previous.tab;
       if(value.buddy?.openInvitation)window.slopeNative('handleInvitation');
       current.current={...previous,active:!!value.session,paused:value.paused,owner:'Phone',
-        d:data,p:data,tab,history:value.history};
+        d:data,p:data,tab,history:value.history,selected:removed?null:previous.selected};
       setNative(value);
       setState(current.current);
     };
@@ -807,7 +808,9 @@ if(s.tab==='Simulator')v=h('div',null,h('h2',null,'Developer Tools'),h('div',{cl
   const active=s.selected==='active';
   const day=active?native?.session||s.d:historyDays.find(entry=>sessionKey(entry)===s.selected);
   v=h('div',null,b([icon('back'),'Back'],()=>{set('tab','Runs');window.scrollTo(0,0)},'history-back'),
-    day&&h(SessionRuns,{key:day.id||day.endedAt||'active',day,native,active}));
+    day&&h(SessionRuns,{key:day.id||day.endedAt||'active',day,native,active}),
+    nativeUI&&!active&&day?.id&&day.endedAt&&b('Delete session',()=>nativeCommand('deleteSavedSession',day.id),'delete-saved-session full'),
+    native?.historyStatus?.startsWith('Could not')&&h('p',{role:'status'},native.historyStatus));
 }else if(s.tab==='Runs'){
   const total=savedDays.filter(day=>day.mode!=='demo').reduce((a,x)=>({
     runs:a.runs+(x.runs?.length||0),mi:a.mi+(x.mi||0),ft:a.ft+(x.ft||0)
@@ -819,6 +822,7 @@ if(s.tab==='Simulator')v=h('div',null,h('h2',null,'Developer Tools'),h('div',{cl
       tile('Vertical',Math.round(total.ft).toLocaleString()+' ft','mountain'),
       tile('Distance',total.mi.toFixed(2)+' mi','route')),
     native?.marshall?.watching&&h('p',{className:'resort-location-status',role:'status'},native.marshall.status),
+    native?.historyStatus==='Session deleted.'&&h('p',{className:'resort-location-status',role:'status'},native.historyStatus),
     h('h3',null,'Sessions'),
     h('div',{className:'history-list'},
       s.active&&h('button',{className:'history-row',onClick:()=>{dispatch({type:'history',session:'active'});window.scrollTo(0,0)}},

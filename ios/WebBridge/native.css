@@ -91,3 +91,5 @@ html:has(.panorama-expanded) { overflow:hidden; }
 .buddy-avatar { display:grid;place-items:center;border-radius:50%;background:#d9dfe3;color:#263747;object-fit:cover;width:42px;height:42px;flex:0 0 42px; }
 .buddy-add-sheet[open] { margin:auto auto 0;border-radius:18px 18px 0 0;bottom:0;top:auto;width:min(100%,500px);animation:buddy-slide .2s ease-out; }
 @keyframes buddy-slide { from {transform:translateY(100%)} to {transform:translateY(0)} }
+
+.delete-saved-session { margin-top:16px;min-height:44px;background:none;color:#aa2631;border:1px solid currentColor; }
