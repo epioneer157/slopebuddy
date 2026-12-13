@@ -19,32 +19,33 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Read build 51 processing state
+      - name: Verify headshot purchase configuration
+        continue-on-error: true
+        run: |
+          node --input-type=module <<'NODE'
+          const worker = "https://slopebuddy-sessions.epioneer-6a2.workers.dev/friends/";
+          const profile = await fetch(worker+"create", {
+            method:"POST",
+            headers:{"Content-Type":"application/json"},
+            body:JSON.stringify({name:"Headshot configuration check"}),
+          });
+          if (!profile.ok) throw Error("Test profile returned HTTP "+profile.status);
+          const {token} = await profile.json();
+          const response = await fetch(worker+"headshots", {
+            headers:{Authorization:"Bearer "+token},
+          });
+          if (!response.ok) throw Error("Headshot configuration returned HTTP "+response.status);
+          const {purchaseAvailable,sandboxAvailable} = await response.json();
+          console.log(JSON.stringify({purchaseAvailable,sandboxAvailable}));
+          if (!purchaseAvailable || !sandboxAvailable) process.exitCode=1;
+          NODE
+      - name: Wait for Apple and assign Field Test
+        timeout-minutes: 32
         env:
           BUILD_NUMBER: ${{ inputs.build || '51' }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
         run: |
-          sed '/^let build;/,$d' ios/distribute-beta.mjs > "$RUNNER_TEMP/inspect.mjs"
-          cat >> "$RUNNER_TEMP/inspect.mjs" <<'NODE'
-          const resources = await Promise.all([
-            request("apps/"+app+"/buildUploads?limit=15"),
-            request("builds?"+new URLSearchParams({"filter[app]":app,"filter[version]":buildNumber})),
-          ]);
-          for (const resource of resources) {
-            console.log("Apple status "+resource.status);
-            if (!resource.ok) {
-              console.log(JSON.stringify(resource.data?.errors));
-              continue;
-            }
-            console.log(JSON.stringify(resource.data.data.map(item=>({
-              type:item.type,
-              id:item.id,
-              number:item.attributes.cfBundleVersion ?? item.attributes.version,
-              state:item.attributes.state ?? item.attributes.processingState,
-              uploadedDate:item.attributes.uploadedDate,
-            }))));
-          }
-          NODE
-          node "$RUNNER_TEMP/inspect.mjs" "$BUILD_NUMBER"
+          sed 's/await wait(8000)/await wait(30000)/' ios/distribute-beta.mjs > "$RUNNER_TEMP/assign.mjs"
+          node "$RUNNER_TEMP/assign.mjs" "$BUILD_NUMBER" --watch-internal
