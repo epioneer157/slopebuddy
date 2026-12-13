@@ -1,4 +1,4 @@
-const PROTOTYPE_VERSION='0.8.0';
+const PROTOTYPE_VERSION='0.8.1';
 async function refreshPrototype(force){
  if(force&&!window.confirm('Clear downloaded app files and reload? Ski history and preferences will be kept.'))return;
  try{
@@ -781,16 +781,9 @@ function SkiApp({profileId,changeProfile}){
   tile('Top speed',x.top.toFixed(1)+' mph','speed'),
   x.mode!=='live'&&!x.movementMode&&tile('Avg downhill',avg(x).toFixed(1)+' mph','bars'),
   tile('Distance',x.mi.toFixed(2)+' mi','route'),
-  tile('Vertical',Math.round(x.ft).toLocaleString()+' ft','mountain'),
-  x.mode!=='live'&&!x.movementMode&&tile('Runs',x.runs.length,'flag'),
-  tile('Elapsed',time(x.sec),'clock')),
-  runList=x=>(x.mode==='live'||x.movementMode)?(x.track?.some(segment=>segment.length>1)?null:
-    h('p',{className:'empty'},'No GPS movement recorded in the map area.')):x.runs.length?h('div',{className:'run-list'},
-      ...x.runs.map((r,i)=>h('div',{className:'run',key:i},icon('route'),
-        h('b',null,'Run '+(i+1)),h('span',null,r.mi.toFixed(2)+' mi'),
-        h('span',null,r.top.toFixed(1)+' mph'),h('span',null,Math.round(r.ft)+' ft'),nativeUI&&h('small',null,time(Math.floor(r.sec||0)))))):
-    h('p',{className:'empty'},nativeUI?'No completed runs yet.':'No completed runs yet. Select Chairlift after a descent.'),
-  runs=(x,buddies)=>h('div',null,trailMap(x.runs,buddies),runList(x));
+  tile('Vertical',Math.round(x.ft).toLocaleString()+' ft','downhill'),
+  x.mode!=='live'&&!x.movementMode&&tile('Runs',x.runs.length,'route'),
+  tile('Elapsed',time(x.sec),'clock'));
 const welcome=s.open&&!s.active&&s.tab==='Session';
 const savedDays=s.history.filter(day=>!native?.session?.id||day.id!==native.session.id);
 const historyDays=[...savedDays,...sampleSkiDays.filter(day=>['sugar','beech'].includes(day.resort)).map(day=>({...day,example:true}))];
@@ -798,34 +791,18 @@ const sessionKey=day=>day.id||day.endedAt;
 const invitations=parties.filter(party=>party.members.some(member=>member.id===profileId&&member.status==='pending'));
 const joinedParty=parties.find(party=>party.members.some(member=>member.id===profileId&&member.status==='accepted'));
 const buddyGroup=ownParty?.members.length?ownParty:joinedParty||ownParty;
-const buddies=buddyGroup?[buddyGroup.owner,...buddyGroup.members.filter(member=>member.status==='accepted').map(member=>member.id)]
-  .filter(id=>id!==profileId):[];
 let d=s.p,w=s.d,cv=s.comp==='Runs'?w.runs.length:s.comp==='Top speed'?w.top.toFixed(1):s.comp==='Average speed'?avg(w).toFixed(1):s.comp==='Distance'?w.mi.toFixed(1):s.comp==='Vertical'?Math.round(w.ft):s.comp==='Session time'?time(w.sec):'▶',comp=h('button',{className:'comp',onClick:()=>set('tab','Simulator')},h('b',null,cv),h('small',null,s.comp)),v;
-if(s.tab==='Simulator')v=h('div',null,h('h2',null,'Developer Tools'),h('div',{className:'panel'},h('div',{className:'line'},h('b',null,'Prototype version'),h('small',null,'v'+PROTOTYPE_VERSION)),b('↻ Refresh App',()=>refreshPrototype(false),'full'),h('p',null,h('small',null,'Reload the latest available prototype.')),b('Force Update',()=>refreshPrototype(true),'full'),h('p',null,h('small',null,'Clear Slope Buddy’s downloaded app files and reload. Ski history and preferences are retained.'))),h('div',{className:'panel'},h('h3',null,'Apple Watch emulator'),h('div',{className:'watch'},brand(),h('div',null,s.active&&s.owner==='Watch'?'● Recording':'Ready'),h('b',null,w.speed.toFixed(1)),h('small',null,'MPH'),h('div',{className:'line'},w.runs.length+' runs',w.top.toFixed(1)+' top'),b(s.active?'End session':'Start',()=>send(s.active?'end':'start'),'hot',s.active&&s.owner==='Phone')),comp),h('div',{className:'panel'},h('h3',null,'Ski-day simulator'),h('div',{className:'controls'},...['Skiing','Chairlift','Waiting','Lunch','GPS error'].map(x=>b(x,()=>set('phase',x),s.phase===x?'active':''))),h('div',{className:'line'},'Simulation speed',opts([1,10,30,60],'rate')),b(s.auto?'Stop auto day':'Auto ski day',()=>{if(!s.active)send('start');set('auto',!s.auto)},'hot full'),h('p',null,'Elevation: '+Math.round(w.alt)+' ft · Rejected GPS: '+w.bad),h('div',{className:'controls'},b(s.open?'Force-close phone':'Reopen phone',()=>send('close')),b(s.connected?'Disconnect watch':'Connect watch',()=>send('connect')),b('Sync now',()=>send('sync'),' ',!s.open||!s.connected)),...s.log.map((x,i)=>h('p',{key:i},h('small',null,x)))));else if(!s.open)v=h('div',{className:'welcome'},h('h2',null,'iPhone app closed'),h('p',null,s.owner==='Watch'?'Watch continues recording':'Phone recording interrupted'),b('Reopen phone',()=>send('close'),'hot full'));else if(nativeUI&&s.tab==='BuddyMap'){
-  const day=native?.session;
-  v=h('div',null,h(ResortLocationControls,{lookup}),
-    h(NativeRuns,{key:s.tab,native,day,findBuddies:s.tab==='BuddyMap'}),
-    day?.runs?.length>0&&h('div',null,h('h3',null,'Session Runs'),runList(day)));
-}else if(s.tab==='BuddyMap'){
-  const {status}=lookup.result;
-  const match=buddyGroup?.resort||(!buddyGroup||buddyGroup.owner===profileId?lookup.result.match:undefined);
-  const coords=match?.name===lookup.result.match?.name?lookup.result.coords:undefined;
-  const resort=match&&skiResorts[match.key];
-  v=h('div',null,h(ResortLocationControls,{lookup}),
-    buddies.length>0&&h('p',{className:'buddy-map-note'},'Simulated buddy locations · '+buddies.map(buddyName).join(', ')),
-    match?h(React.Fragment,null,
-      resort?h(ResortRuns,{key:match.key,resort,detected:true,buddies}):h(DetectedTerrain,{key:match.name,match,coords,buddies}),
-      d.runs.length>0&&h('div',null,h('h3',null,'Session Runs'),runList(d))):
-    (buddyGroup||s.tab==='BuddyMap')?h(ResortRuns,{resort:skiResorts.sugar,buddies}):
-      status!=='loading'&&status!=='ambiguous'&&
-        (d.runs.length?h('div',null,title('Trail Map & Runs'),runs(d)):h(ResortRuns,{resort:skiResorts.sugar})));
-}else if(s.tab==='Buddies'){
+if(s.tab==='Simulator')v=h('div',null,h('h2',null,'Developer Tools'),h('div',{className:'panel'},h('div',{className:'line'},h('b',null,'Prototype version'),h('small',null,'v'+PROTOTYPE_VERSION)),b('↻ Refresh App',()=>refreshPrototype(false),'full'),h('p',null,h('small',null,'Reload the latest available prototype.')),b('Force Update',()=>refreshPrototype(true),'full'),h('p',null,h('small',null,'Clear Slope Buddy’s downloaded app files and reload. Ski history and preferences are retained.'))),h('div',{className:'panel'},h('h3',null,'Apple Watch emulator'),h('div',{className:'watch'},brand(),h('div',null,s.active&&s.owner==='Watch'?'● Recording':'Ready'),h('b',null,w.speed.toFixed(1)),h('small',null,'MPH'),h('div',{className:'line'},w.runs.length+' runs',w.top.toFixed(1)+' top'),b(s.active?'End session':'Start',()=>send(s.active?'end':'start'),'hot',s.active&&s.owner==='Phone')),comp),h('div',{className:'panel'},h('h3',null,'Ski-day simulator'),h('div',{className:'controls'},...['Skiing','Chairlift','Waiting','Lunch','GPS error'].map(x=>b(x,()=>set('phase',x),s.phase===x?'active':''))),h('div',{className:'line'},'Simulation speed',opts([1,10,30,60],'rate')),b(s.auto?'Stop auto day':'Auto ski day',()=>{if(!s.active)send('start');set('auto',!s.auto)},'hot full'),h('p',null,'Elevation: '+Math.round(w.alt)+' ft · Rejected GPS: '+w.bad),h('div',{className:'controls'},b(s.open?'Force-close phone':'Reopen phone',()=>send('close')),b(s.connected?'Disconnect watch':'Connect watch',()=>send('connect')),b('Sync now',()=>send('sync'),' ',!s.open||!s.connected)),...s.log.map((x,i)=>h('p',{key:i},h('small',null,x)))));else if(!s.open)v=h('div',{className:'welcome'},h('h2',null,'iPhone app closed'),h('p',null,s.owner==='Watch'?'Watch continues recording':'Phone recording interrupted'),b('Reopen phone',()=>send('close'),'hot full'));else if(s.tab==='Buddies'){
   v=nativeUI?h(NativeBuddies,{native,active:s.active}):
     h(BuddiesScreen,{profileId,ownParty,joinedParty,active:s.active,invitations,buddies,
-    onReply:respond,onEdit:editBuddies,onFind:()=>{set('tab','BuddyMap');window.scrollTo(0,0)}});
+    onReply:respond,onEdit:editBuddies,onFind:()=>{set('tab','Runs');window.scrollTo(0,0)}});
 }else if(s.tab==='Summary'){
   v=h('div',null,title('Session Summary',d.endedAt?historyDate(d):d.date),stats(d),
-    h('h3',null,'Your tracks'),nativeUI?h(React.Fragment,null,d.movementMode?h(MarshallMovementMap,{track:d.track}):h(NativeRuns,{native,day:d}),runList(d)):runs(d),b('Back to Home',()=>set('tab','Session'),'hot full'));
+    d.endedAt&&b('View session in Runs',()=>{
+      dispatch({type:'history',session:sessionKey(d)});
+      window.scrollTo(0,0);
+    },'hot full'),
+    b('Back to Home',()=>set('tab','Session'),'full'));
 }else if(s.tab==='RunsDay'){
   const active=s.selected==='active';
   const day=active?native?.session||s.d:historyDays.find(entry=>sessionKey(entry)===s.selected);
@@ -894,18 +871,13 @@ if(s.tab==='Simulator')v=h('div',null,h('h2',null,'Developer Tools'),h('div',{cl
     h('div',{className:'status'},icon(s.owner==='Watch'?'watch':'phone'),
       h('div',null,h('b',null,h('span',{className:'recording-dot','aria-hidden':true}),s.owner==='Watch'?'Apple Watch Recording':'Phone Recording'),
         h('small',null,s.paused?'Paused':nativeUI?(native?.status||'Waiting for GPS…'):s.connected||s.owner==='Phone'?'Simulated ski day in progress':'Watch disconnected · last snapshot'))),
-    native?.sessionPanorama&&['sugar','beech'].includes(native.session?.resort)&&h(SugarPanorama,{
-      resort:native.session.resort,
-      sourceId:native.session.id,segments:panoramaSegments(native.session),fix:native.location,revision:native.mapRevision,
-      example:native.session.mode==='demo'&&native.session.runs.length>0}),
-    native?.session?.movementMode&&h(React.Fragment,null,h(MarshallMovementMap,{track:native.session.track}),h(MarshallModelButton,{native})),
     speedGauge(d.speed),stats(d),
     b('End Session',()=>send('end'),'hot full',s.owner==='Watch'&&!s.connected),
     b(s.paused?'Resume':'Pause',()=>set('paused',!s.paused),'full session-pause',s.owner==='Watch'&&!s.connected));
 }
 
 const recording=s.active&&s.tab==='Session';
-const currentTab={RunsDay:'Runs',BuddyMap:'Buddies'}[s.tab]||s.tab;
+const currentTab=s.tab==='RunsDay'?'Runs':s.tab;
 const tabs=[['Session','session'],['Runs','route'],['Buddies','buddies'],['Profile','user']];
 return h('div',{className:welcome?'welcome-shell':'app-shell'+(recording?' recording-shell':'')},
   !welcome&&h('header',{className:'app-header'},brand()),
