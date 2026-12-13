@@ -140,7 +140,7 @@ html.standalone-expanded { overflow:hidden; }
   background:#e85f14;color:white; border:2px solid white; border-radius:50%;
   display:grid;place-items:center;box-shadow:0 2px 7px #0b233570;cursor:pointer;
 }
-.map-buddies svg { width:34px;height:34px; }
+.map-buddies svg { width:31px;height:31px; }
 #slope-list label { width:100%; display:flex; gap:8px; align-items:center; min-height:28px; }
 #slope-list input { margin-left:auto; width:17px;height:17px; accent-color:#075a93; }
 #slope-list p { margin:0 0 6px;font-size:.85rem; }
