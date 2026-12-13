@@ -33,15 +33,17 @@ async function appleToken(env) {
 class PurchaseVerificationError extends Error {}
 
 async function verifyPurchase(env, id, account, sandbox) {
-  const host = sandbox ? "api.storekit-sandbox.apple.com" : "api.storekit.apple.com";
+  const subdomain = sandbox ? "api.storekit-sandbox" : "api.storekit";
   const token = await appleToken(env).catch(() => {
     throw new PurchaseVerificationError("apple_signing_key");
   });
-  const response = await fetch("https://" + host + "/inApps/v1/transactions/" + id, {
+  const lookup = domain => fetch("https://" + subdomain + "." + domain + "/inApps/v1/transactions/" + id, {
     headers: {Authorization: "Bearer " + token},
     redirect: "error",
-    signal: AbortSignal.timeout(12_000),
-  }).catch(() => {
+    signal: AbortSignal.timeout(8_000),
+  });
+  // Apple continues to support the original StoreKit domains.
+  const response = await lookup("apple.com").catch(() => lookup("itunes.apple.com")).catch(() => {
     throw new PurchaseVerificationError("apple_connection");
   });
   if (response.status === 400 || response.status === 404) return false;
