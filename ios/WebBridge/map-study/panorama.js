@@ -12,6 +12,7 @@
   const query=new URLSearchParams(location.search);
   const resort=query.get('resort')==='beech'?'beech':'sugar';
   const resortName=resort==='beech'?'Beech Mountain':'Sugar Mountain';
+  const historyPlayback=sugarSessionView&&query.get('history')==='1';
   const allowSample=!sugarSessionView||query.get('sample')==='1';
   document.title=resortName+' 3D Map · SlopeBuddy';
   document.querySelector('h1').textContent=resortName;
@@ -242,7 +243,19 @@
   const samplePoints=sampleSegments.flat().map(({longitude,latitude})=>track.point([longitude,latitude]));
   const people=document.getElementById('map-people');
   const openBuddies=document.getElementById('open-buddies');
-  document.getElementById('map-buddies').addEventListener('click',()=>{
+  const buddyButton=document.getElementById('map-buddies');
+  buddyButton.disabled=false;
+  if(historyPlayback){
+    buddyButton.setAttribute('aria-label','Simulated buddies');
+    buddyButton.setAttribute('aria-pressed','false');
+  }
+  buddyButton.addEventListener('click',()=>{
+    if(historyPlayback){
+      const playing=track.toggleHistoryBuddies();
+      buddyButton.setAttribute('aria-pressed',String(playing));
+      queueDraw();
+      return;
+    }
     const list=people.querySelector('ul');
     list.replaceChildren();
     for(const pin of track.pins()){
@@ -382,7 +395,7 @@
     else software.draw(camera);
     track.draw(camera,w,h);
     if(!animation&&track.pins().length)animation=requestAnimationFrame(pulse);
-    buddyKey.hidden=!track.example;
+    buddyKey.hidden=!track.example&&!track.historyBuddies;
     updateLabels(w, h);
   }
   function pulse(now) {

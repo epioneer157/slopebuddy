@@ -214,7 +214,7 @@ function NativeProfile() {
       h('span',null,icon('phone'),'Recording device'),h('b',null,'iPhone'))));
 }
 
-function NativeRuns({native,day,findBuddies=false}) {
+function NativeRuns({native,day,findBuddies=false,historyPlayback=false}) {
   const pastDay=!findBuddies&&!!day?.endedAt;
   const buddies=!pastDay&&native?.buddy?.sharing?native.buddy.roster?.skiers||[]:[];
   const demoDay=day||native?.session;
@@ -235,7 +235,7 @@ function NativeRuns({native,day,findBuddies=false}) {
     officialMapDate:resort===skiResorts.sugar?native?.officialMapDate:undefined,
     officialMapFailed:native?.officialMapFailed};
   if(resort){
-    return h(ResortRuns,{key:match?.key||resort.name,resort,day:day?.endedAt?day:undefined,detected:true,
+    return h(ResortRuns,{key:match?.key||resort.name,resort,day:day?.endedAt?day:undefined,detected:true,historyPlayback,
       nativeMap:match?nativeMap:undefined});
   }
   return h('section',null,!findBuddies&&title('Trail Map & Runs',match.name),

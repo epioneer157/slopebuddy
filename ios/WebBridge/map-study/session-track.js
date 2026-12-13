@@ -22,8 +22,7 @@ class SugarSessionTrack {
     this.pointCount = 0;
     this.buddies=[];
     this.demoStart=null;
-    this.demoCourse=[];
-    this.demoLength=0;
+    this.historyBuddies=null;
     this.example=false;
     this.localSample=false;
     this.latest=null;
@@ -36,14 +35,8 @@ class SugarSessionTrack {
     map.append(this.canvas);
     this.ctx = this.canvas.getContext('2d');
 
-    for(const fix of sampleSegments.flat()){
-      const point=this.point([fix.longitude,fix.latitude]);
-      if(!point)continue;
-      const last=this.demoCourse.at(-1)?.point;
-      if(last)this.demoLength+=Math.hypot(point[0]-last[0],point[2]-last[2]);
-      this.demoCourse.push({point,distance:this.demoLength});
-    }
-    this.demoPosition=this.onCourse(.88);
+    this.demoCourse=this.courseFrom(sampleSegments.flat().map(fix=>this.point([fix.longitude,fix.latitude])).filter(Boolean));
+    this.demoPosition=this.onCourse(.88,this.demoCourse);
     const receive = () => {
       for (const message of sugarSessionUpdates.splice(0)) {
         this.latest=message;
@@ -101,13 +94,52 @@ class SugarSessionTrack {
     this.buddies=(message.buddies||[]).map(({name,longitude,latitude,safety})=>({
       name,point:this.point([longitude,latitude]),safety,
     })).filter(buddy=>buddy.point);
-    if (this.pointCount > 1 || this.position) {
-      this.canvas.removeAttribute('aria-hidden');
-      this.canvas.setAttribute('aria-label',this.example?'Sample GPS track with You, Alex and Sam':
-        [this.pointCount > 1 && 'GPS track',this.position && 'current position'].filter(Boolean).join(' and '));
-    } else {
-      this.canvas.setAttribute('aria-hidden','true');
+    this.describe();
+  }
+
+  describe() {
+    const label=this.historyBuddies?
+      (this.pointCount>1?'Saved GPS track with simulated buddies Alex and Sam':'Simulated buddies Alex and Sam'):
+      this.example?'Sample GPS track with You, Alex and Sam':
+      [this.pointCount>1&&'GPS track',this.position&&'current position'].filter(Boolean).join(' and ');
+    this.canvas.setAttribute('aria-hidden',String(!label));
+    if(label)this.canvas.setAttribute('aria-label',label);
+  }
+
+  courseFrom(points) {
+    let length=0;
+    const steps=points.map((point,index)=>{
+      const last=points[index-1];
+      if(last)length+=Math.hypot(point[0]-last[0],point[2]-last[2]);
+      return {point,distance:length};
+    });
+    return {steps,length};
+  }
+
+  toggleHistoryBuddies() {
+    if(this.historyBuddies){
+      this.historyBuddies=null;
+    }else{
+      let longest={length:0};
+      for(const segment of this.segments){
+        let section=[];
+        for(const point of [...(segment||[]),null]){
+          if(point){
+            section.push(point);
+            continue;
+          }
+          if(section.length>1){
+            if(section[0][1]<section.at(-1)[1])section.reverse();
+            const course=this.courseFrom(section);
+            if(course.length>longest.length)longest=course;
+          }
+          section=[];
+        }
+      }
+      this.historyBuddies={start:performance.now(),course:longest.length?longest:this.demoCourse};
     }
+    this.describe();
+    return !!this.historyBuddies;
   }
 
   sample(segments) {
@@ -117,13 +149,14 @@ class SugarSessionTrack {
     }))});
   }
 
-  onCourse(progress) {
-    if(!this.demoCourse.length)return null;
-    const distance=Math.max(0,Math.min(1,progress))*this.demoLength;
-    const index=this.demoCourse.findIndex(point=>point.distance>=distance);
-    const end=this.demoCourse[Math.max(0,index)];
+  onCourse(progress,course) {
+    const {length,steps}=course;
+    if(!steps.length)return null;
+    const distance=Math.max(0,Math.min(1,progress))*length;
+    const index=steps.findIndex(step=>step.distance>=distance);
+    const end=steps[Math.max(0,index)];
     if(index<=0)return end.point;
-    const start=this.demoCourse[index-1];
+    const start=steps[index-1];
     const t=(distance-start.distance)/(end.distance-start.distance||1);
     const x=start.point[0]+(end.point[0]-start.point[0])*t;
     const z=start.point[2]+(end.point[2]-start.point[2])*t;
@@ -132,11 +165,12 @@ class SugarSessionTrack {
 
   pins(now=performance.now()) {
     const position=this.position?[{name:this.example?'You':'',point:this.position,own:true}]:[];
-    if(!this.example)return [...position,...this.buddies];
-    const elapsed=Math.max(0,now-this.demoStart)/1000;
+    if(!this.example&&!this.historyBuddies)return [...position,...this.buddies];
+    const {course,start}=this.historyBuddies||{course:this.demoCourse,start:this.demoStart};
+    const elapsed=Math.max(0,now-start)/1000;
     const run=(lead,duration)=>Math.min(1,((elapsed+lead)%(duration+2.5))/duration);
-    return [...position,{name:'Alex',point:this.onCourse(run(6,25))},
-      {name:'Sam',point:this.onCourse(run(1,30))}].filter(pin=>pin.point);
+    return [...position,{name:'Alex',point:this.onCourse(run(6,25),course)},
+      {name:'Sam',point:this.onCourse(run(1,30),course)}].filter(pin=>pin.point);
   }
 
   draw(camera, width, height, now=performance.now()) {

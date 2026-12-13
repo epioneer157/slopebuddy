@@ -1,4 +1,4 @@
-const PROTOTYPE_VERSION='0.6.6';
+const PROTOTYPE_VERSION='0.6.7';
 async function refreshPrototype(force){
  if(force&&!window.confirm('Clear downloaded app files and reload? Ski history and preferences will be kept.'))return;
  try{
@@ -199,7 +199,7 @@ function MapViewer({children,label,rotatable,aspect}) {
         'aria-label':'Expand map',onClick:()=>setFullScreen(true)},icon('expand')));
 }
 
-function ResortRuns({resort,day,detected=false,buddies,nativeMap}) {
+function ResortRuns({resort,day,detected=false,buddies,nativeMap,historyPlayback=false}) {
   const aligned=resort===skiResorts.sugar||resort===skiResorts.beech;
   const [view,setView]=React.useState(resort.official&&!nativeMap?.findBuddies&&!aligned?'official':'terrain');
   const [selected,setSelected]=React.useState(null);
@@ -210,14 +210,15 @@ function ResortRuns({resort,day,detected=false,buddies,nativeMap}) {
   if(aligned){
     const beech=resort===skiResorts.beech;
     const sampleSegments=selected?(beech?beechPreviewRun.segments:sugarExampleTracks[selected]||[]):[];
-    const segments=nativeMap?.previewTrack?.length?nativeMap.previewTrack:
+    const savedSegments=historyPlayback?panoramaSegments(day):[];
+    const segments=savedSegments.length?savedSegments:nativeMap?.previewTrack?.length?nativeMap.previewTrack:
       nativeMap?.runs?.length?nativeMap.runs.flatMap(run=>run.segments||(run.points?[run.points]:[])):sampleSegments;
     return h('section',{className:'sugar-demo'},
       !nativeMap?.findBuddies&&title('Trail Map & Runs',resort.name),
       day&&h('p',{className:'history-detail-date'},historyDate(day)),
       h(SugarPanorama,{resort:beech?'beech':'sugar',segments,fix:nativeMap?.sessionId?nativeMap.coordinate:null,
         sourceId:day?.id||nativeMap?.sessionId||selected||'overview',buddies:nativeMap?.buddies,
-        revision:nativeMap?.mapRevision,example:!!nativeMap?.example,allowSample:!day&&!nativeMap?.sessionId&&!nativeMap?.findBuddies}),
+        revision:nativeMap?.mapRevision,example:!!nativeMap?.example&&!historyPlayback,historyPlayback,allowSample:!day&&!nativeMap?.sessionId&&!nativeMap?.findBuddies}),
       ...((nativeMap?.findBuddies&&nativeMap.buddies||[]).filter(person=>person.incident&&!person.foundBy).map(person=>
         h('button',{key:person.id,className:'full',onClick:()=>setFound(person)},'Found You · '+person.name))),
       found&&h(BuddyFoundPrompt,{member:found,buddy:nativeMap.buddy,onClose:()=>setFound(null)}),
@@ -460,7 +461,7 @@ function App(){
   return h(SkiApp,{key:profileId,profileId,changeProfile});
 }
 
-function SugarPanorama({resort='sugar',segments=[],fix=null,buddies=[],revision=0,sourceId='',allowSample=false,example=false,onBuddies}) {
+function SugarPanorama({resort='sugar',segments=[],fix=null,buddies=[],revision=0,sourceId='',allowSample=false,example=false,historyPlayback=false,onBuddies}) {
   const mapName=(resort==='beech'?'Beech Mountain':'Sugar Mountain')+' 3D map';
   const fileOrigin=location.protocol==='slopebuddy:';
   const targetOrigin=fileOrigin?'*':location.origin;
@@ -514,7 +515,7 @@ function SugarPanorama({resort='sugar',segments=[],fix=null,buddies=[],revision=
   },[expanded,onBuddies]);
   return h('section',{className:'session-panorama'+(expanded?' panorama-expanded':''),
     'aria-label':mapName},
-    h('iframe',{ref:frame,src:'map-study/index.html?session=1&rev=13&resort='+resort+(allowSample?'&sample=1':''),title:mapName,
+    h('iframe',{ref:frame,src:'map-study/index.html?session=1&rev=14&resort='+resort+(allowSample?'&sample=1':'')+(historyPlayback?'&history=1':''),title:mapName,
       onLoad:()=>sendMap(true)}),
     h('button',{type:'button',ref:opener,className:'panorama-expand',
       'aria-label':expanded?'Close full-screen map':'Expand map','aria-expanded':expanded,
@@ -526,7 +527,7 @@ function SugarPanorama({resort='sugar',segments=[],fix=null,buddies=[],revision=
 
 function panoramaSegments(day) {
   if(!day)return [];
-  return day.mode==='live'?day.track:(day.runs||[]).flatMap(run=>run.segments||(run.points?[run.points]:[]));
+  return day.mode==='live'&&day.track?.length?day.track:(day.runs||[]).flatMap(run=>run.segments||(run.points?[run.points]:[]));
 }
 
 function SkiApp({profileId,changeProfile}){
@@ -733,12 +734,12 @@ if(s.tab==='Simulator')v=h('div',null,h('h2',null,'Developer Tools'),h('div',{cl
   const day=historyDays[s.selected];
   const resort=skiResorts[day.resort];
   v=h('div',null,b('Back to History',()=>set('tab','History'),'history-back'),
-    nativeUI&&day.id?h(React.Fragment,null,h(NativeRuns,{native,day}),runList(day)):
+    nativeUI&&day.id?h(React.Fragment,null,h(NativeRuns,{native,day,historyPlayback:true}),runList(day)):
     native?.sessionPanorama&&!['sugar','beech'].includes(day.resort)?h('section',null,
       title(resort?.name||'Ski Session',historyDate(day)),
       h('div',{className:'run-list'},...(resort?.runs||[]).map(run=>
         h('div',{className:'run',key:run.name},h('b',null,run.name),h('span',null,run.distance),h('span',null,run.speed))))):
-    resort?h(ResortRuns,{key:day.resort,resort,day}):
+    resort?h(ResortRuns,{key:day.resort,resort,day,historyPlayback:true}):
       h('div',null,title('Trail Map & Runs',historyDate(day)),runs(day)));
 }else if(s.tab==='History'){
   const total=s.history.reduce((a,x)=>({...a,runs:[...a.runs,...x.runs],mi:a.mi+x.mi,ft:a.ft+x.ft,top:Math.max(a.top,x.top),sec:a.sec+x.sec,down:a.down+x.down}),fresh());
