@@ -1,4 +1,4 @@
-const PROTOTYPE_VERSION='0.6.3';
+const PROTOTYPE_VERSION='0.6.4';
 async function refreshPrototype(force){
  if(force&&!window.confirm('Clear downloaded app files and reload? Ski history and preferences will be kept.'))return;
  try{
@@ -514,7 +514,7 @@ function SugarPanorama({resort='sugar',segments=[],fix=null,buddies=[],revision=
   },[expanded,onBuddies]);
   return h('section',{className:'session-panorama'+(expanded?' panorama-expanded':''),
     'aria-label':mapName},
-    h('iframe',{ref:frame,src:'map-study/index.html?session=1&rev=11&resort='+resort+(allowSample?'&sample=1':''),title:mapName,
+    h('iframe',{ref:frame,src:'map-study/index.html?session=1&rev=12&resort='+resort+(allowSample?'&sample=1':''),title:mapName,
       onLoad:()=>sendMap(true)}),
     h('button',{type:'button',ref:opener,className:'panorama-expand',
       'aria-label':expanded?'Close full-screen map':'Expand map','aria-expanded':expanded,
