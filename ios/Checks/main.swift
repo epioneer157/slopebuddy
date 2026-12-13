@@ -67,6 +67,19 @@ for second in 193...245 { paused.record(sample(second - 107, 1408 + Double(secon
 precondition(paused.runs.count == 1 && paused.current.fixes.isEmpty, "A sustained climb after resuming should still finish the run")
 print("Validated stationary stops, recording pause, GPS gaps, and uphill run separation")
 
+var movement = SkiSession(startedAt: start)
+movement.resort = Resort(name: "Marshall Hills", latitude: 36.131, longitude: -81.862,
+                         radius: 250, key: "marshall-hill")
+for second in 0...5 { movement.record(sample(second, 1580, speed: 10)) }
+movement.pauseTracking()
+for second in 90...95 { movement.record(sample(second, 1580, speed: 10)) }
+let motionRoundTrip = try JSONDecoder().decode(SkiSession.self, from: JSONEncoder().encode(movement))
+precondition(motionRoundTrip.movement?.segments.count == 2, "Keep Marshall Hills GPS tracks and pause gaps")
+precondition(motionRoundTrip.visibleRuns.isEmpty && motionRoundTrip.distance > 80 && motionRoundTrip.distance < 125,
+             "Track flat ground without counting the pause gap as distance or inventing a downhill run")
+precondition(motionRoundTrip.bestSpeed == 10, "Preserve movement speed")
+print("Validated flat-ground GPS movement, pause gaps and storage")
+
 private extension SkiFix {
     func at(_ second: Int) -> SkiFix {
         SkiFix(latitude: latitude, longitude: longitude, elevation: elevation, speed: speed,

@@ -225,17 +225,17 @@ function NativeProfile({native,active}) {
   return h('div',null,title('Profile'),
     h('div',{className:'panel preferences'},h('div',{className:'line'},
       h('span',null,icon('phone'),'Recording device'),h('b',null,'iPhone'))),
-    h('section',{className:'panel preferences marshall-controls','aria-label':'Marshall Hill GPS test'},
-      h('h3',null,'Marshall Hill GPS test'),
+    h('section',{className:'panel preferences marshall-controls','aria-label':'Marshall Hills'},
+      h('h3',null,'Marshall Hills'),
       h('form',{onSubmit:savePin},
         h('label',null,'Latitude',h('input',{type:'number',inputMode:'decimal',step:'any',
           value:latitude,required:true,onChange:event=>setLatitude(event.target.value)})),
         h('label',null,'Longitude',h('input',{type:'number',inputMode:'decimal',step:'any',
           value:longitude,required:true,onChange:event=>setLongitude(event.target.value)})),
-        h('button',{type:'submit',disabled:active},'Save test pin')),
+        h('button',{type:'submit',disabled:active},'Save resort pin')),
       h('button',{type:'button',className:'full',disabled:!hasPin||active,'aria-pressed':!!marshall?.watching,
         onClick:()=>nativeCommand('marshallToggle')},marshall?.watching?'Stop GPS test':'Start GPS test'),
-      h('p',{role:'status',className:'resort-location-status'},marshall?.status||'Set a test pin on this iPhone.')));
+      h('p',{role:'status',className:'resort-location-status'},marshall?.status||'Save the resort coordinates on this iPhone.')));
 }
 
 function NativeRuns({native,day,findBuddies=false,historyPlayback=false,focusRun=null,embedded=false}) {

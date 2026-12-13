@@ -130,6 +130,7 @@ struct PrototypeView: UIViewRepresentable {
                 session: recorder.session.map(Day.init),
                 history: recorder.history.map(Day.init),
                 continuableSession: recorder.continuableSession.map(Day.init),
+                watchSyncStatus: recorder.watchSyncStatus,
                 marshall: MarshallTest(pin: recorder.marshallPin, watching: recorder.marshallWatching,
                     detected: recorder.marshallDetected, status: recorder.marshallStatus),
                 resort: recorder.displayedResort, candidates: recorder.candidates, location: recorder.location.map(BuddyLocation.init),
@@ -165,6 +166,7 @@ struct PrototypeView: UIViewRepresentable {
                     recorder.saveMarshallPin(latitude: latitude, longitude: longitude)
                 }
             case "marshallToggle": recorder.toggleMarshallTest()
+            case "watchCheck": recorder.checkWatchRecordings()
             case "end": setSharing(false); recorder.end()
             case "pause":
                 recorder.togglePause()
@@ -294,6 +296,7 @@ private struct Snapshot: Encodable {
     let session: Day?
     let history: [Day]
     let continuableSession: Day?
+    let watchSyncStatus: String
     let marshall: MarshallTest
     let resort: Resort?
     let candidates: [Resort]
@@ -334,11 +337,13 @@ private struct Point: Encodable {
     let latitude: Double
     let longitude: Double
     let accuracy: Double
+    let elevation: Double
 
     init(_ fix: SkiFix) {
         latitude = fix.latitude
         longitude = fix.longitude
         accuracy = fix.accuracy
+        elevation = fix.elevation
     }
 }
 
@@ -370,6 +375,8 @@ private struct Day: Encodable {
     let resort: String?
     let match: Resort?
     let runs: [Run]
+    let track: [[Point]]?
+    let movementMode: Bool
     let mi: Double
     let ft: Double
     let top: Double
@@ -384,11 +391,13 @@ private struct Day: Encodable {
         resort = session.resort?.key
         match = session.resort
         runs = session.visibleRuns.map(Run.init)
+        track = session.movement.map { Run($0).segments }
+        movementMode = session.resort?.key == "marshall-hill"
         mi = session.distance / 1609.344
         ft = session.vertical * 3.28084
         top = session.bestSpeed * 2.23694
         sec = max(0, (session.endedAt ?? .now).timeIntervalSince(session.startedAt).rounded(.down))
-        down = runs.reduce(0) { $0 + $1.sec }
+        down = session.movement?.duration ?? runs.reduce(0) { $0 + $1.sec }
         speed = (session.lastFix?.speed ?? 0) * 2.23694
     }
 }

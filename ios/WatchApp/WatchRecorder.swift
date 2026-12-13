@@ -30,6 +30,7 @@ final class WatchRecorder: NSObject, ObservableObject, @preconcurrency CLLocatio
         manager.activityType = .fitness
         manager.distanceFilter = 4
         manager.desiredAccuracy = kCLLocationAccuracyBest
+        outbox.activeSince = session?.startedAt
         if let session {
             refreshComplication(session, isRecording: false, force: true)
             status = "Resume your saved ski day."
@@ -55,6 +56,7 @@ final class WatchRecorder: NSObject, ObservableObject, @preconcurrency CLLocatio
                 return
             }
             session = current
+            outbox.activeSince = current.startedAt
             recording = true
             status = "Waiting for GPS…"
             manager.allowsBackgroundLocationUpdates = true
@@ -78,6 +80,7 @@ final class WatchRecorder: NSObject, ObservableObject, @preconcurrency CLLocatio
         manager.allowsBackgroundLocationUpdates = false
         recording = false
         session = nil
+        outbox.activeSince = nil
         if FileManager.default.fileExists(atPath: activeFile.path) {
             do { try FileManager.default.removeItem(at: activeFile) }
             catch {

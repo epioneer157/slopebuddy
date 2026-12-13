@@ -43,6 +43,9 @@ private struct WatchSkiDayView: View {
                 if !recorder.status.isEmpty { Text(recorder.status).font(.footnote) }
                 if outbox.pending > 0 {
                     Text("\(outbox.pending) awaiting iPhone sync").font(.footnote)
+                    if let date = outbox.nextPendingDate {
+                        Text(date, format: .dateTime.month().day().hour().minute()).font(.caption2)
+                    }
                     Button("Sync now", action: outbox.sync)
                     if let problem = outbox.problem { Text(problem).font(.footnote) }
                 }

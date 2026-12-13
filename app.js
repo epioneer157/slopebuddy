@@ -1,4 +1,4 @@
-const PROTOTYPE_VERSION='0.6.9';
+const PROTOTYPE_VERSION='0.7.0';
 async function refreshPrototype(force){
  if(force&&!window.confirm('Clear downloaded app files and reload? Ski history and preferences will be kept.'))return;
  try{
@@ -546,6 +546,32 @@ function SameDaySessionChoice({day,onClose,onChoose}) {
       h('button',{onClick:()=>onChoose(null)},'Start new session')));
 }
 
+function MarshallMovementMap({track=[],focused=null}) {
+  const segments=track.filter(segment=>segment.length>1);
+  const points=track.flat();
+  if(!points.length)return h('p',{className:'empty'},'Waiting for GPS movement.');
+  const origin=points[0];
+  const eastScale=111195*Math.cos(origin.latitude*Math.PI/180);
+  const project=point=>[
+    (point.longitude-origin.longitude)*eastScale,
+    (origin.latitude-point.latitude)*111195*.75-((point.elevation||0)-(origin.elevation||0))*.4,
+  ];
+  const screen=points.map(project);
+  const xs=screen.map(point=>point[0]),ys=screen.map(point=>point[1]);
+  const left=Math.min(...xs),right=Math.max(...xs),top=Math.min(...ys),bottom=Math.max(...ys);
+  const scale=Math.min(300/Math.max(right-left,12),185/Math.max(bottom-top,12));
+  const display=point=>{
+    const [x,y]=project(point);
+    return [180+(x-(left+right)/2)*scale,125+(y-(top+bottom)/2)*scale];
+  };
+  const current=display(points.at(-1));
+  return h('svg',{className:'marshall-movement-map',viewBox:'0 0 360 250',role:'img','aria-label':'Marshall Hills GPS route'},
+    ...segments.map((segment,index)=>h('polyline',{key:index,points:segment.map(point=>display(point).join(',')).join(' '),
+      fill:'none',stroke:'#ef6713',strokeWidth:4,strokeLinecap:'round',strokeLinejoin:'round',
+      opacity:focused===null||index===focused?1:.16})),
+    h('circle',{cx:current[0],cy:current[1],r:5,fill:'#0873c0',stroke:'#fff',strokeWidth:2}));
+}
+
 function SessionRuns({day,native,active=false}) {
   const [selected,setSelected]=React.useState(null);
   const resort=skiResorts[day.resort];
@@ -560,8 +586,8 @@ function SessionRuns({day,native,active=false}) {
   const groups=entries.map(run=>run.segments.map(segment=>segments.push(segment)-1));
   const focused=selected===null?null:groups[selected];
   return h('section',{className:'sugar-demo'},
-    title(resort?.name||day.match?.name||'Ski Session',active?'In progress':historyDate(day)),
-    day.resort==='marshall-hill'?h('p',{className:'resort-location-status'},'Test resort · '+(day.mi||0).toFixed(2)+' mi recorded'):
+    title(resort?.name||(day.movementMode?'Marshall Hills':day.match?.name)||'Ski Session',active?'In progress':historyDate(day)),
+    day.movementMode?h(MarshallMovementMap,{track:day.track,focused:selected}):
     hasPanorama?h(SugarPanorama,{resort:day.resort,segments,focusedSegments:focused,sourceId:day.id||day.resort,
       historyPlayback:!active,fix:active?native?.location:null,revision:native?.mapRevision,
       buddies:active&&native?.buddy?.sharing?native.buddy.roster?.skiers||[]:[]}):
@@ -569,12 +595,14 @@ function SessionRuns({day,native,active=false}) {
         !native&&h('p',{className:'resort-location-status'},'Illustrated terrain · simulated routes'),
         native?h(NativeRuns,{native,day,focusRun:selected,embedded:true}):trailMap(entries,undefined,selected)),
     entries.length?h('div',{className:'run-list sugar-run-list'},
-      ...entries.map((run,index)=>h('button',{className:'run sugar-run',key:index,
+      ...entries.map((run,index)=>h('button',{className:'run sugar-run session-run-details',key:index,
         'aria-pressed':selected===index,onClick:()=>setSelected(selected===index?null:index)},
         h('b',null,run.name),
         h('span',null,run.distance??(Number.isFinite(run.mi)?run.mi.toFixed(2)+' mi':'')),
-        h('span',null,run.speed??(Number.isFinite(run.top)?run.top.toFixed(1)+' mph':''))))):
-      h('p',{className:'empty'},active?'No completed runs yet.':'No GPS movement recorded.'));
+        h('span',null,run.speed??(Number.isFinite(run.top)?run.top.toFixed(1)+' mph':'')),
+        Number.isFinite(run.ft)&&h('span',null,Math.round(run.ft).toLocaleString()+' ft'),
+        Number.isFinite(run.sec)&&h('small',null,time(Math.floor(run.sec)))))):
+      !day.movementMode&&h('p',{className:'empty'},active?'No completed runs yet.':'No GPS movement recorded.'));
 }
 
 function SkiApp({profileId,changeProfile}){
@@ -732,12 +760,12 @@ function SkiApp({profileId,changeProfile}){
   },[dispatch,nativeUI]);
   const send=type=>dispatch({type}),set=(key,value)=>dispatch({type:'set',key,value}),b=(label,fn,cls='',disabled=false)=>h('button',{onClick:fn,className:cls,disabled},label),opts=(values,key)=>h('select',{value:s[key],onChange:e=>set(key,key==='rate'?+e.target.value:e.target.value)},...values.map(v=>h('option',{value:v,key:v},key==='rate'?v+'×':v))),stats=x=>h('div',{className:'stats'},
   tile('Top speed',x.top.toFixed(1)+' mph','speed'),
-  x.mode!=='live'&&tile('Avg downhill',avg(x).toFixed(1)+' mph','bars'),
+  x.mode!=='live'&&!x.movementMode&&tile('Avg downhill',avg(x).toFixed(1)+' mph','bars'),
   tile('Distance',x.mi.toFixed(2)+' mi','route'),
   tile('Vertical',Math.round(x.ft).toLocaleString()+' ft','mountain'),
-  x.mode!=='live'&&tile('Runs',x.runs.length,'flag'),
+  x.mode!=='live'&&!x.movementMode&&tile('Runs',x.runs.length,'flag'),
   tile('Elapsed',time(x.sec),'clock')),
-  runList=x=>x.mode==='live'?(x.track.some(segment=>segment.length>1)?null:
+  runList=x=>(x.mode==='live'||x.movementMode)?(x.track?.some(segment=>segment.length>1)?null:
     h('p',{className:'empty'},'No GPS movement recorded in the map area.')):x.runs.length?h('div',{className:'run-list'},
       ...x.runs.map((r,i)=>h('div',{className:'run',key:i},icon('route'),
         h('b',null,'Run '+(i+1)),h('span',null,r.mi.toFixed(2)+' mi'),
@@ -778,7 +806,7 @@ if(s.tab==='Simulator')v=h('div',null,h('h2',null,'Developer Tools'),h('div',{cl
     onReply:respond,onEdit:editBuddies,onFind:()=>{set('tab','BuddyMap');window.scrollTo(0,0)}});
 }else if(s.tab==='Summary'){
   v=h('div',null,title('Session Summary',d.endedAt?historyDate(d):d.date),stats(d),
-    h('h3',null,'Your tracks'),nativeUI?h(React.Fragment,null,h(NativeRuns,{native,day:d}),runList(d)):runs(d),b('Back to Home',()=>set('tab','Session'),'hot full'));
+    h('h3',null,'Your tracks'),nativeUI?h(React.Fragment,null,d.movementMode?h(MarshallMovementMap,{track:d.track}):h(NativeRuns,{native,day:d}),runList(d)):runs(d),b('Back to Home',()=>set('tab','Session'),'hot full'));
 }else if(s.tab==='RunsDay'){
   const active=s.selected==='active';
   const day=active?native?.session||s.d:historyDays.find(entry=>sessionKey(entry)===s.selected);
@@ -794,6 +822,9 @@ if(s.tab==='Simulator')v=h('div',null,h('h2',null,'Developer Tools'),h('div',{cl
       tile('Ski days',days.size,'calendar'),tile('Runs',total.runs,'flag'),
       tile('Vertical',Math.round(total.ft).toLocaleString()+' ft','mountain'),
       tile('Distance',total.mi.toFixed(2)+' mi','route')),
+    nativeUI&&h('section',{className:'watch-sync'},
+      h('button',{type:'button',onClick:()=>nativeCommand('watchCheck')},'Check Watch'),
+      native?.watchSyncStatus&&h('p',{className:'resort-location-status',role:'status'},native.watchSyncStatus)),
     native?.marshall?.watching&&h('p',{className:'resort-location-status',role:'status'},native.marshall.status),
     h('h3',null,'Sessions'),
     h('div',{className:'history-list'},
@@ -808,8 +839,8 @@ if(s.tab==='Simulator')v=h('div',null,h('h2',null,'Developer Tools'),h('div',{cl
           onClick:()=>dispatch({type:'history',session:sessionKey(day)})},
           h(HistoryThumbnail,{resort}),
           h('span',{className:'history-info'},
-            h('b',null,resort?.name||day.match?.name||'Ski Session'),
-            h('small',null,(day.mode==='live'&&!dayRuns.length?'GPS track':dayRuns.length+(dayRuns.length===1?' run':' runs'))+
+            h('b',null,resort?.name||(day.movementMode?'Marshall Hills':day.match?.name)||'Ski Session'),
+            h('small',null,((day.mode==='live'||day.movementMode)&&!dayRuns.length?'GPS track':dayRuns.length+(dayRuns.length===1?' run':' runs'))+
               ' · '+miles.toFixed(2)+' mi'+(day.example||day.mode==='demo'?' · Sample':'')),
             h('small',null,historyDate(day))),
           icon('next'));
@@ -851,6 +882,7 @@ if(s.tab==='Simulator')v=h('div',null,h('h2',null,'Developer Tools'),h('div',{cl
       resort:native.session.resort,buddies:native.buddy?.sharing?native.buddy.roster?.skiers||[]:[],onBuddies:()=>set('tab','Buddies'),
       sourceId:native.session.id,segments:panoramaSegments(native.session),fix:native.location,revision:native.mapRevision,
       example:native.session.mode==='demo'&&native.session.runs.length>0}),
+    native?.session?.movementMode&&h(MarshallMovementMap,{track:native.session.track}),
     speedGauge(d.speed),stats(d),
     b('End Session',()=>send('end'),'hot full',s.owner==='Watch'&&!s.connected),
     b(s.paused?'Resume':'Pause',()=>set('paused',!s.paused),'full session-pause',s.owner==='Watch'&&!s.connected));

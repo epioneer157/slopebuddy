@@ -72,6 +72,8 @@ struct SkiSession: Codable, Identifiable {
     private var low: SkiFix?
     private var lowElevation = Double.greatestFiniteMagnitude
     private var startNewSegment: Bool?
+    private(set) var movement: SkiRun?
+    private var startsMovementSegment: Bool?
 
     init(startedAt: Date = .now) {
         id = UUID()
@@ -79,11 +81,15 @@ struct SkiSession: Codable, Identifiable {
     }
 
     var visibleRuns: [SkiRun] { current.isRun ? runs + [current] : runs }
-    var distance: Double { visibleRuns.reduce(0) { $0 + $1.distance } }
+    var distance: Double { movement?.distance ?? visibleRuns.reduce(0) { $0 + $1.distance } }
     var vertical: Double { visibleRuns.reduce(0) { $0 + $1.vertical } }
-    var bestSpeed: Double { visibleRuns.map(\.topSpeed).max() ?? 0 }
+    var bestSpeed: Double { movement?.topSpeed ?? visibleRuns.map(\.topSpeed).max() ?? 0 }
 
     mutating func record(_ fix: SkiFix) {
+        if resort?.key == "marshall-hill" {
+            recordMovement(fix)
+            return
+        }
         guard fix.time >= startedAt, fix.accuracy > 0, fix.accuracy <= 45,
               fix.verticalAccuracy >= 0, fix.verticalAccuracy <= 35,
               fix.speed <= 50, fix.elevation.isFinite else { return }
@@ -130,7 +136,29 @@ struct SkiSession: Codable, Identifiable {
         }
     }
 
+    private mutating func recordMovement(_ fix: SkiFix) {
+        guard fix.time >= startedAt, fix.accuracy > 0, fix.accuracy <= 35,
+              fix.speed.isFinite, fix.speed <= 50, fix.elevation.isFinite else { return }
+        var track = movement ?? SkiRun()
+        var newSegment = startsMovementSegment == true
+        if let previous = track.fixes.last {
+            let elapsed = fix.time.timeIntervalSince(previous.time)
+            guard elapsed > 0 else { return }
+            newSegment = newSegment || elapsed > 45
+            if !newSegment {
+                let distance = previous.distance(to: fix)
+                guard distance >= max(3, min(10, (previous.accuracy + fix.accuracy) * 0.3)),
+                      distance <= 50 * elapsed + previous.accuracy + fix.accuracy else { return }
+            }
+        }
+        track.append(fix, elevation: fix.elevation, startsSegment: newSegment)
+        movement = track
+        startsMovementSegment = nil
+        lastFix = fix
+    }
+
     mutating func pauseTracking() {
+        startsMovementSegment = movement != nil ? true : nil
         recent.removeAll()
         startNewSegment = current.fixes.isEmpty ? nil : true
     }

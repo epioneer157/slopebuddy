@@ -3,6 +3,15 @@ import Foundation
 enum WatchTransfer {
     static let sessionID = "slopeBuddySkiSession"
     static let acknowledgment = "slopeBuddyImportedSession"
+    static let recoveryRequest = "slopeBuddyWatchRecoveryRequest"
+    static let recoveryReport = "slopeBuddyWatchRecoveryReport"
+
+    struct RecoveryReport: Codable {
+        let pending: Int
+        let archived: Int
+        let activeSince: Date?
+        let latestCompleted: Date?
+    }
 
     static func inserting(_ recording: SkiSession, into history: [SkiSession]) -> [SkiSession]? {
         guard !history.contains(where: { $0.id == recording.id }) else { return nil }

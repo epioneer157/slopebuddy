@@ -15,6 +15,7 @@ final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published private(set) var marshallWatching = false
     @Published private(set) var marshallDetected = false
     @Published private(set) var marshallStatus = ""
+    @Published private(set) var watchSyncStatus = ""
     private static let marshallPinKey = "slopebuddy.marshall-hill.pin"
 
     private lazy var marshallManager: CLLocationManager = {
@@ -26,8 +27,10 @@ final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
     }()
 
     private var startResort: Resort? {
+        if let pin = marshallPin, let fix = location,
+           abs(fix.time.timeIntervalSinceNow) < 90, isNearMarshall(fix, pin: pin) { return pin }
         if marshallWatching { return marshallDetected ? marshallPin : nil }
-        return resort
+        return resort?.key == "marshall-hill" ? nil : resort
     }
 
     var displayedResort: Resort? { session?.resort ?? startResort }
@@ -69,7 +72,9 @@ final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
             paused = stored.active != nil && stored.paused == true
         }
         if let data = UserDefaults.standard.data(forKey: Self.marshallPinKey) {
-            marshallPin = try? JSONDecoder().decode(Resort.self, from: data)
+            if let saved = try? JSONDecoder().decode(Resort.self, from: data) {
+                marshallPin = Self.marshallHills(latitude: saved.latitude, longitude: saved.longitude)
+            }
         }
         manager.delegate = self
         manager.activityType = .fitness
@@ -81,7 +86,13 @@ final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
 
     func receiveWatchRecordings() {
         guard watchReceiver == nil else { return }
-        watchReceiver = WatchReceiver { [weak self] in self?.importWatchSession($0) ?? false }
+        watchReceiver = WatchReceiver(importSession: { [weak self] in self?.importWatchSession($0) ?? false },
+            report: { [weak self] in self?.watchSyncStatus = $0 })
+    }
+
+    func checkWatchRecordings() {
+        receiveWatchRecordings()
+        watchReceiver?.requestSessions()
     }
 
     private func importWatchSession(_ recording: SkiSession) -> Bool {
@@ -89,6 +100,8 @@ final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
         do {
             try write(Store(active: session, history: updated, paused: paused))
             history = updated
+            let date = (recording.endedAt ?? recording.startedAt).formatted(date: .abbreviated, time: .shortened)
+            watchSyncStatus = "Imported Watch session from \(date)."
             return true
         } catch {
             recordingStatus = "Could not import the Watch recording. It is still saved on your Watch."
@@ -121,18 +134,28 @@ final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
         return true
     }
 
+    private static func marshallHills(latitude: Double, longitude: Double) -> Resort {
+        Resort(name: "Marshall Hills", latitude: latitude, longitude: longitude, radius: 250, key: "marshall-hill")
+    }
+
+    private func isNearMarshall(_ fix: SkiFix, pin: Resort) -> Bool {
+        guard fix.accuracy <= 65 else { return false }
+        return CLLocation(latitude: fix.latitude, longitude: fix.longitude)
+            .distance(from: CLLocation(latitude: pin.latitude, longitude: pin.longitude)) <= pin.radius
+    }
+
     func saveMarshallPin(latitude: Double, longitude: Double) {
         guard CLLocationCoordinate2DIsValid(.init(latitude: latitude, longitude: longitude)),
               (35.9...36.6).contains(latitude), (-83.0 ... -82.0).contains(longitude) else {
             marshallStatus = "Enter a latitude and negative longitude near Jonesborough."
             return
         }
-        let pin = Resort(name: "Marshall Hill", latitude: latitude, longitude: longitude, radius: 250, key: "marshall-hill")
+        let pin = Self.marshallHills(latitude: latitude, longitude: longitude)
         guard let data = try? JSONEncoder().encode(pin) else { return }
         UserDefaults.standard.set(data, forKey: Self.marshallPinKey)
         marshallPin = pin
         marshallDetected = false
-        marshallStatus = "Marshall Hill pin saved on this iPhone."
+        marshallStatus = "Marshall Hills saved on this iPhone."
     }
 
     func toggleMarshallTest() {
@@ -154,7 +177,7 @@ final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
         guard marshallWatching else { return }
         switch marshallManager.authorizationStatus {
         case .authorizedAlways, .authorizedWhenInUse:
-            marshallStatus = "Waiting for a GPS fix near Marshall Hill…"
+            marshallStatus = "Waiting for a GPS fix near Marshall Hills…"
             marshallManager.startUpdatingLocation()
         case .notDetermined:
             marshallManager.requestWhenInUseAuthorization()
@@ -177,8 +200,8 @@ final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
             marshallDetected = detected
             if detected, session != nil, session?.resort == nil { choose(pin) }
         }
-        let status = detected ? "Marshall Hill detected · Test resort" :
-            "Marshall Hill not detected · \(Int(distance.rounded())) m away"
+        let status = detected ? "Marshall Hills detected" :
+            "Marshall Hills not detected · \(Int(distance.rounded())) m away"
         if marshallStatus != status { marshallStatus = status }
     }
 
@@ -303,10 +326,14 @@ final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
         for item in locations.sorted(by: { $0.timestamp < $1.timestamp }) {
             guard let fix = skiFix(item) else { continue }
             if fix.time >= (location?.time ?? .distantPast) { location = fix }
+            if let pin = marshallPin, isNearMarshall(fix, pin: pin),
+               session?.resort == nil, resort?.id != pin.id || session != nil {
+                choose(pin)
+            }
             if session != nil, !paused { session?.record(fix) }
             if !marshallWatching, locating || resort == nil && fix.time.timeIntervalSince(lastDetection) >= 20 {
                 lastDetection = fix.time
-                candidates = Resort.nearby(fix)
+                candidates = marshallPin.flatMap { isNearMarshall(fix, pin: $0) ? [$0] : nil } ?? Resort.nearby(fix)
                 if candidates.count == 1, let match = candidates.first { choose(match) }
                 if session == nil, candidates.isEmpty { recordingStatus = "No ski resort matched this location." }
                 locating = false

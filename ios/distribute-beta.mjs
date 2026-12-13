@@ -52,7 +52,7 @@ async function assign(group) {
 await assign(fieldTest);
 console.log("Verified build "+buildNumber+" in SlopeBuddy Field Test.");
 const notes=requireOK(await request("builds/"+build.id+"/betaBuildLocalizations"),"Read test notes");
-const watchNotes="Open Runs to find your saved sessions alongside the Sugar and Beech examples. Tap a run to fade the other tracks. Start another session at the same resort the same day to try Continue last session. In Profile, save a Marshall Hill test pin and start the GPS test. Update on a paired iPhone and Watch to check that the Watch companion and complications remain available.";
+const watchNotes="Open Runs and tap Check Watch to request a report and recover saved Watch sessions. Tap a run to check distance, top speed, vertical, and duration. Save the Marshall Hills pin in Profile and start a session there to verify flat-ground GPS movement appears during recording and in Runs.";
 const whatToTest=watchInternal ? watchNotes : "In Buddies, add a friend with a one-time invitation, verify the saved group, and try live locations during a ski session.";
 if(!notes.data.some(entry=>entry.attributes.locale.toLowerCase()==="en-us")){
   requireOK(await request("betaBuildLocalizations",{data:{type:"betaBuildLocalizations",attributes:{locale:"en-US",whatsNew:whatToTest},relationships:{build:{data:{type:"builds",id:build.id}}}}}),"Set beta test notes");
