@@ -29,7 +29,6 @@ const iconPaths = {
   clock: 'M12 22a10 10 0 100-20 10 10 0 000 20zm0-16v6l4 2',
   user: 'M12 12a4 4 0 100-8 4 4 0 000 8zm-7 9v-2a5 5 0 015-5h4a5 5 0 015 5v2',
   buddies: 'M9 11a3 3 0 100-6 3 3 0 000 6zm-6 9v-2a4 4 0 014-4h4a4 4 0 014 4v2m1-15a3 3 0 010 6m2 3a4 4 0 013 4v2',
-  downhill: 'M2 20 9 5l11 15H2m10-15 8 10m-5 0h5v-5',
   plus: 'M12 5v14M5 12h14',
   back: 'M15 5l-7 7 7 7',
   mountain: 'M2 20L9 8l4 6 4-10 5 16M7 12l2 2 2-2m4-3 2 2 2-2',
@@ -787,7 +786,7 @@ function SkiApp({profileId,changeProfile}){
   tile('Top speed',x.top.toFixed(1)+' mph','speed'),
   x.mode!=='live'&&!x.movementMode&&tile('Avg downhill',avg(x).toFixed(1)+' mph','bars'),
   tile('Distance',x.mi.toFixed(2)+' mi','route'),
-  tile('Vertical',Math.round(x.ft).toLocaleString()+' ft','downhill'),
+  tile('Vertical',Math.round(x.ft).toLocaleString()+' ft','session'),
   x.mode!=='live'&&!x.movementMode&&tile('Runs',x.runs.length,'route'),
   tile('Elapsed',time(x.sec),'clock'));
 const welcome=s.open&&!s.active&&s.tab==='Session';
@@ -869,7 +868,7 @@ if(s.tab==='Simulator')v=h('div',null,h('h2',null,'Developer Tools'),h('div',{cl
     h('div',{className:'welcome-content'},
       h('h1',null,'Track, Analyze,',h('br'),'Relive Your Ski Days'),
       h('div',{className:'welcome-features'},
-        ...[['route','Runs'],['speed','Speed'],['downhill','Vertical'],['pin','Maps']].map(([symbol,label])=>
+        ...[['route','Runs'],['speed','Speed'],['session','Vertical'],['pin','Maps']].map(([symbol,label])=>
           h('div',{className:'welcome-feature',key:label},icon(symbol),label))),
       b([h('span',{key:'icon'},icon('play')),'Start Ski Session'],
         chooseSession,'hot welcome-start'),
