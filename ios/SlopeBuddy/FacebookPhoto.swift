@@ -24,7 +24,7 @@ final class FacebookPhoto {
             Task { @MainActor in
                 guard let self else { return }
                 defer {
-                    login.logOut()
+                    self.login.logOut()
                     Profile.current = nil
                 }
                 switch result {
