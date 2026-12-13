@@ -21,7 +21,15 @@ struct SlopeBuddyApp: App {
         WindowGroup {
             PrototypeView(invitation: invitation, recorder: appDelegate.recorder)
                 .onOpenURL { url in
-                    guard url.scheme == "slopebuddy", url.host == "invite",
+                    guard url.scheme == "slopebuddy" else { return }
+                    if url.host == "test-resort", let fragment = url.fragment {
+                        let pin = fragment.split(separator: ",").compactMap { Double($0) }
+                        if pin.count == 2 {
+                            appDelegate.recorder.saveMarshallPin(latitude: pin[0], longitude: pin[1])
+                        }
+                        return
+                    }
+                    guard url.host == "invite",
                           let code = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?
                             .first(where: { $0.name == "code" })?.value else { return }
                     invitation = PrototypeView.SlopeInvitation(code: code)

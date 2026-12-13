@@ -7,7 +7,7 @@ const mapTargetOrigin=mapOrigin==='null'?'*':mapOrigin;
 if (sugarSessionView) {
   document.documentElement.classList.add('session-map');
   window.addEventListener('message', event => {
-    if ((location.protocol==='slopebuddy:'?!['null','slopebuddy://app'].includes(event.origin):event.origin!==mapOrigin) || event.source !== window.parent ||
+    if (event.origin !== mapOrigin || event.source !== window.parent ||
       event.data?.type !== 'slope-session-map') return;
     sugarSessionUpdates.push(event.data);
     window.dispatchEvent(new Event('slope-map-update'));
@@ -23,6 +23,7 @@ class SugarSessionTrack {
     this.buddies=[];
     this.demoStart=null;
     this.historyBuddies=null;
+    this.focusedSegments=null;
     this.example=false;
     this.localSample=false;
     this.latest=null;
@@ -62,6 +63,7 @@ class SugarSessionTrack {
   }
 
   receive(message) {
+    this.focusedSegments=Array.isArray(message.focusedSegments)?new Set(message.focusedSegments):null;
     if (message.reset) {
       this.routeKey=null;
       this.segments = [];
@@ -101,7 +103,7 @@ class SugarSessionTrack {
     const label=this.historyBuddies?
       (this.pointCount>1?'Saved GPS track with simulated buddies Alex and Sam':'Simulated buddies Alex and Sam'):
       this.example?'Sample GPS track with You, Alex and Sam':
-      [this.pointCount>1&&'GPS track',this.position&&'current position'].filter(Boolean).join(' and ');
+      [this.pointCount>1&&(this.focusedSegments?'GPS track with selected run highlighted':'GPS track'),this.position&&'current position'].filter(Boolean).join(' and ');
     this.canvas.setAttribute('aria-hidden',String(!label));
     if(label)this.canvas.setAttribute('aria-label',label);
   }
@@ -194,29 +196,40 @@ class SugarSessionTrack {
     const signature=matrix.join(',')+':'+width+':'+height+':'+this.pointCount;
     if(this.routeKey!==signature){
       this.routeKey=signature;
-      this.route=new Path2D();
-      for(const segment of this.segments){
+      this.routes=this.segments.map(segment=>{
+        const route=new Path2D();
         let connected=false;
-        for(const point of segment){
+        for(const point of segment||[]){
           if(!point||hidden(point)){
             connected=false;
             continue;
           }
           const [x,y]=project(point);
-          if(connected)this.route.lineTo(x,y);
-          else this.route.moveTo(x,y);
+          if(connected)route.lineTo(x,y);
+          else route.moveTo(x,y);
           connected=true;
         }
-      }
+        return route;
+      });
     }
     ctx.lineCap='round';
     ctx.lineJoin='round';
-    ctx.strokeStyle='#fff';
-    ctx.lineWidth=7;
-    ctx.stroke(this.route);
-    ctx.strokeStyle='#ea5611';
-    ctx.lineWidth=4;
-    ctx.stroke(this.route);
+    const stroke=(route,alpha)=>{
+      ctx.globalAlpha=alpha;
+      ctx.strokeStyle='#fff';
+      ctx.lineWidth=7;
+      ctx.stroke(route);
+      ctx.strokeStyle='#ea5611';
+      ctx.lineWidth=4;
+      ctx.stroke(route);
+    };
+    if(this.focusedSegments){
+      this.routes.forEach((route,index)=>{if(!this.focusedSegments.has(index))stroke(route,.16)});
+      this.routes.forEach((route,index)=>{if(this.focusedSegments.has(index))stroke(route,1)});
+    }else{
+      this.routes.forEach(route=>stroke(route,1));
+    }
+    ctx.globalAlpha=1;
 
     for(const [index,{name,point,own,safety}] of this.pins(now).entries()){
       const [x,y]=project(point);

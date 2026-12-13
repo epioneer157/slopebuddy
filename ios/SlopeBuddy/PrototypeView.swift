@@ -129,7 +129,10 @@ struct PrototypeView: UIViewRepresentable {
             let value = Snapshot(
                 session: recorder.session.map(Day.init),
                 history: recorder.history.map(Day.init),
-                resort: recorder.resort, candidates: recorder.candidates, location: recorder.location.map(BuddyLocation.init),
+                continuableSession: recorder.continuableSession.map(Day.init),
+                marshall: MarshallTest(pin: recorder.marshallPin, watching: recorder.marshallWatching,
+                    detected: recorder.marshallDetected, status: recorder.marshallStatus),
+                resort: recorder.displayedResort, candidates: recorder.candidates, location: recorder.location.map(BuddyLocation.init),
                 paused: recorder.paused, status: recorder.recordingStatus,
                 buddy: BuddyState(configured: buddies.configured, hasIdentity: buddies.hasIdentity,
                     roster: buddies.roster, selectedGroup: buddies.selectedGroup, pendingCode: buddies.pendingCode, inviter: buddies.inviter, joinOnOpen: buddies.joinOnOpen,
@@ -152,7 +155,16 @@ struct PrototypeView: UIViewRepresentable {
                 ready = true
                 activate(UIApplication.shared.applicationState == .active)
                 pushSnapshot()
-            case "start": recorder.start(); setSharing(text == "buddies")
+            case "start":
+                let id = (body["resumeId"] as? String).flatMap(UUID.init(uuidString:))
+                if recorder.start(resuming: id) {
+                    setSharing(text == "buddies" && !recorder.marshallWatching)
+                }
+            case "marshallPin":
+                if let latitude = body["latitude"] as? Double, let longitude = body["longitude"] as? Double {
+                    recorder.saveMarshallPin(latitude: latitude, longitude: longitude)
+                }
+            case "marshallToggle": recorder.toggleMarshallTest()
             case "end": setSharing(false); recorder.end()
             case "pause":
                 recorder.togglePause()
@@ -281,6 +293,8 @@ private struct Snapshot: Encodable {
     let sessionPanorama = true
     let session: Day?
     let history: [Day]
+    let continuableSession: Day?
+    let marshall: MarshallTest
     let resort: Resort?
     let candidates: [Resort]
     let location: BuddyLocation?
@@ -289,6 +303,13 @@ private struct Snapshot: Encodable {
     let buddy: BuddyState
     let officialMapDate: Date?
     let officialMapFailed: Bool
+}
+
+private struct MarshallTest: Encodable {
+    let pin: Resort?
+    let watching: Bool
+    let detected: Bool
+    let status: String
 }
 
 private struct BuddyState: Encodable {

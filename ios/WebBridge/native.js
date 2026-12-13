@@ -208,13 +208,37 @@ function BuddyPin({member,ownLocation,onFound,busy}) {
           onClick:()=>onFound(member)},'Found You')));
 }
 
-function NativeProfile() {
+function NativeProfile({native,active}) {
+  const [latitude,setLatitude]=React.useState('');
+  const [longitude,setLongitude]=React.useState('');
+  const marshall=native?.marshall;
+  const hasPin=!!marshall?.pin;
+  React.useEffect(()=>{
+    if(!marshall?.pin)return;
+    setLatitude(String(marshall.pin.latitude));
+    setLongitude(String(marshall.pin.longitude));
+  },[marshall?.pin?.latitude,marshall?.pin?.longitude]);
+  function savePin(event) {
+    event.preventDefault();
+    nativeCommand('marshallPin',undefined,{latitude:Number(latitude),longitude:Number(longitude)});
+  }
   return h('div',null,title('Profile'),
     h('div',{className:'panel preferences'},h('div',{className:'line'},
-      h('span',null,icon('phone'),'Recording device'),h('b',null,'iPhone'))));
+      h('span',null,icon('phone'),'Recording device'),h('b',null,'iPhone'))),
+    h('section',{className:'panel preferences marshall-controls','aria-label':'Marshall Hill GPS test'},
+      h('h3',null,'Marshall Hill GPS test'),
+      h('form',{onSubmit:savePin},
+        h('label',null,'Latitude',h('input',{type:'number',inputMode:'decimal',step:'any',
+          value:latitude,required:true,onChange:event=>setLatitude(event.target.value)})),
+        h('label',null,'Longitude',h('input',{type:'number',inputMode:'decimal',step:'any',
+          value:longitude,required:true,onChange:event=>setLongitude(event.target.value)})),
+        h('button',{type:'submit',disabled:active},'Save test pin')),
+      h('button',{type:'button',className:'full',disabled:!hasPin||active,'aria-pressed':!!marshall?.watching,
+        onClick:()=>nativeCommand('marshallToggle')},marshall?.watching?'Stop GPS test':'Start GPS test'),
+      h('p',{role:'status',className:'resort-location-status'},marshall?.status||'Set a test pin on this iPhone.')));
 }
 
-function NativeRuns({native,day,findBuddies=false,historyPlayback=false}) {
+function NativeRuns({native,day,findBuddies=false,historyPlayback=false,focusRun=null,embedded=false}) {
   const pastDay=!findBuddies&&!!day?.endedAt;
   const buddies=!pastDay&&native?.buddy?.sharing?native.buddy.roster?.skiers||[]:[];
   const demoDay=day||native?.session;
@@ -226,19 +250,20 @@ function NativeRuns({native,day,findBuddies=false,historyPlayback=false}) {
     (!native?.previewResort&&coordinate?{...coordinate,radius:1400,name:'Terrain Map'}:null);
   const resort=match?skiResorts[match.key]:skiResorts[native?.previewResort||'sugar'];
   if(findBuddies&&!match)return null;
+  if(match?.key==='marshall-hill')return null;
   const fixes=run=>run.segments?.flat()||run.points||[];
   const features=[...runs.flatMap(fixes),...buddies.map(member=>member.location),...(ownLocation?[ownLocation]:[])];
   const alignment=terrainAlignment(match?.key,(findBuddies?native?.session:day)?.runs||[]);
   const art=resort===skiResorts.sugar?resort.terrain:undefined;
-  const nativeMap={match,coordinate:ownLocation,buddies,buddy:native?.buddy,runs,findBuddies,features,art,alignment,
+  const nativeMap={match,coordinate:ownLocation,buddies,buddy:native?.buddy,runs,findBuddies,features,art,alignment,focusRun,
     previewTrack:!findBuddies&&day?.track,sessionId:native?.session?.id,mapRevision:native?.mapRevision,example,
     officialMapDate:resort===skiResorts.sugar?native?.officialMapDate:undefined,
     officialMapFailed:native?.officialMapFailed};
   if(resort){
-    return h(ResortRuns,{key:match?.key||resort.name,resort,day:day?.endedAt?day:undefined,detected:true,historyPlayback,
+    return h(ResortRuns,{key:match?.key||resort.name,resort,day:day?.endedAt?day:undefined,detected:true,historyPlayback,embedded,
       nativeMap:match?nativeMap:undefined});
   }
-  return h('section',null,!findBuddies&&title('Trail Map & Runs',match.name),
+  return h('section',null,!findBuddies&&!embedded&&title('Trail Map & Runs',match.name),
     h('h3',{className:'terrain-map-title'},'Terrain Map'),
     h('figure',{className:'trail-map'},
       h(MapViewer,{label:'Terrain Map',rotatable:true,aspect:1.5},h(NativeTerrainImage,nativeMap)),
@@ -500,10 +525,10 @@ function nativeOfficialProjection(key) {
   };
 }
 
-function nativeRunTracks(runs, project, scale=1) {
-  return runs.map((run,index)=>{
+function nativeRunTracks(runs, project, scale=1, focusRun=null) {
+  const draw=(run,index)=>{
     const tracks=[];
-    for(const segment of run.segments){
+    for(const segment of run.segments||(run.points?[run.points]:[])){
       let points=[];
       for(const fix of segment){
         const point=project(fix);
@@ -515,11 +540,14 @@ function nativeRunTracks(runs, project, scale=1) {
       }
       if(points.length>=2)tracks.push(points);
     }
-    return h('g',{key:index,fill:'none',strokeLinecap:'round',strokeLinejoin:'round'},
+    return h('g',{key:index,fill:'none',strokeLinecap:'round',strokeLinejoin:'round',opacity:focusRun===null||focusRun===index?1:.16},
       ...tracks.map((points,part)=>h('g',{key:part},
         h('polyline',{points:points.join(' '),stroke:'white',strokeWidth:6*scale}),
         h('polyline',{points:points.join(' '),stroke:['#116abc','#7846b4','#e85813'][index%3],strokeWidth:3.5*scale}))));
-  });
+  };
+  const layers=runs.map(draw);
+  if(focusRun!==null&&layers[focusRun])layers.push(...layers.splice(focusRun,1));
+  return layers;
 }
 
 function useTerrainTiles(tileURLs) {
@@ -555,7 +583,7 @@ function useTerrainTiles(tileURLs) {
   return tileURLs!==''&&loaded===tileURLs;
 }
 
-function NativeTerrainImage({match,coordinate,buddies=[],buddy,runs=[],features=[],art,alignment}) {
+function NativeTerrainImage({match,coordinate,buddies=[],buddy,runs=[],features=[],art,alignment,focusRun=null}) {
   const [found,setFound]=React.useState(null);
   const [size,setSize]=React.useState({width:360,height:240});
   const surface=React.useRef(null);
@@ -580,7 +608,7 @@ function NativeTerrainImage({match,coordinate,buddies=[],buddy,runs=[],features=
       {longitude:-81.879,latitude:36.135},{longitude:-81.855,latitude:36.135})}):
       tileMap.images.map((tile,index)=>h('img',{key:tile.url+':'+index,src:tile.url,alt:'',draggable:false,style:tile.style})),
     h('svg',{viewBox:'0 0 400 266.667','aria-hidden':true},
-      ...nativeRunTracks(runs,project),
+      ...nativeRunTracks(runs,project,1,focusRun),
       own&&insideTerrain(own)&&h('circle',{cx:own.x,cy:own.y,r:5,fill:'#076fc6',stroke:'#fff',strokeWidth:2})),
     ...markers.map(member=>h(BuddyPin,{key:member.id,member,ownLocation:coordinate,
       onFound:setFound,busy:buddy?.busy})),

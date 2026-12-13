@@ -67,6 +67,7 @@
 .panorama-expanded .panorama-expand { top:max(8px, env(safe-area-inset-top)); }
 html:has(.panorama-expanded) { overflow:hidden; }
 
-.map-resorts { display:flex; gap:.5rem; margin-bottom:10px; }
-.map-resorts button { flex:1; min-height:44px; }
-.map-resorts button[aria-pressed="true"] { background:#075887;color:white; }
+.marshall-controls form { display:flex; flex-wrap:wrap; align-items:end; gap:8px; }
+.marshall-controls label { display:grid; flex:1 1 100px; min-width:0; gap:4px; }
+.marshall-controls input { width:100%; min-height:44px; }
+.marshall-controls [role="status"] { margin-bottom:0; }
