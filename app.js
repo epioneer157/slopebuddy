@@ -1,4 +1,4 @@
-const PROTOTYPE_VERSION='0.6.1';
+const PROTOTYPE_VERSION='0.6.2';
 async function refreshPrototype(force){
  if(force&&!window.confirm('Clear downloaded app files and reload? Ski history and preferences will be kept.'))return;
  try{
@@ -18,7 +18,8 @@ const iconPaths = {
   next: 'M9 5l7 7-7 7',
   expand: 'M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5',
   close: 'M6 6l12 12M18 6 6 18',
-  skier: 'M16.6 6.5a1.9 1.9 0 1 0 0-3.8 1.9 1.9 0 0 0 0 3.8ZM7.7 8.4l3.6-1.2 3.5 2 3.7.2M11.3 7.2l-2.8 5.1 4.9 2.6-2 3.4m-2.9-6L6 15.8m12.5-6.4 2.4 6.1M3 17.3l13.4 4.2c1.9.6 3.8.3 5.1-.8',
+  skier: 'M17 4a1.5 1.5 0 11-3 0 1.5 1.5 0 013 0zM4 16l6-2 2-4m-5 0 4-3 4 4 4-1m-7 0 4 5-3 4M2 20l18 2 2-2M4 13l17 5',
+  session: 'M2.5 19.5 8 10l3 4.1L16 5l5.5 10M13.7 9.2l2.3 1.7 1.7-1.5M9.5 19.5h4a1.5 1.5 0 0 0 0-3 1.5 1.5 0 0 1 0-3h1.8',
   speed: 'M4 18a9 9 0 1116 0m-8-5 4-5m-4 5h.01',
   bars: 'M4 20v-5h3v5zm6 0V9h3v11zm6 0V4h3v16z',
   pin: 'M19 9c0 5-7 11-7 11S5 14 5 9a7 7 0 1114 0zm-7-2a2 2 0 100 4 2 2 0 000-4z',
@@ -513,7 +514,7 @@ function SugarPanorama({resort='sugar',segments=[],fix=null,buddies=[],revision=
   },[expanded,onBuddies]);
   return h('section',{className:'session-panorama'+(expanded?' panorama-expanded':''),
     'aria-label':mapName},
-    h('iframe',{ref:frame,src:'map-study/index.html?session=1&rev=9&resort='+resort+(allowSample?'&sample=1':''),title:mapName,
+    h('iframe',{ref:frame,src:'map-study/index.html?session=1&rev=10&resort='+resort+(allowSample?'&sample=1':''),title:mapName,
       onLoad:()=>sendMap(true)}),
     h('button',{type:'button',ref:opener,className:'panorama-expand',
       'aria-label':expanded?'Close full-screen map':'Expand map','aria-expanded':expanded,
@@ -804,7 +805,7 @@ if(s.tab==='Simulator')v=h('div',null,h('h2',null,'Developer Tools'),h('div',{cl
 
 const recording=s.active&&s.tab==='Session';
 const currentTab={HistoryDay:'History',BuddyMap:'Runs'}[s.tab]||s.tab;
-const tabs=[['Session','skier'],['Runs','route'],['Buddies','buddies'],['History','clock'],['Profile','user']];
+const tabs=[['Session','session'],['Runs','route'],['Buddies','buddies'],['History','clock'],['Profile','user']];
 return h('div',{className:welcome?'welcome-shell':'app-shell'+(recording?' recording-shell':'')},
   !welcome&&h('header',{className:'app-header'},brand()),
   h('main',{className:recording?'dark':''},v,buddyMessage&&h('p',{role:'status',className:'resort-location-status'},buddyMessage)),
