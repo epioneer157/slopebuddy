@@ -90,9 +90,9 @@ final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
             report: { [weak self] in self?.watchSyncStatus = $0 })
     }
 
-    func checkWatchRecordings() {
+    func recoverWatchSessionsAutomatically() {
         receiveWatchRecordings()
-        watchReceiver?.requestSessions()
+        watchReceiver?.requestSessionsAutomatically()
     }
 
     private func importWatchSession(_ recording: SkiSession) -> Bool {

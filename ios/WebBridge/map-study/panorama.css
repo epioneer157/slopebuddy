@@ -147,3 +147,4 @@ html.standalone-expanded { overflow:hidden; }
 #map-people li { display:flex; gap:8px; align-items:center; padding:5px 0;font-size:.92rem; }
 #map-people i { width:11px;height:11px; border-radius:50%;background:var(--person); }
 #map-people form { display:inline; }
+.map-buddies[hidden] { display:none; }

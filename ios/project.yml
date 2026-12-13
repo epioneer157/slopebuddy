@@ -31,6 +31,7 @@ targets:
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         ITSAppUsesNonExemptEncryption: false
         NSLocationWhenInUseUsageDescription: SlopeBuddy records ski runs when you start a session and uses your location to identify the resort.
+        NSCameraUsageDescription: SlopeBuddy uses the camera to scan buddy invitation QR codes.
         UIBackgroundModes: [location]
         UILaunchScreen: {}
         UIApplicationSupportsIndirectInputEvents: true

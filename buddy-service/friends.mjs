@@ -5,6 +5,14 @@ const fail = status => json({error:status}, status);
 const newSecret = () => crypto.randomUUID()+"."+crypto.randomUUID();
 const hash = async input => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(input))),byte=>byte.toString(16).padStart(2,"0")).join("");
 const nameOf = value => typeof value === "string" ? value.trim().slice(0,40) : "";
+const facebookPhoto = value => {
+  if(typeof value!=="string"||value.length>1500)return null;
+  try {
+    const url=new URL(value),host=url.hostname;
+    return url.protocol==="https:"&&!url.username&&!url.password&&!url.port&&
+      (host==="fbcdn.net"||host.endsWith(".fbcdn.net")||host==="scontent.xx.fbcdn.net")?url.href:null;
+  } catch { return null; }
+};
 const now = () => Date.now()/1000;
 const ttl = 300;
 const liveFix = 90;
@@ -16,6 +24,7 @@ export class SkiFriends {
     this.storage=state.storage;
     this.sql=state.storage.sql;
     this.sql.exec("CREATE TABLE IF NOT EXISTS profiles(id TEXT PRIMARY KEY, token TEXT UNIQUE, name TEXT NOT NULL)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS profile_photos(id TEXT PRIMARY KEY, url TEXT NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS invites(id TEXT PRIMARY KEY, token TEXT UNIQUE, sender TEXT, name TEXT, expires REAL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS friends(a TEXT,b TEXT,PRIMARY KEY(a,b))");
     this.sql.exec("CREATE TABLE IF NOT EXISTS locations(id TEXT PRIMARY KEY,latitude REAL,longitude REAL,time REAL,accuracy REAL)");
@@ -51,6 +60,17 @@ export class SkiFriends {
     if(!me)return fail(403);
     const id=me.id;
     if(action==="status")return json(this.snapshot(me));
+    if(action==="profile"){
+      const name=nameOf(body.name);
+      const photo=facebookPhoto(body.facebookPhoto);
+      if(!name||(body.facebookPhoto&&!photo))return fail(400);
+      this.storage.transactionSync(()=>{
+        this.sql.exec("UPDATE profiles SET name=? WHERE id=?",name,id);
+        if(photo)this.sql.exec("INSERT OR REPLACE INTO profile_photos VALUES (?,?)",id,photo);
+        else this.sql.exec("DELETE FROM profile_photos WHERE id=?",id);
+      });
+      return json(this.snapshot({id,name}));
+    }
     if(action==="invite"){
       const name=nameOf(body.name);
       if(!name)return fail(400);
@@ -150,7 +170,7 @@ export class SkiFriends {
 
   snapshot(me) {
     const id=me.id;
-    const list=this.rows("SELECT profiles.id,profiles.name FROM friends JOIN profiles ON profiles.id=CASE WHEN a=? THEN b ELSE a END WHERE a=? OR b=?",id,id,id);
+    const list=this.rows("SELECT profiles.id,profiles.name,profile_photos.url AS facebookPhoto FROM friends JOIN profiles ON profiles.id=CASE WHEN a=? THEN b ELSE a END LEFT JOIN profile_photos ON profile_photos.id=profiles.id WHERE a=? OR b=?",id,id,id);
     const groups=this.rows("SELECT DISTINCT profiles.id,profiles.name FROM ski_groups JOIN profiles ON profiles.id=host WHERE host=? OR guest=? ORDER BY host=? DESC,profiles.name",id,id,id);
     const host=this.liveGroup(id,ttl);
     const own=this.rows("SELECT status,incident,found_by AS foundBy,found_at AS foundAt,dismissed FROM ski_safety WHERE id=?",id)[0];
@@ -165,8 +185,8 @@ export class SkiFriends {
         AND (profiles.id=? OR profiles.id IN (SELECT guest FROM ski_groups WHERE host=?))`,host,id,now()-ttl,host,host)
         .map(({id,name,time,latitude,longitude,accuracy,speed,elevation,safety,incident,foundBy})=>
           ({id,name,status:"accepted",safety:safety||"ok",incident,foundBy,location:{time,latitude,longitude,accuracy,speed,elevation}})):[];
-    return {name:me.name,groups,skiers,safety:host&&own?this.rows("SELECT status FROM ski_safety WHERE id=? AND host=?",id,host)[0]?.status||"ok":"ok",receipt,members:[
-      ...list.map(({id,name})=>({id,name,status:"accepted",location:null})),
+    return {name:me.name,facebookPhoto:this.rows("SELECT url FROM profile_photos WHERE id=?",id)[0]?.url,groups,skiers,safety:host&&own?this.rows("SELECT status FROM ski_safety WHERE id=? AND host=?",id,host)[0]?.status||"ok":"ok",receipt,members:[
+      ...list.map(({id,name,facebookPhoto})=>({id,name,facebookPhoto,status:"accepted",location:null})),
       ...this.rows("SELECT id,name,'invited' AS status FROM invites WHERE sender=? AND expires>?",id,now())
     ]};
   }
@@ -181,5 +201,5 @@ export class SkiFriends {
 }
 
 export function invitationPage() {
-  return new Response(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SlopeBuddy invitation</title><style>body{font:18px system-ui;max-width:30rem;margin:3rem auto;padding:1rem;color:#071b36;background:#e9f5fc}a,button{display:block;margin-top:1rem;padding:.7rem;text-align:center;border:0;border-radius:.7rem;background:#ff6805;color:white;font:inherit;font-weight:700}input{width:95%;padding:.5rem}</style><h1>SlopeBuddy invitation</h1><p>Join the friends list on an iPhone with SlopeBuddy installed. You may be asked for your name the first time.</p><a id="open" hidden>Join in SlopeBuddy</a><p>If the app doesn’t open, copy the code and paste it into Buddies.</p><input id="code" readonly aria-label="Invitation code"><button id="copy">Copy code</button><output id="feedback"></output><script>const code=location.hash.slice(1);if(/^[a-f0-9.-]{73}$/i.test(code)){document.querySelector('#code').value=code;const open=document.querySelector('#open');open.href='slopebuddy://invite?code='+encodeURIComponent(code);open.hidden=false;document.querySelector('#copy').onclick=async()=>{try{await navigator.clipboard.writeText(code);document.querySelector('#feedback').textContent='Copied.'}catch{document.querySelector('#code').select()}}}</script></html>`,{headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store","Referrer-Policy":"no-referrer"}});
+  return new Response(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SlopeBuddy invitation</title><style>body{font:18px system-ui;max-width:30rem;margin:3rem auto;padding:1rem;color:#071b36;background:#e9f5fc}a,button{display:block;margin-top:1rem;padding:.7rem;text-align:center;border:0;border-radius:.7rem;background:#ff6805;color:white;font:inherit;font-weight:700}input{width:95%;padding:.5rem}</style><h1>SlopeBuddy invitation</h1><p>Join the friends list on an iPhone with SlopeBuddy installed. You may be asked for your name the first time.</p><a id="open" hidden>Join in SlopeBuddy</a><p>If the app doesn’t open, copy the code and paste it into Buddies → Add buddies → Scan QR.</p><input id="code" readonly aria-label="Invitation code"><button id="copy">Copy code</button><output id="feedback"></output><script>const code=location.hash.slice(1);if(/^[a-f0-9.-]{73}$/i.test(code)){document.querySelector('#code').value=code;const open=document.querySelector('#open');open.href='slopebuddy://invite?code='+encodeURIComponent(code);open.hidden=false;document.querySelector('#copy').onclick=async()=>{try{await navigator.clipboard.writeText(code);document.querySelector('#feedback').textContent='Copied.'}catch{document.querySelector('#code').select()}}}</script></html>`,{headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store","Referrer-Policy":"no-referrer"}});
 }

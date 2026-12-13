@@ -1,4 +1,4 @@
-const PROTOTYPE_VERSION='0.7.1';
+const PROTOTYPE_VERSION='0.8.0';
 async function refreshPrototype(force){
  if(force&&!window.confirm('Clear downloaded app files and reload? Ski history and preferences will be kept.'))return;
  try{
@@ -27,6 +27,9 @@ const iconPaths = {
   clock: 'M12 22a10 10 0 100-20 10 10 0 000 20zm0-16v6l4 2',
   user: 'M12 12a4 4 0 100-8 4 4 0 000 8zm-7 9v-2a5 5 0 015-5h4a5 5 0 015 5v2',
   buddies: 'M9 11a3 3 0 100-6 3 3 0 000 6zm-6 9v-2a4 4 0 014-4h4a4 4 0 014 4v2m1-15a3 3 0 010 6m2 3a4 4 0 013 4v2',
+  downhill: 'M2 20 9 5l11 15H2m10-15 8 10m-5 0h5v-5',
+  plus: 'M12 5v14M5 12h14',
+  back: 'M15 5l-7 7 7 7',
   mountain: 'M2 20L9 8l4 6 4-10 5 16M7 12l2 2 2-2m4-3 2 2 2-2',
   flag: 'M5 22V3m0 1c5-4 8 4 14 0v10c-6 4-9-4-14 0',
   calendar: 'M4 5h16v16H4zM4 10h16M8 3v4m8-4v4',
@@ -461,7 +464,7 @@ function App(){
   return h(SkiApp,{key:profileId,profileId,changeProfile});
 }
 
-function SugarPanorama({resort='sugar',segments=[],fix=null,buddies=[],revision=0,sourceId='',allowSample=false,example=false,historyPlayback=false,focusedSegments=null,onBuddies}) {
+function SugarPanorama({resort='sugar',segments=[],fix=null,buddies=[],revision=0,sourceId='',allowSample=false,example=false,historyPlayback=false,focusedSegments=null,buddiesControl=false,onBuddies,onTrackCoverage}) {
   const mapName=(resort==='beech'?'Beech Mountain':'Sugar Mountain')+' 3D map';
   const fileOrigin=location.protocol==='slopebuddy:';
   const targetOrigin=fileOrigin?'*':location.origin;
@@ -499,6 +502,7 @@ function SugarPanorama({resort='sugar',segments=[],fix=null,buddies=[],revision=
     const onMessage=event=>{
       if(event.source!==frame.current?.contentWindow||
         (fileOrigin?!['null','slopebuddy://app'].includes(event.origin):event.origin!==location.origin))return;
+      if(event.data?.type==='slope-map-track-coverage')onTrackCoverage?.(event.data.drawable);
       if(event.data?.type==='slope-map-close')collapse();
       if(event.data?.type==='slope-map-buddies'){
         collapse();
@@ -512,10 +516,10 @@ function SugarPanorama({resort='sugar',segments=[],fix=null,buddies=[],revision=
       window.removeEventListener('keydown',onKey);
       window.removeEventListener('message',onMessage);
     };
-  },[expanded,onBuddies]);
+  },[expanded,onBuddies,onTrackCoverage]);
   return h('section',{className:'session-panorama'+(expanded?' panorama-expanded':''),
     'aria-label':mapName},
-    h('iframe',{ref:frame,src:'map-study/index.html?session=1&rev=15&resort='+resort+(allowSample?'&sample=1':'')+(historyPlayback?'&history=1':''),title:mapName,
+    h('iframe',{ref:frame,src:'map-study/index.html?session=1&rev=16&resort='+resort+(allowSample?'&sample=1':'')+(historyPlayback?'&history=1':'')+(buddiesControl?'&buddies=1':''),title:mapName,
       onLoad:()=>sendMap(true)}),
     h('button',{type:'button',ref:opener,className:'panorama-expand',
       'aria-label':expanded?'Close full-screen map':'Expand map','aria-expanded':expanded,
@@ -546,7 +550,7 @@ function SameDaySessionChoice({day,onClose,onChoose}) {
       h('button',{onClick:()=>onChoose(null)},'Start new session')));
 }
 
-function MarshallMovementMap({track=[],focused=null}) {
+function MarshallMovementMap({track=[],focused=null,label='Marshall Hills GPS route',flat=false}) {
   const segments=track.filter(segment=>segment.length>1);
   const points=track.flat();
   if(!points.length)return h('p',{className:'empty'},'Waiting for GPS movement.');
@@ -554,7 +558,7 @@ function MarshallMovementMap({track=[],focused=null}) {
   const eastScale=111195*Math.cos(origin.latitude*Math.PI/180);
   const project=point=>[
     (point.longitude-origin.longitude)*eastScale,
-    (origin.latitude-point.latitude)*111195*.75-((point.elevation||0)-(origin.elevation||0))*.4,
+    (origin.latitude-point.latitude)*111195*.75-(flat?0:((point.elevation||0)-(origin.elevation||0))*.4),
   ];
   const screen=points.map(project);
   const xs=screen.map(point=>point[0]),ys=screen.map(point=>point[1]);
@@ -565,10 +569,10 @@ function MarshallMovementMap({track=[],focused=null}) {
     return [180+(x-(left+right)/2)*scale,125+(y-(top+bottom)/2)*scale];
   };
   const current=display(points.at(-1));
-  return h('svg',{className:'marshall-movement-map',viewBox:'0 0 360 250',role:'img','aria-label':'Marshall Hills GPS route'},
+  return h('svg',{className:'marshall-movement-map',viewBox:'0 0 360 250',role:'img','aria-label':label},
     ...segments.map((segment,index)=>h('polyline',{key:index,points:segment.map(point=>display(point).join(',')).join(' '),
       fill:'none',stroke:'#ef6713',strokeWidth:4,strokeLinecap:'round',strokeLinejoin:'round',
-      opacity:focused===null||index===focused?1:.16})),
+      opacity:focused===null||(Array.isArray(focused)?focused.includes(index):index===focused)?1:.16})),
     h('circle',{cx:current[0],cy:current[1],r:5,fill:'#0873c0',stroke:'#fff',strokeWidth:2}));
 }
 
@@ -582,6 +586,8 @@ function MarshallModelButton({native}) {
 
 function SessionRuns({day,native,active=false}) {
   const [selected,setSelected]=React.useState(null);
+  const [covered,setCovered]=React.useState(null);
+  const [showBuddies,setShowBuddies]=React.useState(false);
   const resort=skiResorts[day.resort];
   const hasPanorama=['sugar','beech'].includes(day.resort);
   if(!day.id&&resort&&!hasPanorama)return h(ResortRuns,{resort,day,historyPlayback:!active});
@@ -593,24 +599,33 @@ function SessionRuns({day,native,active=false}) {
   const segments=[];
   const groups=entries.map(run=>run.segments.map(segment=>segments.push(segment)-1));
   const focused=selected===null?null:groups[selected];
+  const realTrack=segments.some(segment=>segment.length>1);
+  const fallback=realTrack&&(!hasPanorama||covered===false);
+  const mph=value=>Number.isFinite(value)?value.toFixed(1)+' mph':'—';
+  const headers=['Runs','Distance','Top Speed','Average Speed','Vertical','Time'];
   return h('section',{className:'sugar-demo'},
     title(resort?.name||(day.movementMode?'Marshall Hills':day.match?.name)||'Ski Session',active?'In progress':historyDate(day)),
     day.movementMode?h(React.Fragment,null,h(MarshallMovementMap,{track:day.track,focused:selected}),h(MarshallModelButton,{native})):
-    hasPanorama?h(SugarPanorama,{resort:day.resort,segments,focusedSegments:focused,sourceId:day.id||day.resort,
-      historyPlayback:!active,fix:active?native?.location:null,revision:native?.mapRevision,
+    hasPanorama&&covered!==false?h(SugarPanorama,{resort:day.resort,segments,focusedSegments:focused,sourceId:day.id||day.resort,
+      buddiesControl:active,onBuddies:()=>setShowBuddies(true),onTrackCoverage:setCovered,
+      fix:active?native?.location:null,revision:native?.mapRevision,
       buddies:active&&native?.buddy?.sharing?native.buddy.roster?.skiers||[]:[]}):
-      entries.length>0&&h(React.Fragment,null,
-        !native&&h('p',{className:'resort-location-status'},'Illustrated terrain · simulated routes'),
-        native?h(NativeRuns,{native,day,focusRun:selected,embedded:true}):trailMap(entries,undefined,selected)),
-    entries.length?h('div',{className:'run-list sugar-run-list'},
-      ...entries.map((run,index)=>h('button',{className:'run sugar-run session-run-details',key:index,
-        'aria-pressed':selected===index,onClick:()=>setSelected(selected===index?null:index)},
-        h('b',null,run.name),
-        h('span',null,run.distance??(Number.isFinite(run.mi)?run.mi.toFixed(2)+' mi':'')),
-        h('span',null,run.speed??(Number.isFinite(run.top)?run.top.toFixed(1)+' mph':'')),
-        Number.isFinite(run.ft)&&h('span',null,Math.round(run.ft).toLocaleString()+' ft'),
-        Number.isFinite(run.sec)&&h('small',null,time(Math.floor(run.sec)))))):
+    fallback?h(MarshallMovementMap,{track:segments,focused,flat:true,label:'Recorded GPS route'}):null,
+    active&&!day.movementMode&&!hasPanorama&&h('button',{className:'hot full',onClick:()=>setShowBuddies(true)},'Buddies'),
+    showBuddies&&h(ActiveRunBuddies,{native,onClose:()=>setShowBuddies(false)}),
+    entries.length?h('div',{className:'run-list sugar-run-list',role:'table','aria-label':'Run statistics'},
+      h('div',{className:'session-run-details run-grid-header',role:'row'},
+        ...headers.map(label=>h('span',{key:label,role:'columnheader'},label))),
+      ...entries.map((run,index)=>h('div',{className:'run sugar-run session-run-details',role:'row',key:index,
+        'data-selected':selected===index,onClick:()=>setSelected(selected===index?null:index)},
+        h('span',{role:'cell'},h('button',{type:'button','aria-pressed':selected===index},run.name)),
+        h('span',{role:'cell'},run.distance??(Number.isFinite(run.mi)?run.mi.toFixed(2)+' mi':'—')),
+        h('span',{role:'cell'},run.speed??mph(run.top)),
+        h('span',{role:'cell'},run.sec>0&&Number.isFinite(run.mi)?mph(run.mi*3600/run.sec):'—'),
+        h('span',{role:'cell'},Number.isFinite(run.ft)?Math.round(run.ft).toLocaleString()+' ft':'—'),
+        h('span',{role:'cell'},Number.isFinite(run.sec)?time(Math.floor(run.sec)):'—')))):
       !day.movementMode&&h('p',{className:'empty'},active?'No completed runs yet.':'No GPS movement recorded.'));
+
 }
 
 function SkiApp({profileId,changeProfile}){
@@ -661,20 +676,16 @@ function SkiApp({profileId,changeProfile}){
     setState(next);
   },[stateKey,refreshParties,nativeUI]);
   const openLocatedResort=React.useCallback(()=>{
-    if(current.current.open&&!current.current.active&&current.current.tab==='Session'){
-      dispatch({type:'set',key:'tab',value:'Runs'});
-    }
+
   },[dispatch]);
   const browserLookup=useResortLocation(openLocatedResort,nativeUI);
   React.useEffect(()=>{
     if(!nativeUI)return;
-    let first=true;
     window.slopeReceive=value=>{
       const previous=current.current;
       const data=value.session||value.history[0]||fresh();
-      const tab=value.buddy?.openInvitation?'Buddies':first&&previous.tab==='Session'&&!value.session&&value.resort?'Runs':previous.tab;
+      const tab=value.buddy?.openInvitation?'Buddies':previous.tab;
       if(value.buddy?.openInvitation)window.slopeNative('handleInvitation');
-      first=false;
       current.current={...previous,active:!!value.session,paused:value.paused,owner:'Phone',
         d:data,p:data,tab,history:value.history};
       setNative(value);
@@ -709,7 +720,7 @@ function SkiApp({profileId,changeProfile}){
 
   function startWithBuddies(invitees) {
     if(nativeUI){
-      dispatch({type:'start',resumeId:resumeId.current,share:invitees.length>0,tab:invitees.length&&!native?.buddy?.roster?.members?.some(member=>member.status==='accepted')?'Buddies':native?.sessionPanorama?'Session':'Runs'});
+      dispatch({type:'start',resumeId:resumeId.current,share:invitees.length>0,tab:'Session'});
       setPickBuddies(false);
       return true;
     }
@@ -818,7 +829,7 @@ if(s.tab==='Simulator')v=h('div',null,h('h2',null,'Developer Tools'),h('div',{cl
 }else if(s.tab==='RunsDay'){
   const active=s.selected==='active';
   const day=active?native?.session||s.d:historyDays.find(entry=>sessionKey(entry)===s.selected);
-  v=h('div',null,b('Back to Runs',()=>set('tab','Runs'),'history-back'),
+  v=h('div',null,b([icon('back'),'Back'],()=>{set('tab','Runs');window.scrollTo(0,0)},'history-back'),
     day&&h(SessionRuns,{key:day.id||day.endedAt||'active',day,native,active}));
 }else if(s.tab==='Runs'){
   const total=savedDays.filter(day=>day.mode!=='demo').reduce((a,x)=>({
@@ -830,13 +841,10 @@ if(s.tab==='Simulator')v=h('div',null,h('h2',null,'Developer Tools'),h('div',{cl
       tile('Ski days',days.size,'calendar'),tile('Runs',total.runs,'flag'),
       tile('Vertical',Math.round(total.ft).toLocaleString()+' ft','mountain'),
       tile('Distance',total.mi.toFixed(2)+' mi','route')),
-    nativeUI&&h('section',{className:'watch-sync'},
-      h('button',{type:'button',onClick:()=>nativeCommand('watchCheck')},'Check Watch'),
-      native?.watchSyncStatus&&h('p',{className:'resort-location-status',role:'status'},native.watchSyncStatus)),
     native?.marshall?.watching&&h('p',{className:'resort-location-status',role:'status'},native.marshall.status),
     h('h3',null,'Sessions'),
     h('div',{className:'history-list'},
-      s.active&&h('button',{className:'history-row',onClick:()=>dispatch({type:'history',session:'active'})},
+      s.active&&h('button',{className:'history-row',onClick:()=>{dispatch({type:'history',session:'active'});window.scrollTo(0,0)}},
         h(HistoryThumbnail,{resort:skiResorts[native?.session?.resort]}),
         h('span',{className:'history-info'},h('b',null,'Current session'),h('small',null,'In progress')),icon('next')),
       ...historyDays.map(day=>{
@@ -844,7 +852,7 @@ if(s.tab==='Simulator')v=h('div',null,h('h2',null,'Developer Tools'),h('div',{cl
         const dayRuns=day.example?resort.runs:day.runs||[];
         const miles=day.example?dayRuns.reduce((sum,run)=>sum+parseFloat(run.distance),0):day.mi||0;
         return h('button',{className:'history-row',key:sessionKey(day),
-          onClick:()=>dispatch({type:'history',session:sessionKey(day)})},
+          onClick:()=>{dispatch({type:'history',session:sessionKey(day)});window.scrollTo(0,0)}},
           h(HistoryThumbnail,{resort}),
           h('span',{className:'history-info'},
             h('b',null,resort?.name||(day.movementMode?'Marshall Hills':day.match?.name)||'Ski Session'),
@@ -875,11 +883,11 @@ if(s.tab==='Simulator')v=h('div',null,h('h2',null,'Developer Tools'),h('div',{cl
     h('div',{className:'welcome-content'},
       h('h1',null,'Track, Analyze,',h('br'),'Relive Your Ski Days'),
       h('div',{className:'welcome-features'},
-        ...[['skier','Runs'],['speed','Speed'],['bars','Vertical'],['pin','Maps']].map(([symbol,label])=>
+        ...[['route','Runs'],['speed','Speed'],['downhill','Vertical'],['pin','Maps']].map(([symbol,label])=>
           h('div',{className:'welcome-feature',key:label},icon(symbol),label))),
       b([h('span',{key:'icon'},icon('play')),'Start Ski Session'],
         chooseSession,'hot welcome-start'),
-      native?.marshall?.watching&&h('p',{className:'resort-location-status',role:'status'},native.marshall.status),
+      native?.marshall?.pin&&h(MarshallSettings,{native,active:s.active}),
       !native?.marshall?.watching&&h(ResortLocationControls,{lookup})));
 }else{
   v=h('div',null,
@@ -887,7 +895,7 @@ if(s.tab==='Simulator')v=h('div',null,h('h2',null,'Developer Tools'),h('div',{cl
       h('div',null,h('b',null,h('span',{className:'recording-dot','aria-hidden':true}),s.owner==='Watch'?'Apple Watch Recording':'Phone Recording'),
         h('small',null,s.paused?'Paused':nativeUI?(native?.status||'Waiting for GPS…'):s.connected||s.owner==='Phone'?'Simulated ski day in progress':'Watch disconnected · last snapshot'))),
     native?.sessionPanorama&&['sugar','beech'].includes(native.session?.resort)&&h(SugarPanorama,{
-      resort:native.session.resort,buddies:native.buddy?.sharing?native.buddy.roster?.skiers||[]:[],onBuddies:()=>set('tab','Buddies'),
+      resort:native.session.resort,
       sourceId:native.session.id,segments:panoramaSegments(native.session),fix:native.location,revision:native.mapRevision,
       example:native.session.mode==='demo'&&native.session.runs.length>0}),
     native?.session?.movementMode&&h(React.Fragment,null,h(MarshallMovementMap,{track:native.session.track}),h(MarshallModelButton,{native})),

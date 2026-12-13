@@ -1,13 +1,15 @@
 /* global THREE */
 const sugarSessionView = new URLSearchParams(location.search).get('session') === '1';
 const sugarSessionUpdates = [];
-const mapOrigin=location.protocol==='slopebuddy:'?'null':location.origin;
+const bundledMap=location.protocol==='slopebuddy:';
+const mapOrigin=bundledMap?'null':location.origin;
+const trustedMapOrigin=origin=>bundledMap?['null','slopebuddy://app'].includes(origin):origin===mapOrigin;
 const mapTargetOrigin=mapOrigin==='null'?'*':mapOrigin;
 
 if (sugarSessionView) {
   document.documentElement.classList.add('session-map');
   window.addEventListener('message', event => {
-    if (event.origin !== mapOrigin || event.source !== window.parent ||
+    if (!trustedMapOrigin(event.origin) || event.source !== window.parent ||
       event.data?.type !== 'slope-session-map') return;
     sugarSessionUpdates.push(event.data);
     window.dispatchEvent(new Event('slope-map-update'));
@@ -20,9 +22,10 @@ class SugarSessionTrack {
     this.segments = [];
     this.position = null;
     this.pointCount = 0;
+    this.drawableCount = 0;
     this.buddies=[];
+    this.showBuddies=false;
     this.demoStart=null;
-    this.historyBuddies=null;
     this.focusedSegments=null;
     this.example=false;
     this.localSample=false;
@@ -68,12 +71,14 @@ class SugarSessionTrack {
       this.routeKey=null;
       this.segments = [];
       this.pointCount = 0;
+      this.drawableCount = 0;
     }
     for (const {index,points} of message.additions) {
       const segment = this.segments[index] ??= [];
       for (const coordinates of points) {
         const point = this.point(coordinates);
         const previous = segment.at(-1);
+        if(previous&&point)this.drawableCount++;
         if (previous && point) {
           const [x0, , z0] = previous;
           const [x1, , z1] = point;
@@ -97,12 +102,13 @@ class SugarSessionTrack {
       name,point:this.point([longitude,latitude]),safety,
     })).filter(buddy=>buddy.point);
     this.describe();
+    if(sugarSessionView&&message.additions.some(segment=>segment.points.length>1)){
+      window.parent.postMessage({type:'slope-map-track-coverage',drawable:this.drawableCount>0},mapTargetOrigin);
+    }
   }
 
   describe() {
-    const label=this.historyBuddies?
-      (this.pointCount>1?'Saved GPS track with simulated buddies Alex and Sam':'Simulated buddies Alex and Sam'):
-      this.example?'Sample GPS track with You, Alex and Sam':
+    const label=this.example?'Sample GPS track with You, Alex and Sam':
       [this.pointCount>1&&(this.focusedSegments?'GPS track with selected run highlighted':'GPS track'),this.position&&'current position'].filter(Boolean).join(' and ');
     this.canvas.setAttribute('aria-hidden',String(!label));
     if(label)this.canvas.setAttribute('aria-label',label);
@@ -116,32 +122,6 @@ class SugarSessionTrack {
       return {point,distance:length};
     });
     return {steps,length};
-  }
-
-  toggleHistoryBuddies() {
-    if(this.historyBuddies){
-      this.historyBuddies=null;
-    }else{
-      let longest={length:0};
-      for(const segment of this.segments){
-        let section=[];
-        for(const point of [...(segment||[]),null]){
-          if(point){
-            section.push(point);
-            continue;
-          }
-          if(section.length>1){
-            if(section[0][1]<section.at(-1)[1])section.reverse();
-            const course=this.courseFrom(section);
-            if(course.length>longest.length)longest=course;
-          }
-          section=[];
-        }
-      }
-      this.historyBuddies={start:performance.now(),course:longest.length?longest:this.demoCourse};
-    }
-    this.describe();
-    return !!this.historyBuddies;
   }
 
   sample(segments) {
@@ -167,8 +147,8 @@ class SugarSessionTrack {
 
   pins(now=performance.now()) {
     const position=this.position?[{name:this.example?'You':'',point:this.position,own:true}]:[];
-    if(!this.example&&!this.historyBuddies)return [...position,...this.buddies];
-    const {course,start}=this.historyBuddies||{course:this.demoCourse,start:this.demoStart};
+    if(!this.example)return [...position,...(this.showBuddies?this.buddies:[])];
+    const course=this.demoCourse, start=this.demoStart;
     const elapsed=Math.max(0,now-start)/1000;
     const run=(lead,duration)=>Math.min(1,((elapsed+lead)%(duration+2.5))/duration);
     return [...position,{name:'Alex',point:this.onCourse(run(6,25),course)},
@@ -187,12 +167,8 @@ class SugarSessionTrack {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, width, height);
     const matrix = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse).elements;
-    const direction = camera.getWorldDirection(new THREE.Vector3());
     const project = ([x, y, z]) => [(matrix[0] * x + matrix[4] * y + matrix[8] * z + matrix[12] + 1) * width / 2,
       (1 - (matrix[1] * x + matrix[5] * y + matrix[9] * z + matrix[13])) * height / 2];
-    const hidden = ([x, y, z]) => [24, 58, 115, 225, 445].some(distance =>
-      this.height(x - distance * direction.x, z - distance * direction.z) > y - distance * direction.y);
-
     const signature=matrix.join(',')+':'+width+':'+height+':'+this.pointCount;
     if(this.routeKey!==signature){
       this.routeKey=signature;
@@ -200,7 +176,7 @@ class SugarSessionTrack {
         const route=new Path2D();
         let connected=false;
         for(const point of segment||[]){
-          if(!point||hidden(point)){
+          if(!point){
             connected=false;
             continue;
           }

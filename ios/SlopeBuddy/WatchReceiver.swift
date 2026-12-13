@@ -15,27 +15,24 @@ final class WatchReceiver: NSObject, WCSessionDelegate {
         WCSession.default.activate()
     }
 
-    func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) {}
+    func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) {
+        if activationState == .activated {
+            Task { @MainActor in requestSessionsAutomatically() }
+        }
+    }
     func sessionDidBecomeInactive(_ session: WCSession) {}
     func sessionDidDeactivate(_ session: WCSession) { session.activate() }
 
-    @MainActor func requestSessions() {
-        guard WCSession.isSupported() else {
-            report("Watch sync is unavailable on this iPhone.")
-            return
-        }
+    @MainActor func requestSessionsAutomatically() {
+        guard WCSession.isSupported() else { return }
         let connection = WCSession.default
-        guard connection.activationState == .activated else {
-            connection.activate()
-            report("Connecting to Apple Watch. Tap Check Watch again once both apps are open.")
-            return
-        }
-        guard connection.isPaired, connection.isWatchAppInstalled else {
-            report("This iPhone doesn’t see SlopeBuddy installed on a paired Watch.")
-            return
-        }
-        connection.transferUserInfo([WatchTransfer.recoveryRequest: Date.now.timeIntervalSince1970])
-        report("Asked the Watch for saved sessions. Open SlopeBuddy on the Watch to help it sync.")
+        guard connection.activationState == .activated,
+              connection.isPaired, connection.isWatchAppInstalled else { return }
+        let key = "slope.watch.lastAutomaticRecovery"
+        let now = Date.now.timeIntervalSince1970
+        guard now - UserDefaults.standard.double(forKey: key) >= 24 * 60 * 60 else { return }
+        UserDefaults.standard.set(now, forKey: key)
+        connection.transferUserInfo([WatchTransfer.recoveryRequest: now])
     }
 
     func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any]) {

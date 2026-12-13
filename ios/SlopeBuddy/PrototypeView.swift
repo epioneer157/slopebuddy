@@ -2,6 +2,8 @@ import CoreImage.CIFilterBuiltins
 import Combine
 import CoreLocation
 import MessageUI
+import PhotosUI
+import VisionKit
 import QuickLook
 import UniformTypeIdentifiers
 import SwiftUI
@@ -43,7 +45,7 @@ struct PrototypeView: UIViewRepresentable {
     }
 
     @MainActor
-    final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKURLSchemeHandler, MFMessageComposeViewControllerDelegate, UIDocumentPickerDelegate, QLPreviewControllerDataSource {
+    final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKURLSchemeHandler, MFMessageComposeViewControllerDelegate, UIDocumentPickerDelegate, QLPreviewControllerDataSource, PHPickerViewControllerDelegate, DataScannerViewControllerDelegate {
         weak var webView: WKWebView?
         private let recorder: Recorder
         private let buddies = BuddyService()
@@ -55,6 +57,13 @@ struct PrototypeView: UIViewRepresentable {
         private var openedInvitation: UUID?
         private var showingInvitation = false
         private var qrCode: String?
+        private var profileStatus = ""
+        private var scanName = ""
+        private var qrStatus = ""
+        private let photoURL = URL.applicationSupportDirectory.appending(path: "SlopeBuddy-Profile.jpg")
+        private var profileName: String { UserDefaults.standard.string(forKey: "slope.profile.name") ?? buddies.roster?.name ?? "" }
+        private var facebookPhoto: String { UserDefaults.standard.string(forKey: "slope.profile.facebookPhoto") ?? buddies.roster?.facebookPhoto ?? "" }
+        private var localPhoto: String?
         private let marshallModelURL = URL.applicationSupportDirectory.appending(path: "Marshall-Hills.usdz")
         private var marshallModelStatus = ""
         private var sharing: Bool {
@@ -89,6 +98,7 @@ struct PrototypeView: UIViewRepresentable {
         init(recorder: Recorder) {
             self.recorder = recorder
             super.init()
+            if let photo = try? Data(contentsOf: photoURL) { localPhoto = "data:image/jpeg;base64," + photo.base64EncodedString() }
             recorder.setBuddySharing(sharing)
             Publishers.Merge3(recorder.objectWillChange, buddies.objectWillChange, maps.objectWillChange)
                 .sink { [weak self] _ in self?.scheduleSnapshot() }.store(in: &subscriptions)
@@ -110,6 +120,7 @@ struct PrototypeView: UIViewRepresentable {
             foreground = active
             if active {
                 recorder.resume()
+                recorder.recoverWatchSessionsAutomatically()
                 refreshBuddyLocation()
             }
             buddies.setForeground(active) { [weak self] in self?.refreshBuddyLocation() }
@@ -134,7 +145,7 @@ struct PrototypeView: UIViewRepresentable {
                 session: recorder.session.map(Day.init),
                 history: recorder.history.map(Day.init),
                 continuableSession: recorder.continuableSession.map(Day.init),
-                watchSyncStatus: recorder.watchSyncStatus,
+                profile: NativeProfileData(name: profileName, photo: localPhoto, facebookPhoto: facebookPhoto, status: profileStatus),
                 marshall: MarshallTest(pin: recorder.marshallPin, watching: recorder.marshallWatching,
                     detected: recorder.marshallDetected, status: recorder.marshallStatus,
                     modelReady: FileManager.default.fileExists(atPath: marshallModelURL.path),
@@ -146,7 +157,7 @@ struct PrototypeView: UIViewRepresentable {
                     invitationReady: buddies.inviteLink != nil, busy: buddies.busy,
                     activity: buddies.activity, error: buddies.error, sharing: sharing,
                     sharedLocationTime: buddies.sharedLocationTime,
-                    openInvitation: showingInvitation, qrCode: qrCode),
+                    openInvitation: showingInvitation, qrCode: qrCode, qrStatus: qrStatus),
                 officialMapDate: maps.result(for: .sugar)?.date, officialMapFailed: maps.failed == "sugar"
             )
             guard let bytes = try? encoder.encode(value), let json = String(data: bytes, encoding: .utf8) else { return }
@@ -172,7 +183,10 @@ struct PrototypeView: UIViewRepresentable {
                     recorder.saveMarshallPin(latitude: latitude, longitude: longitude)
                 }
             case "marshallToggle": recorder.toggleMarshallTest()
-            case "watchCheck": recorder.checkWatchRecordings()
+            case "profileSave": saveProfile(name: text, facebook: body["facebookPhoto"] as? String ?? "")
+            case "profilePickPhoto": chooseProfilePhoto()
+            case "scanBuddyQR": scanBuddyQR(name: text)
+            case "storeQR": makeQR("https://apps.apple.com/app/id6846233511")
             case "marshallImportModel": importMarshallModel()
             case "marshallViewModel": viewMarshallModel()
             case "end": setSharing(false); recorder.end()
@@ -221,18 +235,109 @@ struct PrototypeView: UIViewRepresentable {
                     if let mailURL = mail.url { UIApplication.shared.open(mailURL) }
                 }
             case "qr":
-                if let url = buddies.inviteLink {
-                    let filter = CIFilter.qrCodeGenerator()
-                    filter.message = Data(url.absoluteString.utf8)
-                    if let image = filter.outputImage?.transformed(by: CGAffineTransform(scaleX: 8, y: 8)),
-                       let bitmap = CIContext().createCGImage(image, from: image.extent) {
-                        qrCode = UIImage(cgImage: bitmap).pngData()?.base64EncodedString()
-                    }
-                }
-            case "dismissQR": qrCode = nil
+                if let url = buddies.inviteLink { makeQR(url.absoluteString) }
+            case "dismissQR": qrCode = nil; qrStatus = ""
             default: break
             }
             scheduleSnapshot()
+        }
+
+        private func makeQR(_ text: String) {
+            let filter = CIFilter.qrCodeGenerator()
+            filter.message = Data(text.utf8)
+            if let image = filter.outputImage?.transformed(by: CGAffineTransform(scaleX: 8, y: 8)),
+               let bitmap = CIContext().createCGImage(image, from: image.extent) {
+                qrCode = UIImage(cgImage: bitmap).pngData()?.base64EncodedString()
+            }
+        }
+
+        private func saveProfile(name: String, facebook: String) {
+            let name = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(40))
+            guard !name.isEmpty else { return }
+            if !facebook.isEmpty {
+                guard facebook.count <= 1500, let url = URLComponents(string: facebook),
+                      url.scheme == "https", let host = url.host?.lowercased(),
+                      host == "fbcdn.net" || host.hasSuffix(".fbcdn.net"),
+                      url.user == nil, url.password == nil, url.port == nil else {
+                    profileStatus = "Enter a public Facebook image link from fbcdn.net."
+                    return
+                }
+            }
+            UserDefaults.standard.set(name, forKey: "slope.profile.name")
+            UserDefaults.standard.set(facebook, forKey: "slope.profile.facebookPhoto")
+            profileStatus = "Saved on this iPhone."
+            Task {
+                do {
+                    try await buddies.saveProfile(name: name, facebookPhoto: facebook)
+                    if buddies.configured { profileStatus = "Profile saved." }
+                } catch {
+                    profileStatus = "Saved on this iPhone. The buddy profile couldn’t be updated yet."
+                }
+                scheduleSnapshot()
+            }
+        }
+
+        private func chooseProfilePhoto() {
+            guard let presenter = webView?.window?.rootViewController,
+                  presenter.presentedViewController == nil else { return }
+            var config = PHPickerConfiguration()
+            config.filter = .images
+            config.selectionLimit = 1
+            let picker = PHPickerViewController(configuration: config)
+            picker.delegate = self
+            presenter.present(picker, animated: true)
+        }
+
+        func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
+            picker.dismiss(animated: true)
+            guard let provider = results.first?.itemProvider else { return }
+            provider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { [weak self] data, _ in
+                guard let data else { return }
+                Task { @MainActor [weak self] in self?.storePhoto(data) }
+            }
+        }
+
+        private func storePhoto(_ bytes: Data) {
+            guard let photo = UIImage(data: bytes), photo.size.width > 0, photo.size.height > 0 else { return }
+            let scale = min(1, 300 / max(photo.size.width, photo.size.height))
+            let size = CGSize(width: photo.size.width * scale, height: photo.size.height * scale)
+            let thumbnail = UIGraphicsImageRenderer(size: size).image { _ in photo.draw(in: CGRect(origin: .zero, size: size)) }
+            guard let jpeg = thumbnail.jpegData(compressionQuality: 0.82) else { return }
+            do {
+                try FileManager.default.createDirectory(at: photoURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try jpeg.write(to: photoURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+                localPhoto = "data:image/jpeg;base64," + jpeg.base64EncodedString()
+                profileStatus = "Photo saved on this iPhone."
+            } catch {
+                profileStatus = "Could not save the photo."
+            }
+            scheduleSnapshot()
+        }
+
+        private func scanBuddyQR(name: String) {
+            guard let presenter = webView?.window?.rootViewController, presenter.presentedViewController == nil else { return }
+            guard DataScannerViewController.isSupported, DataScannerViewController.isAvailable else {
+                qrStatus = "Camera scanning is unavailable. Use Camera or paste the invitation link."
+                return
+            }
+            scanName = name
+            let scanner = DataScannerViewController(recognizedDataTypes: [.barcode(symbologies: [.qr])],
+                recognizesMultipleItems: false, isHighlightingEnabled: true)
+            scanner.delegate = self
+            presenter.present(scanner, animated: true) { try? scanner.startScanning() }
+        }
+
+        func dataScanner(_ dataScanner: DataScannerViewController, didTapOn item: RecognizedItem) {
+            guard case let .barcode(barcode) = item, let code = barcode.payloadStringValue else { return }
+            dataScanner.stopScanning()
+            dataScanner.dismiss(animated: true)
+            let url = URLComponents(string: code)
+            let payload = url?.scheme == "slopebuddy" && url?.host == "invite"
+                ? url?.queryItems?.first(where: { $0.name == "code" })?.value ?? code : code
+            Task {
+                await buddies.openInvite(payload, ownName: scanName)
+                scheduleSnapshot()
+            }
         }
 
         private func importMarshallModel() {
@@ -346,7 +451,7 @@ private struct Snapshot: Encodable {
     let session: Day?
     let history: [Day]
     let continuableSession: Day?
-    let watchSyncStatus: String
+    let profile: NativeProfileData
     let marshall: MarshallTest
     let resort: Resort?
     let candidates: [Resort]
@@ -356,6 +461,13 @@ private struct Snapshot: Encodable {
     let buddy: BuddyState
     let officialMapDate: Date?
     let officialMapFailed: Bool
+}
+
+private struct NativeProfileData: Encodable {
+    let name: String
+    let photo: String?
+    let facebookPhoto: String
+    let status: String
 }
 
 private struct MarshallTest: Encodable {
@@ -383,6 +495,7 @@ private struct BuddyState: Encodable {
     let sharedLocationTime: Date?
     let openInvitation: Bool
     let qrCode: String?
+    let qrStatus: String
 }
 
 private struct Point: Encodable {

@@ -1,6 +1,9 @@
 name: Deploy Live Buddies
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["buddy-service/**", ".github/workflows/slopebuddy-live-buddies.yml"]
 permissions:
   contents: read
 concurrency:
@@ -8,6 +11,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   deploy:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[buddies-deploy]')
     runs-on: ubuntu-latest
     defaults:
       run:

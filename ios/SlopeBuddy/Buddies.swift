@@ -28,6 +28,7 @@ struct BuddyMember: Codable, Identifiable {
     let safety: String?
     let incident: String?
     let foundBy: String?
+    let facebookPhoto: String?
     var isStale: Bool { location.map { Date.now.timeIntervalSince($0.time) > 90 } ?? true }
 }
 
@@ -45,6 +46,7 @@ final class BuddyService: ObservableObject {
 
     struct Roster: Codable {
         let name: String
+        let facebookPhoto: String?
         let members: [BuddyMember]
         let groups: [SkiGroup]
         let skiers: [BuddyMember]
@@ -65,6 +67,7 @@ final class BuddyService: ObservableObject {
         var group: String? = nil
         var status: String? = nil
         var incident: String? = nil
+        var facebookPhoto: String? = nil
     }
 
     @Published private(set) var roster: Roster?
@@ -190,8 +193,16 @@ final class BuddyService: ObservableObject {
         if let newRoster: Roster = try? await request("status"), !Task.isCancelled { apply(newRoster) }
     }
 
+    func saveProfile(name: String, facebookPhoto: String) async throws {
+        guard configured else { return }
+        try await createIdentity(name)
+        let updated: Roster = try await request("profile", payload: Payload(name: name, facebookPhoto: facebookPhoto))
+        apply(updated)
+    }
+
     func invite(ownName: String, name: String, email: String) async {
         guard !busy, let endpoint else { return }
+        inviteLink = nil
         busy = true
         defer { busy = false }
         do {
@@ -346,7 +357,7 @@ final class BuddyService: ObservableObject {
         presenceReady = false
         needsClear = stop
         if let roster {
-            self.roster = Roster(name: roster.name, members: roster.members, groups: roster.groups, skiers: [], safety: nil, receipt: roster.receipt)
+            self.roster = Roster(name: roster.name, facebookPhoto: roster.facebookPhoto, members: roster.members, groups: roster.groups, skiers: [], safety: nil, receipt: roster.receipt)
         }
         Task { await clearPresence(stop) }
     }

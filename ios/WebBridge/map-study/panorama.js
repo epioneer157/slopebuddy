@@ -12,7 +12,6 @@
   const query=new URLSearchParams(location.search);
   const resort=query.get('resort')==='beech'?'beech':'sugar';
   const resortName=resort==='beech'?'Beech Mountain':'Sugar Mountain';
-  const historyPlayback=sugarSessionView&&query.get('history')==='1';
   const allowSample=!sugarSessionView||query.get('sample')==='1';
   document.title=resortName+' 3D Map · SlopeBuddy';
   document.querySelector('h1').textContent=resortName;
@@ -241,40 +240,18 @@
   let fittedInitial=false, fittedTrack=false, animation=0, lastPulse=0;
   const track=new SugarSessionTrack(map,data,height,sampleSegments,queueDraw,setInteractive);
   const samplePoints=sampleSegments.flat().map(({longitude,latitude})=>track.point([longitude,latitude]));
-  const people=document.getElementById('map-people');
-  const openBuddies=document.getElementById('open-buddies');
   const buddyButton=document.getElementById('map-buddies');
-  buddyButton.disabled=false;
-  if(historyPlayback){
-    buddyButton.setAttribute('aria-label','Simulated buddies');
-    buddyButton.setAttribute('aria-pressed','false');
-  }
+  const buddiesControl=sugarSessionView&&query.get('buddies')==='1';
+  buddyButton.hidden=!buddiesControl;
+  buddyButton.disabled=!buddiesControl;
+  buddyButton.setAttribute('aria-pressed','false');
   buddyButton.addEventListener('click',()=>{
-    if(historyPlayback){
-      const playing=track.toggleHistoryBuddies();
-      buddyButton.setAttribute('aria-pressed',String(playing));
-      queueDraw();
-      return;
+    track.showBuddies=!track.showBuddies;
+    buddyButton.setAttribute('aria-pressed',String(track.showBuddies));
+    if(track.showBuddies&&!track.buddies.length){
+      window.parent.postMessage({type:'slope-map-buddies'},mapTargetOrigin);
     }
-    const list=people.querySelector('ul');
-    list.replaceChildren();
-    for(const pin of track.pins()){
-      const row=document.createElement('li'),dot=document.createElement('i');
-      dot.style.setProperty('--person',pin.own?'#0875d0':pin.safety==='emergency'?'#d91932':pin.safety==='hurt'?'#e35900':'#14834a');
-      row.append(dot,pin.name||'You');
-      list.append(row);
-    }
-    if(!list.children.length){
-      const row=document.createElement('li');
-      row.textContent='No buddies on this map yet.';
-      list.append(row);
-    }
-    openBuddies.hidden=!sugarSessionView||track.example;
-    people.showModal();
-  });
-  openBuddies.addEventListener('click',()=>{
-    people.close();
-    window.parent.postMessage({type:'slope-map-buddies'},mapTargetOrigin);
+    queueDraw();
   });
   function setInteractive(enabled){
     interactive=enabled===true;
@@ -294,7 +271,7 @@
   expand.hidden=sugarSessionView;
   expand.addEventListener('click',()=>toggleStandalone(!interactive));
   window.addEventListener('keydown',event=>{
-    if(event.key!=='Escape'||!interactive||slopeList.open||people.open)return;
+    if(event.key!=='Escape'||!interactive||slopeList.open)return;
     if(sugarSessionView)window.parent.postMessage({type:'slope-map-close'},mapTargetOrigin);
     else toggleStandalone(false);
   });
@@ -395,7 +372,7 @@
     else software.draw(camera);
     track.draw(camera,w,h);
     if(!animation&&track.pins().length)animation=requestAnimationFrame(pulse);
-    buddyKey.hidden=!track.example&&!track.historyBuddies;
+    buddyKey.hidden=!track.example;
     updateLabels(w, h);
   }
   function pulse(now) {
