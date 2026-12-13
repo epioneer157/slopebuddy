@@ -274,10 +274,10 @@ function NativeProfile({native}) {
     setPhotoSources(false);
   }
   return h('div',null,title('Profile'),
-    h('form',{className:'panel preferences',onSubmit:save},
+    h('form',{className:'panel preferences native-profile-card',onSubmit:save},
       h('div',{className:'profile-avatar-editor'},
         h(BuddyAvatar,{name:name||' ',photo:profile.photo||profile.facebookPhoto}),
-        h('button',{type:'button',className:'close-button profile-camera','aria-label':'Change profile photo',onClick:()=>setPhotoSources(true)},icon('camera'))),
+        h('button',{type:'button',className:'profile-camera',onClick:()=>setPhotoSources(true)},icon('camera'),'Change Picture')),
       h('label',{className:'buddy-native-field'},'My name',h('input',{value:name,required:true,maxLength:40,onChange:e=>setName(e.target.value)})),
       h('button',{type:'submit',className:'hot full',disabled:!name.trim()},'Save profile'),
       profile.status&&h('p',{role:'status'},profile.status)),
