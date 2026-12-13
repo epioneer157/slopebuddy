@@ -53,12 +53,11 @@ async function generateHeadshots(env, source) {
     method: "POST",
     headers: {Authorization: "Bearer " + env.OPENAI_API_KEY, "Content-Type": "application/json"},
     body: JSON.stringify({
-      model: "gpt-image-1.5",
+      model: "gpt-image-2.6-flare",
       images: [{image_url: "data:image/jpeg;base64," + source}],
       prompt: "Create a friendly illustrated head-and-shoulders ski profile avatar based on the single person in the reference selfie. Preserve their recognizable facial features, hair and skin tone. Use alpine outerwear, a softly lit winter backdrop, and a centered composition that fits a circular crop. Vary the winter clothes, backdrop or illustration treatment between outputs. Show the face clearly. One portrait per image. No text, borders, logos, grids, or additional people.",
       n: packSize,
       size: "1024x1024",
-      input_fidelity: "high",
       quality: "low",
       output_format: "jpeg",
       output_compression: 75,
