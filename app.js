@@ -1,4 +1,4 @@
-const PROTOTYPE_VERSION='0.7.0';
+const PROTOTYPE_VERSION='0.7.1';
 async function refreshPrototype(force){
  if(force&&!window.confirm('Clear downloaded app files and reload? Ski history and preferences will be kept.'))return;
  try{
@@ -572,6 +572,14 @@ function MarshallMovementMap({track=[],focused=null}) {
     h('circle',{cx:current[0],cy:current[1],r:5,fill:'#0873c0',stroke:'#fff',strokeWidth:2}));
 }
 
+function MarshallModelButton({native}) {
+  const ready=native?.marshall?.modelReady;
+  return h('div',{className:'marshall-model-control'},
+    h('button',{type:'button',className:'full',onClick:()=>nativeCommand(ready?'marshallViewModel':'marshallImportModel')},
+      ready?'View house and driveway in 3D':'Import house and driveway model'),
+    native?.marshall?.modelStatus&&h('p',{role:'status',className:'resort-location-status'},native.marshall.modelStatus));
+}
+
 function SessionRuns({day,native,active=false}) {
   const [selected,setSelected]=React.useState(null);
   const resort=skiResorts[day.resort];
@@ -587,7 +595,7 @@ function SessionRuns({day,native,active=false}) {
   const focused=selected===null?null:groups[selected];
   return h('section',{className:'sugar-demo'},
     title(resort?.name||(day.movementMode?'Marshall Hills':day.match?.name)||'Ski Session',active?'In progress':historyDate(day)),
-    day.movementMode?h(MarshallMovementMap,{track:day.track,focused:selected}):
+    day.movementMode?h(React.Fragment,null,h(MarshallMovementMap,{track:day.track,focused:selected}),h(MarshallModelButton,{native})):
     hasPanorama?h(SugarPanorama,{resort:day.resort,segments,focusedSegments:focused,sourceId:day.id||day.resort,
       historyPlayback:!active,fix:active?native?.location:null,revision:native?.mapRevision,
       buddies:active&&native?.buddy?.sharing?native.buddy.roster?.skiers||[]:[]}):
@@ -882,7 +890,7 @@ if(s.tab==='Simulator')v=h('div',null,h('h2',null,'Developer Tools'),h('div',{cl
       resort:native.session.resort,buddies:native.buddy?.sharing?native.buddy.roster?.skiers||[]:[],onBuddies:()=>set('tab','Buddies'),
       sourceId:native.session.id,segments:panoramaSegments(native.session),fix:native.location,revision:native.mapRevision,
       example:native.session.mode==='demo'&&native.session.runs.length>0}),
-    native?.session?.movementMode&&h(MarshallMovementMap,{track:native.session.track}),
+    native?.session?.movementMode&&h(React.Fragment,null,h(MarshallMovementMap,{track:native.session.track}),h(MarshallModelButton,{native})),
     speedGauge(d.speed),stats(d),
     b('End Session',()=>send('end'),'hot full',s.owner==='Watch'&&!s.connected),
     b(s.paused?'Resume':'Pause',()=>set('paused',!s.paused),'full session-pause',s.owner==='Watch'&&!s.connected));

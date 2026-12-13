@@ -2,6 +2,8 @@ import CoreImage.CIFilterBuiltins
 import Combine
 import CoreLocation
 import MessageUI
+import QuickLook
+import UniformTypeIdentifiers
 import SwiftUI
 import WebKit
 
@@ -41,7 +43,7 @@ struct PrototypeView: UIViewRepresentable {
     }
 
     @MainActor
-    final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKURLSchemeHandler, MFMessageComposeViewControllerDelegate {
+    final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKURLSchemeHandler, MFMessageComposeViewControllerDelegate, UIDocumentPickerDelegate, QLPreviewControllerDataSource {
         weak var webView: WKWebView?
         private let recorder: Recorder
         private let buddies = BuddyService()
@@ -53,6 +55,8 @@ struct PrototypeView: UIViewRepresentable {
         private var openedInvitation: UUID?
         private var showingInvitation = false
         private var qrCode: String?
+        private let marshallModelURL = URL.applicationSupportDirectory.appending(path: "Marshall-Hills.usdz")
+        private var marshallModelStatus = ""
         private var sharing: Bool {
             guard let sessionID = recorder.session?.id.uuidString else { return false }
             return UserDefaults.standard.string(forKey: "slope.friends.sharingSession") == sessionID
@@ -132,7 +136,9 @@ struct PrototypeView: UIViewRepresentable {
                 continuableSession: recorder.continuableSession.map(Day.init),
                 watchSyncStatus: recorder.watchSyncStatus,
                 marshall: MarshallTest(pin: recorder.marshallPin, watching: recorder.marshallWatching,
-                    detected: recorder.marshallDetected, status: recorder.marshallStatus),
+                    detected: recorder.marshallDetected, status: recorder.marshallStatus,
+                    modelReady: FileManager.default.fileExists(atPath: marshallModelURL.path),
+                    modelStatus: marshallModelStatus),
                 resort: recorder.displayedResort, candidates: recorder.candidates, location: recorder.location.map(BuddyLocation.init),
                 paused: recorder.paused, status: recorder.recordingStatus,
                 buddy: BuddyState(configured: buddies.configured, hasIdentity: buddies.hasIdentity,
@@ -167,6 +173,8 @@ struct PrototypeView: UIViewRepresentable {
                 }
             case "marshallToggle": recorder.toggleMarshallTest()
             case "watchCheck": recorder.checkWatchRecordings()
+            case "marshallImportModel": importMarshallModel()
+            case "marshallViewModel": viewMarshallModel()
             case "end": setSharing(false); recorder.end()
             case "pause":
                 recorder.togglePause()
@@ -225,6 +233,48 @@ struct PrototypeView: UIViewRepresentable {
             default: break
             }
             scheduleSnapshot()
+        }
+
+        private func importMarshallModel() {
+            guard let presenter = webView?.window?.rootViewController,
+                  presenter.presentedViewController == nil,
+                  let modelType = UTType(filenameExtension: "usdz") else { return }
+            let picker = UIDocumentPickerViewController(forOpeningContentTypes: [modelType], asCopy: true)
+            picker.delegate = self
+            presenter.present(picker, animated: true)
+        }
+
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+            guard let source = urls.first, source.pathExtension.lowercased() == "usdz" else { return }
+            let access = source.startAccessingSecurityScopedResource()
+            defer { if access { source.stopAccessingSecurityScopedResource() } }
+            do {
+                let model = try Data(contentsOf: source, options: .mappedIfSafe)
+                try FileManager.default.createDirectory(at: marshallModelURL.deletingLastPathComponent(),
+                                                        withIntermediateDirectories: true)
+                try model.write(to: marshallModelURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+                marshallModelStatus = "3D model saved on this iPhone."
+            } catch {
+                marshallModelStatus = "Could not import the 3D model."
+            }
+            scheduleSnapshot()
+        }
+
+        private func viewMarshallModel() {
+            guard FileManager.default.fileExists(atPath: marshallModelURL.path),
+                  let presenter = webView?.window?.rootViewController,
+                  presenter.presentedViewController == nil else { return }
+            let preview = QLPreviewController()
+            preview.dataSource = self
+            presenter.present(preview, animated: true)
+        }
+
+        func numberOfPreviewItems(in controller: QLPreviewController) -> Int {
+            FileManager.default.fileExists(atPath: marshallModelURL.path) ? 1 : 0
+        }
+
+        func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> any QLPreviewItem {
+            marshallModelURL as NSURL
         }
 
         private func textInvite() {
@@ -313,6 +363,8 @@ private struct MarshallTest: Encodable {
     let watching: Bool
     let detected: Bool
     let status: String
+    let modelReady: Bool
+    let modelStatus: String
 }
 
 private struct BuddyState: Encodable {

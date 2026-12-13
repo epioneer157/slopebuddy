@@ -235,7 +235,9 @@ function NativeProfile({native,active}) {
         h('button',{type:'submit',disabled:active},'Save resort pin')),
       h('button',{type:'button',className:'full',disabled:!hasPin||active,'aria-pressed':!!marshall?.watching,
         onClick:()=>nativeCommand('marshallToggle')},marshall?.watching?'Stop GPS test':'Start GPS test'),
-      h('p',{role:'status',className:'resort-location-status'},marshall?.status||'Save the resort coordinates on this iPhone.')));
+      h('p',{role:'status',className:'resort-location-status'},marshall?.status||'Save the resort coordinates on this iPhone.'),
+      h(MarshallModelButton,{native}),
+      marshall?.modelReady&&h('button',{type:'button',className:'full',onClick:()=>nativeCommand('marshallImportModel')},'Replace 3D model')));
 }
 
 function NativeRuns({native,day,findBuddies=false,historyPlayback=false,focusRun=null,embedded=false}) {
