@@ -37,7 +37,7 @@ async function verifyPurchase(env, id, account, sandbox) {
     redirect: "error",
     signal: AbortSignal.timeout(12_000),
   });
-  if (response.status === 404) return false;
+  if (response.status === 400 || response.status === 404) return false;
   if (!response.ok) throw new Error("Apple transaction lookup failed");
   // Read only the signed transaction returned by Apple's authenticated HTTPS endpoint.
   const {signedTransactionInfo} = await response.json();
