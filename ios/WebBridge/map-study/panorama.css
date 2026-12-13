@@ -28,7 +28,9 @@ h1 { font-size: clamp(1.6rem, 4vw, 2.45rem); letter-spacing: -.04em; margin: 3px
 }
 .map[data-interactive="true"] { touch-action:none; cursor:grab; }
 .map[data-interactive="true"]:active { cursor:grabbing; }
-.map:focus-visible { outline: 3px solid #2c528c; outline-offset: -3px; }
+.map:focus-visible { outline: 3px solid #a4500d; outline-offset: -3px; }
+button { -webkit-tap-highlight-color: transparent; }
+button:focus-visible { outline: 3px solid #a4500d; outline-offset: 2px; }
 canvas { display: block; width: 100%; height: 100%; }
 .labels { inset: 0; position: absolute; pointer-events: none; z-index: 2; overflow: hidden; }
 .map-label {
@@ -113,6 +115,10 @@ canvas { display: block; width: 100%; height: 100%; }
 }
 
 .map-actions button:disabled { opacity:.78; cursor:default; }
+.map-actions #reset {
+  width:44px; height:44px; padding:0; display:grid; place-items:center;
+  background:#101923; color:#fff; border-color:#fff; border-radius:50%;
+}
 .map-expand {
   position:absolute; top:8px; right:8px; z-index:4; display:grid; place-items:center;
   width:42px; height:42px; border:1px solid white; border-radius:50%; color:white;

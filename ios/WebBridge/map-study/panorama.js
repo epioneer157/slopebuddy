@@ -258,7 +258,6 @@
     if(!interactive)pointers.clear();
     map.dataset.interactive=String(interactive);
     map.tabIndex=interactive?0:-1;
-    reset.disabled=!interactive;
     instructions.textContent=interactive?'Drag to rotate and tilt. Pinch to zoom.':'Open full screen to move the map.';
   }
   function toggleStandalone(state){
@@ -431,7 +430,7 @@
     return true;
   }
   function resetView() {
-    if(!interactive)return;
+    pointers.clear();
     fittedInitial=false;
     target.copy(origin);
     zoomTo(1);

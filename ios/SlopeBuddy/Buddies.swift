@@ -29,6 +29,7 @@ struct BuddyMember: Codable, Identifiable {
     let incident: String?
     let foundBy: String?
     let facebookPhoto: String?
+    let avatar: String?
     var isStale: Bool { location.map { Date.now.timeIntervalSince($0.time) > 90 } ?? true }
 }
 
@@ -68,6 +69,7 @@ final class BuddyService: ObservableObject {
         var status: String? = nil
         var incident: String? = nil
         var facebookPhoto: String? = nil
+        var avatar: String? = nil
     }
 
     @Published private(set) var roster: Roster?
@@ -193,10 +195,10 @@ final class BuddyService: ObservableObject {
         if let newRoster: Roster = try? await request("status"), !Task.isCancelled { apply(newRoster) }
     }
 
-    func saveProfile(name: String, facebookPhoto: String) async throws {
+    func saveProfile(name: String, facebookPhoto: String, avatar: String) async throws {
         guard configured else { return }
         try await createIdentity(name)
-        let updated: Roster = try await request("profile", payload: Payload(name: name, facebookPhoto: facebookPhoto))
+        let updated: Roster = try await request("profile", payload: Payload(name: name, facebookPhoto: facebookPhoto, avatar: avatar))
         apply(updated)
     }
 
@@ -217,7 +219,7 @@ final class BuddyService: ObservableObject {
         } catch { self.error = "Could not create the invitation. Try again." }
     }
 
-    func openInvite(_ text: String, ownName: String, joinOnOpen: Bool = false) async {
+    func openInvite(_ text: String, ownName: String, facebookPhoto: String = "", avatar: String = "", joinOnOpen: Bool = false) async {
         guard !busy else { return }
         let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let url = URLComponents(string: value)
@@ -236,7 +238,7 @@ final class BuddyService: ObservableObject {
         do {
             try await createIdentity(ownName)
             if joinOnOpen {
-                let result: Roster = try await request("accept", payload: Payload(code: code))
+                let result: Roster = try await request("accept", payload: acceptance(code: code, name: ownName, facebookPhoto: facebookPhoto, avatar: avatar))
                 apply(result)
                 discard()
             } else {
@@ -247,12 +249,17 @@ final class BuddyService: ObservableObject {
         } catch { self.error = "This invitation couldn’t be opened. It may have expired or already been used." }
     }
 
-    func accept() async {
+    private func acceptance(code: String, name: String, facebookPhoto: String, avatar: String) -> Payload {
+        guard !name.isEmpty else { return Payload(code: code) }
+        return Payload(name: name, code: code, facebookPhoto: facebookPhoto, avatar: avatar)
+    }
+
+    func accept(name: String, facebookPhoto: String, avatar: String) async {
         guard !busy, let pendingCode else { return }
         busy = true
         defer { busy = false }
         do {
-            let result: Roster = try await request("accept", payload: Payload(code: pendingCode))
+            let result: Roster = try await request("accept", payload: acceptance(code: pendingCode, name: name, facebookPhoto: facebookPhoto, avatar: avatar))
             apply(result)
             discard()
         } catch { self.error = "This invitation couldn’t be accepted. Try opening it again." }

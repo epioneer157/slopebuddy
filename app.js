@@ -17,6 +17,8 @@ const iconPaths = {
   phone: 'M8 2h8a2 2 0 012 2v16a2 2 0 01-2 2H8a2 2 0 01-2-2V4a2 2 0 012-2zm3 17h2',
   next: 'M9 5l7 7-7 7',
   expand: 'M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5',
+  reset: 'M4 11a8 8 0 1 1 2.4 6M4 5v6h6',
+  camera: 'M3 7h4l2-3h6l2 3h4v13H3zM15.5 13a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0z',
   close: 'M6 6l12 12M18 6 6 18',
   skier: 'M17 4a1.5 1.5 0 11-3 0 1.5 1.5 0 013 0zM4 16l6-2 2-4m-5 0 4-3 4 4 4-1m-7 0 4 5-3 4M2 20l18 2 2-2M4 13l17 5',
   session: 'M10.7 3.5 2.4 20.3h16.8L10.7 3.5ZM6.6 12.3l2.1 2.1 2.5-2.3h3.9M17 6.2l5.9 14.1h-1.5',
@@ -193,11 +195,13 @@ function MapViewer({children,label,rotatable,aspect}) {
       '--map-aspect':aspect,
       transform:'translate('+position.x*100+'%, '+position.y*100+'%) rotate('+position.angle+'rad) scale('+position.zoom+')',
     }},children));
+  const reset=h('button',{type:'button',className:'close-button map-reset-overlay',
+    'aria-label':'Reset map view',onClick:()=>update(mapFit)},icon('reset'));
   return fullScreen?h('dialog',{className:'map-dialog',ref:dialog,'aria-label':label,onClose:event=>{if(event.target===dialog.current)setFullScreen(false)}},
     map,
     h(CloseButton,{label:'Close full-screen map',className:'map-close',autoFocus:true,onClick:()=>dialog.current.close()}),
-    h('button',{type:'button',className:'map-reset-overlay',onClick:()=>update(mapFit)},'Reset')):
-    h('div',{className:'map-preview'},map,
+    reset):
+    h('div',{className:'map-preview'},map,reset,
       h('button',{type:'button',className:'map-expand close-button',ref:fullScreenButton,
         'aria-label':'Expand map',onClick:()=>setFullScreen(true)},icon('expand')));
 }
@@ -569,11 +573,12 @@ function MarshallMovementMap({track=[],focused=null,label='Marshall Hills GPS ro
     return [180+(x-(left+right)/2)*scale,125+(y-(top+bottom)/2)*scale];
   };
   const current=display(points.at(-1));
-  return h('svg',{className:'marshall-movement-map',viewBox:'0 0 360 250',role:'img','aria-label':label},
+  const route=h('svg',{className:'marshall-movement-map',viewBox:'0 0 360 250',role:'img','aria-label':label},
     ...segments.map((segment,index)=>h('polyline',{key:index,points:segment.map(point=>display(point).join(',')).join(' '),
       fill:'none',stroke:'#ef6713',strokeWidth:4,strokeLinecap:'round',strokeLinejoin:'round',
       opacity:focused===null||(Array.isArray(focused)?focused.includes(index):index===focused)?1:.16})),
     h('circle',{cx:current[0],cy:current[1],r:5,fill:'#0873c0',stroke:'#fff',strokeWidth:2}));
+  return h(MapViewer,{label,rotatable:false,aspect:360/250},route);
 }
 
 function MarshallModelButton({native}) {

@@ -64,6 +64,8 @@ struct PrototypeView: UIViewRepresentable {
         private var profileName: String { UserDefaults.standard.string(forKey: "slope.profile.name") ?? buddies.roster?.name ?? "" }
         private var facebookPhoto: String { UserDefaults.standard.string(forKey: "slope.profile.facebookPhoto") ?? buddies.roster?.facebookPhoto ?? "" }
         private var localPhoto: String?
+        private var sharedAvatar: String = ""
+        private var profileUpdate: Task<Void, Never>?
         private let marshallModelURL = URL.applicationSupportDirectory.appending(path: "Marshall-Hills.usdz")
         private var marshallModelStatus = ""
         private var sharing: Bool {
@@ -75,7 +77,7 @@ struct PrototypeView: UIViewRepresentable {
             guard invitation.id != openedInvitation else { return }
             openedInvitation = invitation.id
             showingInvitation = true
-            Task { await buddies.openInvite(invitation.code, ownName: "", joinOnOpen: true) }
+            openBuddyInvite(invitation.code, name: profileName, direct: true)
             scheduleSnapshot()
         }
 
@@ -98,7 +100,12 @@ struct PrototypeView: UIViewRepresentable {
         init(recorder: Recorder) {
             self.recorder = recorder
             super.init()
-            if let photo = try? Data(contentsOf: photoURL) { localPhoto = "data:image/jpeg;base64," + photo.base64EncodedString() }
+            if let photo = try? Data(contentsOf: photoURL) {
+                localPhoto = "data:image/jpeg;base64," + photo.base64EncodedString()
+                if let image = UIImage(data: photo), let jpeg = avatarJPEG(image) {
+                    sharedAvatar = "data:image/jpeg;base64," + jpeg.base64EncodedString()
+                }
+            }
             recorder.setBuddySharing(sharing)
             Publishers.Merge3(recorder.objectWillChange, buddies.objectWillChange, maps.objectWillChange)
                 .sink { [weak self] _ in self?.scheduleSnapshot() }.store(in: &subscriptions)
@@ -186,7 +193,9 @@ struct PrototypeView: UIViewRepresentable {
             case "marshallToggle": recorder.toggleMarshallTest()
             case "deleteSavedSession":
                 if let id = UUID(uuidString: text) { confirmSessionDeletion(id) }
-            case "profileSave": saveProfile(name: text, facebook: body["facebookPhoto"] as? String ?? "")
+            case "profileSave":
+                saveProfile(name: text, facebook: body["facebookPhoto"] as? String ?? "",
+                            useFacebook: body["useFacebook"] as? Bool ?? false)
             case "profilePickPhoto": chooseProfilePhoto()
             case "scanBuddyQR": scanBuddyQR(name: text)
             case "storeQR": makeQR("https://apps.apple.com/app/id6846233511")
@@ -208,8 +217,12 @@ struct PrototypeView: UIViewRepresentable {
             case "join":
                 let name = body["name"] as? String ?? ""
                 let direct = body["direct"] as? Bool ?? false
-                Task { await buddies.openInvite(text, ownName: name, joinOnOpen: direct) }
-            case "accept": Task { await buddies.accept() }
+                openBuddyInvite(text, name: name, direct: direct)
+            case "accept":
+                Task {
+                    await profileUpdate?.value
+                    await buddies.accept(name: profileName, facebookPhoto: facebookPhoto, avatar: sharedAvatar)
+                }
             case "decline": buddies.discard()
             case "remove": Task { await buddies.remove(text) }
             case "read": buddies.markRead(text == "yes")
@@ -271,7 +284,7 @@ struct PrototypeView: UIViewRepresentable {
             }
         }
 
-        private func saveProfile(name: String, facebook: String) {
+        private func saveProfile(name: String, facebook: String, useFacebook: Bool) {
             let name = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(40))
             guard !name.isEmpty else { return }
             if !facebook.isEmpty {
@@ -283,17 +296,46 @@ struct PrototypeView: UIViewRepresentable {
                     return
                 }
             }
+            if useFacebook, FileManager.default.fileExists(atPath: photoURL.path) {
+                do { try FileManager.default.removeItem(at: photoURL) }
+                catch {
+                    profileStatus = "Could not replace your profile photo."
+                    return
+                }
+                localPhoto = nil
+                sharedAvatar = ""
+            }
             UserDefaults.standard.set(name, forKey: "slope.profile.name")
             UserDefaults.standard.set(facebook, forKey: "slope.profile.facebookPhoto")
+            syncProfile()
+        }
+
+        private func syncProfile() {
+            let name = profileName, facebook = facebookPhoto, avatar = sharedAvatar
+            guard !name.isEmpty else {
+                profileStatus = "Photo saved. Add your name and save your profile to share it with buddies."
+                return
+            }
+            let previous = profileUpdate
             profileStatus = "Saved on this iPhone."
-            Task {
+            profileUpdate = Task { [weak self] in
+                await previous?.value
+                guard let self else { return }
                 do {
-                    try await buddies.saveProfile(name: name, facebookPhoto: facebook)
+                    try await buddies.saveProfile(name: name, facebookPhoto: facebook, avatar: avatar)
                     if buddies.configured { profileStatus = "Profile saved." }
                 } catch {
                     profileStatus = "Saved on this iPhone. The buddy profile couldn’t be updated yet."
                 }
                 scheduleSnapshot()
+            }
+        }
+
+        private func openBuddyInvite(_ code: String, name: String, direct: Bool) {
+            Task {
+                await profileUpdate?.value
+                await buddies.openInvite(code, ownName: profileName.isEmpty ? name : profileName,
+                                         facebookPhoto: facebookPhoto, avatar: sharedAvatar, joinOnOpen: direct)
             }
         }
 
@@ -303,6 +345,7 @@ struct PrototypeView: UIViewRepresentable {
             var config = PHPickerConfiguration()
             config.filter = .images
             config.selectionLimit = 1
+            config.preferredAssetRepresentationMode = .compatible
             let picker = PHPickerViewController(configuration: config)
             picker.delegate = self
             presenter.present(picker, animated: true)
@@ -311,23 +354,48 @@ struct PrototypeView: UIViewRepresentable {
         func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
             picker.dismiss(animated: true)
             guard let provider = results.first?.itemProvider else { return }
-            provider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { [weak self] data, _ in
-                guard let data else { return }
-                Task { @MainActor [weak self] in self?.storePhoto(data) }
+            provider.loadObject(ofClass: UIImage.self) { [weak self] object, _ in
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    if let image = object as? UIImage { storePhoto(image) }
+                    else {
+                        profileStatus = "Could not open this photo. Try selecting it again."
+                        scheduleSnapshot()
+                    }
+                }
             }
         }
 
-        private func storePhoto(_ bytes: Data) {
-            guard let photo = UIImage(data: bytes), photo.size.width > 0, photo.size.height > 0 else { return }
-            let scale = min(1, 300 / max(photo.size.width, photo.size.height))
-            let size = CGSize(width: photo.size.width * scale, height: photo.size.height * scale)
-            let thumbnail = UIGraphicsImageRenderer(size: size).image { _ in photo.draw(in: CGRect(origin: .zero, size: size)) }
-            guard let jpeg = thumbnail.jpegData(compressionQuality: 0.82) else { return }
+        private func avatarJPEG(_ photo: UIImage) -> Data? {
+            let side = min(photo.size.width, photo.size.height)
+            guard side > 0 else { return nil }
+            let size = CGSize(width: min(side, 216), height: min(side, 216))
+            let scale = size.width / side
+            let imageSize = CGSize(width: photo.size.width * scale, height: photo.size.height * scale)
+            let bounds = CGRect(x: (size.width - imageSize.width) / 2, y: (size.height - imageSize.height) / 2,
+                                width: imageSize.width, height: imageSize.height)
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            let thumbnail = UIGraphicsImageRenderer(size: size, format: format).image { _ in photo.draw(in: bounds) }
+            for quality in [CGFloat(0.75), 0.50, 0.25] {
+                if let jpeg = thumbnail.jpegData(compressionQuality: quality), jpeg.count <= 17_500 { return jpeg }
+            }
+            return nil
+        }
+
+        private func storePhoto(_ photo: UIImage) {
+            guard let jpeg = avatarJPEG(photo) else {
+                profileStatus = "Could not prepare the photo."
+                scheduleSnapshot()
+                return
+            }
             do {
                 try FileManager.default.createDirectory(at: photoURL.deletingLastPathComponent(), withIntermediateDirectories: true)
                 try jpeg.write(to: photoURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
                 localPhoto = "data:image/jpeg;base64," + jpeg.base64EncodedString()
-                profileStatus = "Photo saved on this iPhone."
+                sharedAvatar = localPhoto ?? ""
+                UserDefaults.standard.set("", forKey: "slope.profile.facebookPhoto")
+                syncProfile()
             } catch {
                 profileStatus = "Could not save the photo."
             }
@@ -354,10 +422,7 @@ struct PrototypeView: UIViewRepresentable {
             let url = URLComponents(string: code)
             let payload = url?.scheme == "slopebuddy" && url?.host == "invite"
                 ? url?.queryItems?.first(where: { $0.name == "code" })?.value ?? code : code
-            Task {
-                await buddies.openInvite(payload, ownName: scanName)
-                scheduleSnapshot()
-            }
+            openBuddyInvite(payload, name: scanName, direct: false)
         }
 
         private func importMarshallModel() {

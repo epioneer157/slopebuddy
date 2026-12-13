@@ -24,7 +24,11 @@
       <div class="map" id="map" tabindex="0" aria-label="Sugar Mountain slopes" aria-describedby="instructions">
         <div class="labels" id="labels" aria-hidden="true"></div>
         <div class="map-actions">
-          <button id="reset" type="button" disabled>Reset View</button>
+          <button id="reset" type="button" aria-label="Reset map view">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 11a8 8 0 1 1 2.4 6M4 5v6h6"/>
+            </svg>
+          </button>
         </div>
         <button id="expand-map" class="map-expand" type="button" aria-label="Expand map" aria-expanded="false" hidden>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">

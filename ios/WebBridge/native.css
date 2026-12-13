@@ -85,10 +85,22 @@ html:has(.panorama-expanded) { overflow:hidden; }
 .session-run-details button { font:inherit;font-weight:700;color:#092942;background:transparent;padding:5px 0;text-align:left; }
 .session-run-details[data-selected="true"] { background:#d1eafa; }
 .run-grid-header { color:#264861;font-weight:700; }
-.buddy-add-circle { border-radius:50%;width:48px;height:48px;display:grid;place-items:center;background:#f87914;color:white;border:2px solid white;font-size:1.5rem; }
-.buddy-list-head { display:flex;justify-content:space-between;align-items:center;margin-bottom:12px; }
-.buddy-identity-row { display:flex;align-items:center;gap:10px; }
+.native-buddies { padding-bottom:64px; }
+.buddy-add-circle {
+  position:fixed; z-index:4; bottom:calc(70px + env(safe-area-inset-bottom));
+  right:max(16px, calc((100vw - 530px) / 2 + 16px), env(safe-area-inset-right));
+  border-radius:50%;width:54px;height:54px;padding:0;display:grid;place-items:center;
+  background:#f87914;color:white;border:2px solid white;box-shadow:0 2px 9px #0004;
+}
+.buddy-add-circle svg { display:block;width:26px;height:26px; }
+.buddy-group li > .buddy-identity-row { display:flex;align-items:center;gap:10px;min-width:0; }
+.buddy-identity-row > div { min-width:0;overflow-wrap:anywhere; }
+.buddy-remove { flex:0 0 44px; }
 .buddy-avatar { display:grid;place-items:center;border-radius:50%;background:#d9dfe3;color:#263747;object-fit:cover;width:42px;height:42px;flex:0 0 42px; }
+.profile-avatar-editor { position:relative;width:128px;margin:4px auto 18px; }
+.profile-avatar-editor .buddy-avatar { width:128px;height:128px;font-size:2.5rem;font-weight:700; }
+.profile-camera { position:absolute;right:0;bottom:0; }
+.buddy-avatar-preview .buddy-avatar { width:112px;height:112px;margin:12px auto;font-size:2rem; }
 .buddy-add-sheet[open] { margin:auto auto 0;border-radius:18px 18px 0 0;bottom:0;top:auto;width:min(100%,500px);animation:buddy-slide .2s ease-out; }
 @keyframes buddy-slide { from {transform:translateY(100%)} to {transform:translateY(0)} }
 

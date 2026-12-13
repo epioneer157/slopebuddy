@@ -23,7 +23,8 @@ button {
   background: var(--light-tile); color: var(--ink); font-weight: 750; cursor: pointer;
 }
 button:disabled { opacity: .55; cursor: default; }
-button:focus-visible, select:focus-visible { outline: 3px solid #168de4; outline-offset: 3px; }
+button, [role="button"] { -webkit-tap-highlight-color: transparent; }
+button:focus-visible, select:focus-visible { outline: 3px solid #a4500d; outline-offset: 2px; }
 button.active, button[aria-current="page"] { color: #ff830d; }
 button.hot {
   background: var(--orange-button); color: white; font-weight: 850;
@@ -249,8 +250,11 @@ html:has(.map-dialog[open]) { overflow: hidden; }
   right: calc(12px + env(safe-area-inset-right));
 }
 .map-reset-overlay {
-  position: absolute; bottom: calc(14px + env(safe-area-inset-bottom));
-  left: 50%; transform: translateX(-50%); padding-inline: 21px;
+  position: absolute; top: 8px; left: 8px; z-index: 2;
+}
+.map-dialog .map-reset-overlay {
+  top: calc(12px + env(safe-area-inset-top));
+  left: calc(12px + env(safe-area-inset-left));
 }
 .sugar-demo figcaption a { color: #145b8b; }
 .sugar-run {

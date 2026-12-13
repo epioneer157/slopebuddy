@@ -13,6 +13,13 @@ const facebookPhoto = value => {
       (host==="fbcdn.net"||host.endsWith(".fbcdn.net")||host==="scontent.xx.fbcdn.net")?url.href:null;
   } catch { return null; }
 };
+const avatarOf = value => typeof value==="string"&&value.length<=24000&&
+  /^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]*={0,2}$/.test(value)?value:null;
+function profileOf(body) {
+  const name=nameOf(body.name),facebook=facebookPhoto(body.facebookPhoto),avatar=avatarOf(body.avatar);
+  if(!name||(body.facebookPhoto&&!facebook)||(body.avatar&&!avatar))return null;
+  return {name,facebook,avatar:body.avatar===undefined?undefined:avatar};
+}
 const now = () => Date.now()/1000;
 const ttl = 300;
 const liveFix = 90;
@@ -25,6 +32,7 @@ export class SkiFriends {
     this.sql=state.storage.sql;
     this.sql.exec("CREATE TABLE IF NOT EXISTS profiles(id TEXT PRIMARY KEY, token TEXT UNIQUE, name TEXT NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS profile_photos(id TEXT PRIMARY KEY, url TEXT NOT NULL)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS profile_avatars(id TEXT PRIMARY KEY, image TEXT NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS invites(id TEXT PRIMARY KEY, token TEXT UNIQUE, sender TEXT, name TEXT, expires REAL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS friends(a TEXT,b TEXT,PRIMARY KEY(a,b))");
     this.sql.exec("CREATE TABLE IF NOT EXISTS locations(id TEXT PRIMARY KEY,latitude REAL,longitude REAL,time REAL,accuracy REAL)");
@@ -43,7 +51,7 @@ export class SkiFriends {
     let body={};
     if(request.method==="POST"){
       const bytes=await request.text();
-      if(bytes.length>4096)return fail(413);
+      if(bytes.length>(action==="profile"||action==="accept"?26000:4096))return fail(413);
       try{body=JSON.parse(bytes)}catch{return fail(400)}
       if(!body||typeof body!=="object"||Array.isArray(body))return fail(400);
     }
@@ -61,15 +69,10 @@ export class SkiFriends {
     const id=me.id;
     if(action==="status")return json(this.snapshot(me));
     if(action==="profile"){
-      const name=nameOf(body.name);
-      const photo=facebookPhoto(body.facebookPhoto);
-      if(!name||(body.facebookPhoto&&!photo))return fail(400);
-      this.storage.transactionSync(()=>{
-        this.sql.exec("UPDATE profiles SET name=? WHERE id=?",name,id);
-        if(photo)this.sql.exec("INSERT OR REPLACE INTO profile_photos VALUES (?,?)",id,photo);
-        else this.sql.exec("DELETE FROM profile_photos WHERE id=?",id);
-      });
-      return json(this.snapshot({id,name}));
+      const profile=profileOf(body);
+      if(!profile)return fail(400);
+      this.storage.transactionSync(()=>this.updateProfile(id,profile));
+      return json(this.snapshot({id,name:profile.name}));
     }
     if(action==="invite"){
       const name=nameOf(body.name);
@@ -82,16 +85,20 @@ export class SkiFriends {
     }
     if(action==="preview"||action==="accept"){
       if(typeof body.code!=="string"||!secret.test(body.code))return fail(400);
+      const changesProfile=action==="accept"&&body.name!==undefined;
+      const profile=changesProfile?profileOf(body):null;
+      if(changesProfile&&!profile)return fail(400);
       const codeHash=await hash(body.code);
       return this.storage.transactionSync(()=>{
         const invite=this.rows("SELECT invites.id,sender,profiles.name AS inviter FROM invites JOIN profiles ON profiles.id=sender WHERE invites.token=? AND expires>?",codeHash,now())[0];
         if(!invite||invite.sender===id)return fail(404);
         if(action==="preview")return json({inviter:invite.inviter});
         const pair=[invite.sender,id].sort();
+        if(profile)this.updateProfile(id,profile);
         this.sql.exec("INSERT OR IGNORE INTO friends VALUES (?,?)",...pair);
         this.sql.exec("INSERT OR IGNORE INTO ski_groups VALUES (?,?)",invite.sender,id);
         this.sql.exec("DELETE FROM invites WHERE id=?",invite.id);
-        return json(this.snapshot(me));
+        return json(this.snapshot(profile?{id,name:profile.name}:me));
       });
     }
     if(action==="remove"){
@@ -159,6 +166,14 @@ export class SkiFriends {
     return fail(404);
   }
 
+  updateProfile(id,{name,facebook,avatar}) {
+    this.sql.exec("UPDATE profiles SET name=? WHERE id=?",name,id);
+    if(facebook)this.sql.exec("INSERT OR REPLACE INTO profile_photos VALUES (?,?)",id,facebook);
+    else this.sql.exec("DELETE FROM profile_photos WHERE id=?",id);
+    if(avatar)this.sql.exec("INSERT OR REPLACE INTO profile_avatars VALUES (?,?)",id,avatar);
+    else if(avatar!==undefined)this.sql.exec("DELETE FROM profile_avatars WHERE id=?",id);
+  }
+
   canJoin(id,host) {
     return this.rows("SELECT 1 FROM ski_groups WHERE host=? AND (guest=? OR host=?) LIMIT 1",host,id,id).length>0;
   }
@@ -170,7 +185,10 @@ export class SkiFriends {
 
   snapshot(me) {
     const id=me.id;
-    const list=this.rows("SELECT profiles.id,profiles.name,profile_photos.url AS facebookPhoto FROM friends JOIN profiles ON profiles.id=CASE WHEN a=? THEN b ELSE a END LEFT JOIN profile_photos ON profile_photos.id=profiles.id WHERE a=? OR b=?",id,id,id);
+    const list=this.rows(`SELECT profiles.id,profiles.name,profile_photos.url AS facebookPhoto,profile_avatars.image AS avatar
+      FROM friends JOIN profiles ON profiles.id=CASE WHEN a=? THEN b ELSE a END
+      LEFT JOIN profile_photos ON profile_photos.id=profiles.id
+      LEFT JOIN profile_avatars ON profile_avatars.id=profiles.id WHERE a=? OR b=?`,id,id,id);
     const groups=this.rows("SELECT DISTINCT profiles.id,profiles.name FROM ski_groups JOIN profiles ON profiles.id=host WHERE host=? OR guest=? ORDER BY host=? DESC,profiles.name",id,id,id);
     const host=this.liveGroup(id,ttl);
     const own=this.rows("SELECT status,incident,found_by AS foundBy,found_at AS foundAt,dismissed FROM ski_safety WHERE id=?",id)[0];
@@ -186,7 +204,7 @@ export class SkiFriends {
         .map(({id,name,time,latitude,longitude,accuracy,speed,elevation,safety,incident,foundBy})=>
           ({id,name,status:"accepted",safety:safety||"ok",incident,foundBy,location:{time,latitude,longitude,accuracy,speed,elevation}})):[];
     return {name:me.name,facebookPhoto:this.rows("SELECT url FROM profile_photos WHERE id=?",id)[0]?.url,groups,skiers,safety:host&&own?this.rows("SELECT status FROM ski_safety WHERE id=? AND host=?",id,host)[0]?.status||"ok":"ok",receipt,members:[
-      ...list.map(({id,name,facebookPhoto})=>({id,name,facebookPhoto,status:"accepted",location:null})),
+      ...list.map(({id,name,facebookPhoto,avatar})=>({id,name,facebookPhoto,avatar,status:"accepted",location:null})),
       ...this.rows("SELECT id,name,'invited' AS status FROM invites WHERE sender=? AND expires>?",id,now())
     ]};
   }

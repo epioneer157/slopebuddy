@@ -78,20 +78,46 @@ function NativeBuddies({native}) {
   const [adding,setAdding]=React.useState(false);
   const [removing,setRemoving]=React.useState(null);
   const [joinName,setJoinName]=React.useState('');
+  const [avatars,setAvatars]=React.useState(()=>{
+    try{return JSON.parse(localStorage.getItem('slope.buddyAvatars'))||{}}catch{return {}}
+  });
   const buddy=native?.buddy||{};
   const name=native?.profile?.name||buddy.roster?.name||'';
   const members=[...(buddy.roster?.members||[])].sort((left,right)=>
     Number(right.status==='accepted')-Number(left.status==='accepted')||left.name.localeCompare(right.name));
-  return h('div',null,
-    h('div',{className:'buddy-list-head'},title('Buddies'),
-      h('button',{type:'button',className:'buddy-add-circle','aria-label':'Add buddies',onClick:()=>{nativeCommand('dismissQR');setAdding(true)}},icon('plus'))),
+  const accepted=members.filter(member=>member.status==='accepted');
+  const photo=member=>member.avatar||member.facebookPhoto||null;
+  React.useEffect(()=>{
+    if(!buddy.roster)return;
+    setAvatars(previous=>{
+      const next=Object.fromEntries(accepted.map(member=>[member.id,previous[member.id]||{photo:photo(member)}]));
+      const value=JSON.stringify(next);
+      if(value===JSON.stringify(previous))return previous;
+      return next;
+    });
+  },[buddy.roster]);
+  React.useEffect(()=>{
+    try{localStorage.setItem('slope.buddyAvatars',JSON.stringify(avatars))}catch{}
+  },[avatars]);
+  const changed=!adding&&!removing&&accepted.find(member=>{
+    const saved=avatars[member.id],latest=photo(member);
+    return saved&&saved.photo!==latest&&saved.ignored!==latest;
+  });
+  function reviewAvatar(update) {
+    const latest=photo(changed);
+    setAvatars(previous=>({...previous,[changed.id]:update?
+      {photo:latest}:{...previous[changed.id],ignored:latest}}));
+  }
+  return h('div',{className:'native-buddies'},
+    title('Buddies'),
+    h('button',{type:'button',className:'buddy-add-circle','aria-label':'Add buddies',onClick:()=>{nativeCommand('dismissQR');setAdding(true)}},icon('plus')),
     members.length?h('ul',{className:'panel buddy-group'},...members.map(member=>h('li',{key:member.id},
-      h('div',{className:'buddy-identity-row'},h(BuddyAvatar,{name:member.name,photo:member.facebookPhoto}),
+      h('div',{className:'buddy-identity-row'},h(BuddyAvatar,{name:member.name,photo:avatars[member.id]?avatars[member.id].photo:photo(member)}),
         h('div',null,h('b',null,member.name),member.status!=='accepted'&&h('span',{className:'buddy-status invited'},'Invited'))),
       removing===member.id?h('div',{className:'buddy-reply-actions'},
         h('button',{onClick:()=>{nativeCommand('remove',member.id);setRemoving(null)}},'Confirm'),
         h('button',{onClick:()=>setRemoving(null)},'Cancel')):
-        h('button',{onClick:()=>setRemoving(member.id),'aria-label':'Remove '+member.name},'Remove')))):h('p',null,'No buddies yet.'),
+        h(CloseButton,{className:'buddy-remove',onClick:()=>setRemoving(member.id),label:'Remove '+member.name})))):h('p',null,'No buddies yet.'),
     buddy.pendingCode&&h('section',{className:'panel buddy-invitations'},h('h3',null,'Invitation'),
       buddy.inviter?h(React.Fragment,null,h('p',null,buddy.inviter+' invited you to SlopeBuddy.'),
         h('button',{onClick:()=>nativeCommand('accept')},'Accept'),
@@ -99,6 +125,11 @@ function NativeBuddies({native}) {
         h(React.Fragment,null,!name&&h('label',{className:'buddy-native-field'},'Your name',h('input',{value:joinName,maxLength:40,onChange:e=>setJoinName(e.target.value)})),
         h('button',{disabled:!(name||joinName).trim(),onClick:()=>nativeCommand('join',buddy.pendingCode,{name:name||joinName,direct:buddy.joinOnOpen})},'Open invitation'))),
     !adding&&buddy.error&&h('p',{role:'status'},buddy.error),
+    changed&&h(BuddyMessageDialog,{key:changed.id,title:'Update '+changed.name+'’s avatar?',onClose:()=>reviewAvatar(false)},
+      h('div',{className:'buddy-avatar-preview'},h(BuddyAvatar,{name:changed.name,photo:photo(changed)})),
+      h('div',{className:'buddy-picker-actions'},
+        h('button',{className:'hot',onClick:()=>reviewAvatar(true)},'Update avatar'),
+        h('button',{onClick:()=>reviewAvatar(false)},'Keep current'))),
     adding&&h(AddBuddySheet,{buddy,name,onClose:()=>{nativeCommand('dismissQR');setAdding(false)}}));
 }
 
@@ -231,24 +262,37 @@ function NativeProfile({native}) {
   const profile=native?.profile||{};
   const [name,setName]=React.useState('');
   const [facebook,setFacebook]=React.useState('');
+  const [photoSources,setPhotoSources]=React.useState(false);
   const [editingFacebook,setEditingFacebook]=React.useState(false);
   React.useEffect(()=>{setName(profile.name||'');setFacebook(profile.facebookPhoto||'')},[profile.name,profile.facebookPhoto]);
   function save(event) {
     event.preventDefault();
-    nativeCommand('profileSave',name.trim(),{facebookPhoto:facebook.trim()});
+    nativeCommand('profileSave',name.trim(),{facebookPhoto:profile.facebookPhoto||''});
+  }
+  function closeSources() {
+    setEditingFacebook(false);
+    setPhotoSources(false);
   }
   return h('div',null,title('Profile'),
     h('form',{className:'panel preferences',onSubmit:save},
-      h(BuddyAvatar,{name:name||' ',photo:profile.photo||profile.facebookPhoto}),
+      h('div',{className:'profile-avatar-editor'},
+        h(BuddyAvatar,{name:name||' ',photo:profile.photo||profile.facebookPhoto}),
+        h('button',{type:'button',className:'close-button profile-camera','aria-label':'Change profile photo',onClick:()=>setPhotoSources(true)},icon('camera'))),
       h('label',{className:'buddy-native-field'},'My name',h('input',{value:name,required:true,maxLength:40,onChange:e=>setName(e.target.value)})),
-      h('div',{className:'buddy-picker-actions'},
-        h('button',{type:'button',onClick:()=>nativeCommand('profilePickPhoto')},'Choose from Photos'),
-        h('button',{type:'button',onClick:()=>setEditingFacebook(!editingFacebook)},'Facebook photo')),
-      editingFacebook&&h('label',{className:'buddy-native-field'},'Public Facebook image URL',
-        h('input',{type:'url',value:facebook,onChange:e=>setFacebook(e.target.value),autoCapitalize:'none',placeholder:'https://…'}),
-        h('small',null,'Use a public link to the image. Buddies can see this photo.')),
       h('button',{type:'submit',className:'hot full',disabled:!name.trim()},'Save profile'),
-      profile.status&&h('p',{role:'status'},profile.status)));
+      profile.status&&h('p',{role:'status'},profile.status)),
+    photoSources&&h(BuddyMessageDialog,{title:'Change profile photo',onClose:closeSources},
+      h('div',{className:'buddy-picker-actions'},
+        h('button',{type:'button',onClick:()=>{closeSources();nativeCommand('profilePickPhoto')}},'Choose from Photos'),
+        h('button',{type:'button',onClick:()=>setEditingFacebook(true)},'Facebook photo')),
+      editingFacebook&&h('form',{onSubmit:event=>{
+        event.preventDefault();
+        nativeCommand('profileSave',name.trim(),{facebookPhoto:facebook.trim(),useFacebook:true});
+        closeSources();
+      }},
+        h('label',{className:'buddy-native-field'},'Public Facebook image URL',
+          h('input',{type:'url',value:facebook,required:true,onChange:e=>setFacebook(e.target.value),autoCapitalize:'none',placeholder:'https://…'})),
+        h('button',{className:'hot full',type:'submit',disabled:!name.trim()},'Use Facebook photo'))));
 }
 
 function MarshallSettings({native,active}) {
