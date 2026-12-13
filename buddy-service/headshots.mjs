@@ -30,15 +30,22 @@ async function appleToken(env) {
   return input + "." + encode(String.fromCharCode(...new Uint8Array(signature)));
 }
 
+class PurchaseVerificationError extends Error {}
+
 async function verifyPurchase(env, id, account, sandbox) {
   const host = sandbox ? "api.storekit-sandbox.apple.com" : "api.storekit.apple.com";
+  const token = await appleToken(env).catch(() => {
+    throw new PurchaseVerificationError("apple_signing_key");
+  });
   const response = await fetch("https://" + host + "/inApps/v1/transactions/" + id, {
-    headers: {Authorization: "Bearer " + await appleToken(env)},
+    headers: {Authorization: "Bearer " + token},
     redirect: "error",
     signal: AbortSignal.timeout(12_000),
+  }).catch(() => {
+    throw new PurchaseVerificationError("apple_connection");
   });
   if (response.status === 400 || response.status === 404) return false;
-  if (!response.ok) throw new Error("Apple transaction lookup failed");
+  if (!response.ok) throw new PurchaseVerificationError("apple_http_" + response.status);
   // Read only the signed transaction returned by Apple's authenticated HTTPS endpoint.
   const {signedTransactionInfo} = await response.json();
   const transaction = JSON.parse(decode(signedTransactionInfo.split(".")[1]));
@@ -150,7 +157,8 @@ export class Headshots {
         return true;
       });
       return delivered ? json({delivered: true}) : fail(409);
-    } catch {
+    } catch (error) {
+      if (error instanceof PurchaseVerificationError) return json({error: 502, reason: error.message}, 502);
       return fail(502);
     } finally {
       this.sql.exec("UPDATE headshot_packs SET lease = NULL, expires = 0 WHERE purchase = ? AND lease = ?", purchase, lease);
