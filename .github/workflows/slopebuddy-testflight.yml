@@ -58,7 +58,6 @@ jobs:
           META_APP_ID: ${{ vars.SLOPEBUDDY_FACEBOOK_APP_ID }}
           META_CLIENT_TOKEN: ${{ vars.SLOPEBUDDY_FACEBOOK_CLIENT_TOKEN }}
           MARSHALL_INTERNAL: ${{ inputs.marshall_hills || (github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[marshall-internal]')) }}
-          MARSHALL_PIN: ${{ secrets.SLOPEBUDDY_MARSHALL_PIN }}
         run: |
           set -euo pipefail
           : "${KEY_ID:?Configure ASC_KEY_ID}" "${ISSUER:?Configure ASC_ISSUER_ID}" "${KEY_P8:?Configure ASC_PRIVATE_KEY}" "${TEAM:?Configure APPLE_TEAM_ID}"
@@ -74,20 +73,6 @@ jobs:
           /usr/bin/plutil -insert destination -string upload "$options"
           /usr/bin/plutil -insert teamID -string "$TEAM" "$options"
           if [[ "$MARSHALL_INTERNAL" == true ]]; then
-            : "${MARSHALL_PIN:?Configure the encrypted SLOPEBUDDY_MARSHALL_PIN}"
-            python3 - <<'PY'
-          import math
-          import os
-          from pathlib import Path
-
-          try:
-              lat, lon = map(float, os.environ["MARSHALL_PIN"].split(","))
-              if not (math.isfinite(lat) and math.isfinite(lon) and abs(lat) <= 90 and abs(lon) <= 180):
-                  raise ValueError()
-          except ValueError:
-              raise SystemExit("The encrypted Marshall Hills pin must be a latitude,longitude pair.")
-          Path("Web/internal-resort.txt").write_text(f"{lat},{lon}")
-          PY
             /usr/bin/plutil -insert testFlightInternalTestingOnly -bool YES "$options"
           else
             rm -f Web/internal-resort.txt Web/marshall-hills-map.webp
@@ -127,7 +112,7 @@ jobs:
           test "$(plist_value "$watch" CFBundleVersion)" = "$GITHUB_RUN_NUMBER"
           test "$(plist_value "$widget" CFBundleVersion)" = "$GITHUB_RUN_NUMBER"
           if [[ "$MARSHALL_INTERNAL" == true ]]; then
-            test -s "$app/Web/internal-resort.txt"
+            test ! -e "$app/Web/internal-resort.txt"
             test -s "$app/Web/marshall-hills-map.webp"
             test "$(/usr/bin/plutil -extract testFlightInternalTestingOnly raw "$options")" = true
           else

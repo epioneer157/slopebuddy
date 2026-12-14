@@ -1,3 +1,4 @@
+import Security
 import CoreLocation
 import SwiftUI
 
@@ -30,17 +31,76 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
     @Published private(set) var historyStatus = ""
     private var deletedSessionIDs: Set<UUID> = []
     private static let marshallPinKey = "slopebuddy.marshall-hill.pin"
-    private let bundledMarshallPin: Resort? = {
-        guard let url = Bundle.main.url(forResource: "internal-resort", withExtension: "txt", subdirectory: "Web"),
-              let text = try? String(contentsOf: url, encoding: .utf8) else { return nil }
-        return Resort.internalMarshallHills(text)
-    }()
+    // Only the internal build carries the driveway illustration. Never ship a pin.
     var marshallEnabled: Bool {
-        #if DEBUG
+        Bundle.main.url(forResource: "marshall-hills-map", withExtension: "webp", subdirectory: "Web") != nil
+    }
+
+    private struct PrivateResort: Codable {
+        let pin: Resort
+        let alignment: MarshallAlignment
+    }
+
+    private var privateResortQuery: [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: "com.epioneer.slopebuddy.internal",
+         kSecAttrAccount as String: "private-resort-v1",
+         kSecAttrSynchronizable as String: true]
+    }
+
+    private func storePrivateResort(_ value: PrivateResort, migrate: Bool = false) -> Bool {
+        guard marshallEnabled, let data = try? JSONEncoder().encode(value) else { return false }
+        let query = privateResortQuery
+        var item = query
+        item[kSecValueData as String] = data
+        item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlocked
+        var result = SecItemAdd(item as CFDictionary, nil)
+        if result == errSecDuplicateItem && !migrate {
+            result = SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary)
+        }
+        guard result == errSecSuccess else { return false }
+        marshallPin = value.pin
+        marshallAlignment = value.alignment
+        UserDefaults.standard.removeObject(forKey: Self.marshallPinKey)
+        UserDefaults.standard.removeObject(forKey: Self.marshallAlignmentKey)
         return true
-        #else
-        return bundledMarshallPin != nil
-        #endif
+    }
+
+    func refreshPrivateResort() {
+        guard marshallEnabled, captureMarshallLandmark == nil else { return }
+        var query = privateResortQuery
+        query[kSecReturnData as String] = true
+        var item: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &item)
+        if status == errSecSuccess, let data = item as? Data,
+           let value = try? JSONDecoder().decode(PrivateResort.self, from: data),
+           value.pin.key == "marshall-hill",
+           CLLocationCoordinate2DIsValid(.init(latitude: value.pin.latitude, longitude: value.pin.longitude)) {
+            if marshallPin != value.pin { marshallPin = value.pin }
+            if marshallAlignment.entrance != value.alignment.entrance || marshallAlignment.house != value.alignment.house {
+                marshallAlignment = value.alignment
+            }
+            UserDefaults.standard.removeObject(forKey: Self.marshallPinKey)
+            UserDefaults.standard.removeObject(forKey: Self.marshallAlignmentKey)
+        } else if status == errSecItemNotFound {
+            marshallPin = nil
+            marshallAlignment = MarshallAlignment()
+            // Migrate a pin explicitly saved by this user. Never infer it from GPS history.
+            if let data = UserDefaults.standard.data(forKey: Self.marshallPinKey),
+               let saved = try? JSONDecoder().decode(Resort.self, from: data),
+               saved.key == "marshall-hill" {
+                let pin = Self.marshallHills(latitude: saved.latitude, longitude: saved.longitude)
+                _ = storePrivateResort(PrivateResort(pin: pin, alignment: legacyAlignment(for: pin)), migrate: true)
+            }
+        }
+    }
+
+    private func legacyAlignment(for pin: Resort) -> MarshallAlignment {
+        guard let data = UserDefaults.standard.data(forKey: Self.marshallAlignmentKey),
+              let alignment = try? JSONDecoder().decode(MarshallAlignment.self, from: data),
+              [alignment.entrance, alignment.house].compactMap({ $0 }).allSatisfy({ pin.containsMarshallLocation($0) })
+        else { return MarshallAlignment() }
+        return alignment
     }
 
     private lazy var marshallManager: CLLocationManager = {
@@ -101,16 +161,7 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
             resort = stored.active?.resort
             paused = stored.active != nil && stored.paused == true
         }
-        marshallPin = bundledMarshallPin
-        if marshallPin == nil, marshallEnabled, let data = UserDefaults.standard.data(forKey: Self.marshallPinKey) {
-            if let saved = try? JSONDecoder().decode(Resort.self, from: data) {
-                marshallPin = Self.marshallHills(latitude: saved.latitude, longitude: saved.longitude)
-            }
-        }
-        if marshallEnabled, let data = UserDefaults.standard.data(forKey: Self.marshallAlignmentKey),
-           let alignment = try? JSONDecoder().decode(MarshallAlignment.self, from: data) {
-            marshallAlignment = alignment
-        }
+        refreshPrivateResort()
         manager.delegate = self
         manager.activityType = .fitness
         manager.desiredAccuracy = kCLLocationAccuracyBest
@@ -204,7 +255,7 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
     }
 
     func useCurrentLocationForMarshall() {
-        guard session == nil, bundledMarshallPin == nil, marshallEnabled else { return }
+        guard session == nil, marshallPin == nil, marshallEnabled else { return }
         if let fix = location, abs(fix.time.timeIntervalSinceNow) < 30, fix.accuracy <= 45 {
             saveMarshallPin(latitude: fix.latitude, longitude: fix.longitude)
             return
@@ -247,9 +298,10 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
             onMarshallAlignmentResult?("The points are too close for this GPS reading. Stand at the other end of the driveway and try again.")
             return
         }
-        guard let data = try? JSONEncoder().encode(next) else { return }
-        UserDefaults.standard.set(data, forKey: Self.marshallAlignmentKey)
-        marshallAlignment = next
+        guard storePrivateResort(PrivateResort(pin: pin, alignment: next)) else {
+            onMarshallAlignmentResult?("Could not save the driveway points to Keychain. Unlock your device and retry.")
+            return
+        }
         let complete = next.entrance != nil && next.house != nil
         onMarshallAlignmentResult?(complete ? "GPS is aligned to the driveway map." : "Saved. Capture the other end of the driveway to finish alignment.")
     }
@@ -263,17 +315,19 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
     }
 
     func saveMarshallPin(latitude: Double, longitude: Double) {
-        guard bundledMarshallPin == nil, marshallEnabled else { return }
+        guard marshallPin == nil, marshallEnabled else { return }
         guard CLLocationCoordinate2DIsValid(.init(latitude: latitude, longitude: longitude)) else {
             marshallStatus = "Enter valid latitude and longitude coordinates."
             return
         }
         let pin = Self.marshallHills(latitude: latitude, longitude: longitude)
-        guard let data = try? JSONEncoder().encode(pin) else { return }
-        UserDefaults.standard.set(data, forKey: Self.marshallPinKey)
-        marshallPin = pin
+        guard storePrivateResort(PrivateResort(pin: pin, alignment: legacyAlignment(for: pin)), migrate: true) else {
+            refreshPrivateResort()
+            if marshallPin == nil { marshallStatus = "Could not save the pin to Keychain. Unlock your device and retry." }
+            return
+        }
         marshallDetected = false
-        marshallStatus = "Marshall Hills saved on this iPhone."
+        marshallStatus = "Marshall Hills saved to Keychain."
     }
 
     func toggleMarshallTest() {

@@ -152,6 +152,7 @@ struct PrototypeView: UIViewRepresentable {
             if active {
                 openSessionOnResume = true
                 scheduleSnapshot()
+                recorder.refreshPrivateResort()
                 recorder.resume()
                 if recorder.marshallPin != nil && recorder.authorization == .notDetermined {
                     recorder.locate()
@@ -166,6 +167,7 @@ struct PrototypeView: UIViewRepresentable {
                 self.refreshBuddyLocation()
                 if Date.now.timeIntervalSince(self.lastResortRefresh) >= 25 {
                     self.lastResortRefresh = .now
+                    self.recorder.refreshPrivateResort()
                     self.recorder.refreshResortIfAuthorized()
                 }
             }
@@ -460,7 +462,11 @@ struct PrototypeView: UIViewRepresentable {
         private func configureLocalResort() {
             guard recorder.marshallEnabled, recorder.session == nil, let presenter = webView?.window?.rootViewController,
                   presenter.presentedViewController == nil else { return }
-            let setup = UIAlertController(title: "Marshall Hills", message: "Set the two driveway points to align the Runs map on this device.", preferredStyle: .alert)
+            recorder.refreshPrivateResort()
+            let message = recorder.marshallPin == nil
+                ? "At home, save the pin once. If you already saved it elsewhere, wait for iCloud Keychain to sync."
+                : "Pin saved. Set the two driveway points to align the Runs map. Your Apple devices can sync both points with iCloud Keychain."
+            let setup = UIAlertController(title: "Marshall Hills", message: message, preferredStyle: .alert)
             if recorder.marshallPin == nil {
                 setup.addAction(UIAlertAction(title: "Use my current location", style: .default) { [weak self] _ in
                     self?.recorder.useCurrentLocationForMarshall()

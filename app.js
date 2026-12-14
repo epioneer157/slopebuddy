@@ -1116,7 +1116,7 @@ return h('div',{className:(welcome?'welcome-shell':'app-shell'+(recording?' reco
   h(AppFeedback,{profile:native?.profile?.status,history:native?.historyStatus,historyCount:s.history.length,
     buddy:native?.buddy?.sessionStatus,message:buddyMessage||
       (native?.status?.startsWith('Session ended after')?native.status:null)||native?.notice||
-      (native?.marshall?.status?.includes('saved on this iPhone')?native.marshall.status:null)}),
+      (/saved to Keychain|Could not save the pin/.test(native?.marshall?.status)?native.marshall.status:null)}),
   nativeUI&&h(BuddyInviteToast,{native}),
   deleteDay&&h(DeleteSessionPrompt,{day:deleteDay,onClose:()=>setDeleteDay(null),onDelete:()=>{
     nativeCommand('deleteSavedSession',deleteDay.id);setDeleteDay(null);
