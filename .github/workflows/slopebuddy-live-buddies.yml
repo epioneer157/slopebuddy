@@ -1,17 +1,15 @@
 name: Deploy Live Buddies
 on:
-  workflow_dispatch:
   push:
-    branches: [main]
-    paths: ["buddy-service/**", ".github/workflows/slopebuddy-live-buddies.yml"]
+    branches: [diagnose-headshot-worker]
+    paths: [".github/workflows/slopebuddy-live-buddies.yml"]
 permissions:
   contents: read
 concurrency:
   group: live-buddies-deploy
   cancel-in-progress: false
 jobs:
-  deploy:
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[buddies-deploy]')
+  diagnose:
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -25,26 +23,71 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Install purchase verification dependency
-        run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: Check deployment credentials
-        run: |
-          : "${CLOUDFLARE_API_TOKEN:?Missing CLOUDFLARE_API_TOKEN repository secret}"
-          : "${CLOUDFLARE_ACCOUNT_ID:?Missing CLOUDFLARE_ACCOUNT_ID repository variable}"
-      - name: Deploy and exercise the Live Buddies API
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Check the OpenAI connection from the deployed Durable Object
         run: |
           set -euo pipefail
-          deployment="$(npx --yes wrangler@4.173.1 deploy | tee /dev/stderr)"
-          url="$(printf '%s\n' "$deployment" | sed -nE 's|^[[:space:]]*(https://slopebuddy-sessions\.[a-z0-9-]+\.workers\.dev).*$|\1|p' | head -n1)"
-          : "${url:?Workers deployment did not report a workers.dev URL}"
-          for attempt in {1..15}; do
-            response="$(curl --silent --show-error --max-time 5 "$url/health/sessions" || true)"
-            if [[ "$response" == '{"sessionSharing":true,"savedSessionSharing":false,"headshotDeliveryIDs":true}' ]]; then
-              break
-            fi
+          token="$(openssl rand -hex 24)"
+          echo "::add-mask::$token"
+          umask 077
+          printf '{"HEADSHOT_DIAGNOSTIC_TOKEN":"%s"}' "$token" > "$RUNNER_TEMP/headshot-secrets.json"
+          cleanup() {
+            git restore -- worker.mjs friends.mjs
+            npx --yes wrangler@4.173.1 deploy
+            npx --yes wrangler@4.173.1 secret delete HEADSHOT_DIAGNOSTIC_TOKEN --force || true
+            rm -f "$RUNNER_TEMP/headshot-secrets.json"
+          }
+          trap cleanup EXIT
+          python3 - <<'PY'
+          from pathlib import Path
+          worker = Path("worker.mjs")
+          w = worker.read_text()
+          line = '    const path = new URL(request.url).pathname;'
+          w = w.replace(line,line+'''
+              if (path === "/headshot-connection-probe" && request.method === "POST") {
+                if (!env.HEADSHOT_DIAGNOSTIC_TOKEN || request.headers.get("Authorization") !== "Bearer " + env.HEADSHOT_DIAGNOSTIC_TOKEN) return problem(404);
+                return env.FRIENDS.get(env.FRIENDS.idFromName("headshot-connection-probe")).fetch(request);
+              }''')
+          worker.write_text(w)
+          friends = Path("friends.mjs")
+          w = friends.read_text().replace('    const action=new URL(request.url).pathname.split("/")[2];','''    if (new URL(request.url).pathname === "/headshot-connection-probe") {
+                if (!this.env.HEADSHOT_DIAGNOSTIC_TOKEN || request.headers.get("Authorization") !== "Bearer " + this.env.HEADSHOT_DIAGNOSTIC_TOKEN) return fail(404);
+                const secret = this.env.OPENAI_API_KEY?.trim();
+                if (!secret) return json({keyConfigured:false});
+                const headers = {Authorization:"Bearer "+secret,"Content-Type":"application/json"};
+                const model = "gpt-image-2.6-flare";
+                async function probe(path, payload) {
+                  try {
+                    const res = await fetch("https://api.openai.com"+path,{headers,method:payload?"POST":"GET",body:payload&&JSON.stringify(payload),
+                      signal:AbortSignal.timeout(payload?100000:8000),redirect:"manual"});
+                    const body = await res.json().catch(()=>null);
+                    return {status:res.status,code:body?.error?.code??null,param:body?.error?.param??null,image:!!body?.data?.[0]?.b64_json,
+                      redirect:res.status>=300&&res.status<400?new URL(res.headers.get("Location"),"https://api.openai.com").origin:null};
+                  } catch(error) {
+                    return {error:error?.name,message:String(error?.message||"").replaceAll(secret,"[redacted]").slice(0,240)};
+                  }
+                }
+                const checked = await probe("/v1/models/"+model);
+                if (checked.status !== 200) return json({model:checked});
+                const image = await request.text();
+                const edit = await probe("/v1/images/edits",{model,images:[{image_url:"data:image/png;base64,"+image}],
+                  prompt:"Create a flat winter illustration of a simple orange and blue ski badge. No lettering.",
+                  size:"1024x1024",quality:"low",output_format:"jpeg",output_compression:75});
+                return json({model:checked,edit});
+              }
+              const action=new URL(request.url).pathname.split("/")[2];''')
+          friends.write_text(w)
+          PY
+          node --check friends.mjs
+          npx --yes wrangler@4.173.1 deploy --secrets-file "$RUNNER_TEMP/headshot-secrets.json"
+          url="https://slopebuddy-sessions.epioneer-6a2.workers.dev/headshot-connection-probe"
+          base64 -w0 ../icon.png > "$RUNNER_TEMP/headshot-probe-image"
+          for attempt in {1..8}; do
+            status="$(curl --silent --show-error --max-time 140 --write-out '%{http_code}' --output "$RUNNER_TEMP/probe-result" \
+              -H "Authorization: Bearer $token" --data-binary "@$RUNNER_TEMP/headshot-probe-image" "$url")"
+            if [[ "$status" != 404 ]]; then break; fi
             sleep 4
           done
-          [[ "$response" == '{"sessionSharing":true,"savedSessionSharing":false,"headshotDeliveryIDs":true}' ]] || { echo "Worker did not become ready"; exit 1; }
-          node check-live.mjs "$url"
-          node check-friends.mjs "$url"
-          printf 'Live Buddies endpoint: %s\n' "$url" >> "$GITHUB_STEP_SUMMARY"
+          echo "Probe response HTTP $status"
+          cat "$RUNNER_TEMP/probe-result"
+          test "$status" = 200
