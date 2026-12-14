@@ -10,8 +10,17 @@
   const buddyKey=document.getElementById('buddy-key');
   const slopeList=document.getElementById('slope-list');
   const query=new URLSearchParams(location.search);
+  const generated=query.get('resort')==='generated';
+  const terrain=generated?await new Promise(resolve=>{
+    const receive=event=>{
+      if(event.source!==parent||!trustedMapOrigin(event.origin)||event.data?.type!=='terrain-data')return;
+      window.removeEventListener('message',receive);
+      resolve(event.data);
+    };
+    window.addEventListener('message',receive);
+  }):null;
   const resort=query.get('resort')==='beech'?'beech':'sugar';
-  const resortName=resort==='beech'?'Beech Mountain':'Sugar Mountain';
+  const resortName=generated?terrain.name:resort==='beech'?'Beech Mountain':'Sugar Mountain';
   const allowSample=!sugarSessionView||query.get('sample')==='1';
   document.title=resortName+' 3D Map · SlopeBuddy';
   document.querySelector('h1').textContent=resortName;
@@ -20,6 +29,26 @@
   const degrees = Math.PI / 180;
   let renderer,data,texture;
   try {
+    if(generated){
+      data={...terrain.model,trees:[],features:[],buildings:[]};
+      document.getElementById('slope-names').hidden=true;
+      const snow=document.createElement('canvas');
+      snow.width=snow.height=data.size[0];
+      const ctx=snow.getContext('2d'), image=ctx.createImageData(snow.width,snow.height);
+      const bytes=atob(data.heights), n=snow.width;
+      const step=(data.extent[1]-data.extent[0])/(n-1);
+      const h=i=>(bytes.charCodeAt(i*2)+256*bytes.charCodeAt(i*2+1))/4-data.base;
+      for(let i=0;i<n*n;i++){
+        const col=i%n;
+        const x=(h(col===0?i:i-1)-h(col===n-1?i:i+1))/step;
+        const z=(h(i<n?i:i-n)-h(i>=n*(n-1)?i:i+n))/step;
+        const light=(.72-.54*x-.44*z)/Math.hypot(1,x,z);
+        const value=clamp(.34+.65*light,0,1);
+        image.data.set([55+200*value,120+135*value,167+88*value,255],i*4);
+      }
+      ctx.putImageData(image,0,0);
+      texture=new THREE.CanvasTexture(snow);
+    }else{
     const source=document.createElement('script');
     source.src=resort+'-panorama.js?v=9';
     const ready=new Promise((resolve,reject)=>{
@@ -32,8 +61,10 @@
     const loader=new THREE.TextureLoader();
     if(location.protocol==='slopebuddy:')loader.setCrossOrigin(undefined);
     texture=await loader.loadAsync(resort+'-snow.webp?v=9');
+    }
   } catch (error) {
     loading.textContent = 'The 3D map couldn’t load. Try reopening this page in Safari or Chrome.';
+    if(generated)parent.postMessage({type:"slope-map-failed"},mapTargetOrigin);
     console.error(error);
     return;
   }
@@ -43,7 +74,7 @@
   const width = maxX - minX, depth = maxZ - minZ;
   const packed = atob(data.heights);
   const heights = new Float32Array(columns * rows);
-  const elevationBase=resort==='beech'?1350:1180;
+  const elevationBase=generated?data.base:resort==='beech'?1350:1180;
   for (let i = 0; i < heights.length; i++) {
     heights[i] = ((packed.charCodeAt(i * 2) + packed.charCodeAt(i * 2 + 1) * 256) / 4 - elevationBase) * 1.82;
   }
@@ -75,8 +106,8 @@
     renderer.setClearColor(0x000000, 0);
   }
   const scene = new THREE.Scene();
-  scene.fog = new THREE.Fog('#dceef8', 5100, 7850);
-  const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 100, 10500);
+  if(!generated)scene.fog = new THREE.Fog('#dceef8', 5100, 7850);
+  const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 10, generated?width*6+20000:10500);
   texture.encoding = THREE.sRGBEncoding;
   if (renderer) texture.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
 
@@ -227,7 +258,7 @@
     return {...label,anchor,text};
   });
 
-  const origin = new THREE.Vector3(15, 244, 10);
+  const origin = generated?new THREE.Vector3():new THREE.Vector3(15, 244, 10);
   const target = origin.clone();
   const pointer = new THREE.Vector3();
   const viewDirection = new THREE.Vector3();
@@ -235,8 +266,8 @@
   let yaw = 0, pitch = 34, zoom = 1, nextFrame = 0, lastSize = [0, 0], showingSample = false;
   let interactive=false;
   const pointers=new Map();
-  const baseYaw=resort==='beech'?159:121;
-  const sampleSegments=resort==='beech'?data.sample:sugarPreviewRun.segments;
+  const baseYaw=generated?0:resort==='beech'?159:121;
+  const sampleSegments=generated?[]:resort==='beech'?data.sample:sugarPreviewRun.segments;
   let fittedInitial=false, fittedTrack=false, animation=0, lastPulse=0;
   const track=new SugarSessionTrack(map,data,height,sampleSegments,queueDraw,setInteractive);
   const samplePoints=sampleSegments.flat().map(({longitude,latitude})=>track.point([longitude,latitude]));
@@ -272,7 +303,7 @@
     else toggleStandalone(false);
   });
   setInteractive(interactive);
-  const viewHeight = aspect => Math.max(1780, 1440 / aspect);
+  const viewHeight = aspect => generated?Math.max(width*.82,width*1.04/aspect):Math.max(1780, 1440 / aspect);
   function overlapped(a, b) {
     return a.x - 4 < b.x + b.w && a.x + a.w + 4 > b.x &&
       a.y - 6 < b.y + b.h && a.y + a.h + 6 > b.y;
@@ -350,7 +381,7 @@
     camera.top = vertical * .50; camera.bottom = -vertical * .50;
     camera.updateProjectionMatrix();
     const azimuth = (baseYaw + yaw) * degrees, elevation = pitch * degrees;
-    const distance = 5300, horizontal = distance * Math.cos(elevation);
+    const distance = generated?width*2+5300:5300, horizontal = distance * Math.cos(elevation);
     camera.position.set(target.x + horizontal * Math.sin(azimuth), target.y + distance * Math.sin(elevation),
       target.z + horizontal * Math.cos(azimuth));
     camera.lookAt(target);

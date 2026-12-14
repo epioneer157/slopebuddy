@@ -718,6 +718,7 @@ struct PrototypeView: UIViewRepresentable {
 
 private struct Snapshot: Encodable {
     let sessionPanorama = true
+    let terrainService = Bundle.main.object(forInfoDictionaryKey: "BuddyServiceURL") as? String
     let openSession: Bool
     let session: Day?
     let history: [Day]

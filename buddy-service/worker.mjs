@@ -1,3 +1,5 @@
+import {terrainRequest} from "./terrain.mjs";
+export {ResortTerrain} from "./terrain.mjs";
 import { invitationPage } from "./friends.mjs";
 export { SkiFriends } from "./friends.mjs";
 
@@ -12,6 +14,7 @@ const problem = (status) => json({ error: status }, status);
 export default {
   async fetch(request, env) {
     const path = new URL(request.url).pathname;
+    if (request.method === "GET" && path.startsWith("/terrain/v1/")) return terrainRequest(path.slice(12),env);
     if (path === "/health/sessions" && request.method === "GET") {
       return env.FRIENDS.get(env.FRIENDS.idFromName("friend-network")).fetch(request);
     }

@@ -5,7 +5,7 @@ keep_vars = true
 compatibility_flags = ["nodejs_compat"]
 
 [durable_objects]
-bindings = [{ name = "GROUPS", class_name = "SkiGroup" }, { name = "FRIENDS", class_name = "SkiFriends" }]
+bindings = [{ name = "TERRAIN", class_name = "ResortTerrain" }, { name = "GROUPS", class_name = "SkiGroup" }, { name = "FRIENDS", class_name = "SkiFriends" }]
 
 [[migrations]]
 tag = "v1"
@@ -14,3 +14,7 @@ new_sqlite_classes = ["SkiGroup"]
 [[migrations]]
 tag = "v2"
 new_sqlite_classes = ["SkiFriends"]
+
+[[migrations]]
+tag = "v3"
+new_sqlite_classes = ["ResortTerrain"]

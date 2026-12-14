@@ -523,8 +523,56 @@ function App(){
   return h(SkiApp,{key:profileId,profileId,changeProfile});
 }
 
-function SugarPanorama({resort='sugar',segments=[],fix=null,buddies=[],revision=0,sourceId='',allowSample=false,example=false,historyPlayback=false,focusedSegments=null,buddiesControl=false,ownName='',ownStatus,onOwn,onBuddy,onTrackCoverage}) {
-  const mapName=(resort==='beech'?'Beech Mountain':'Sugar Mountain')+' 3D map';
+// Cache the public mesh separately from private GPS tracks. All callers share one download.
+const terrainLoads=new Map();
+function terrainKey(match){
+  if(!match||['marshall-hill','sugar','beech'].includes(match.key)||
+     !Number.isFinite(match.longitude)||!Number.isFinite(match.latitude))return '';
+  return match.longitude.toFixed(5)+','+match.latitude.toFixed(5);
+}
+function loadTerrain(service,id){
+  if(terrainLoads.has(id))return terrainLoads.get(id);
+  const key='terrain/v1/'+id;
+  const valid=m=>m?.size?.[0]===193&&m.size[1]===193&&m.heights?.length===99332&&
+    m.geography?.slice(0,2).map(v=>v.toFixed(5)).join(',')===id&&Number.isFinite(m.base);
+  const load=(async()=>{
+    try{
+      const cached=JSON.parse(localStorage.getItem(key));
+      if(valid(cached))return cached;
+    }catch{}
+    const response=await fetch(service.replace(/\/$/,'')+'/'+key,{signal:AbortSignal.timeout(25000),credentials:'omit'});
+    if(!response.ok)throw Error('Terrain unavailable');
+    const model=await response.json();
+    if(!valid(model))throw Error('Invalid terrain model');
+    try{
+      const keys=Object.keys(localStorage).filter(k=>k.startsWith('terrain/v1/'));
+      if(keys.length>=16)localStorage.removeItem(keys[0]);
+      localStorage.setItem(key,JSON.stringify(model));
+    }catch{}
+    return model;
+  })();
+  terrainLoads.set(id,load);
+  load.catch(()=>terrainLoads.delete(id));
+  if(terrainLoads.size>16)terrainLoads.delete(terrainLoads.keys().next().value);
+  return load;
+}
+function useTerrainModel(service,match){
+  const id=terrainKey(match);
+  const [ready,setReady]=React.useState(null);
+  React.useEffect(()=>{
+    if(!service||!id)return;
+    let cancelled=false,timer,attempts=0;
+    const run=()=>loadTerrain(service,id).then(model=>{
+      if(!cancelled)setReady({id,model});
+    }).catch(()=>{if(!cancelled&&++attempts<3)timer=setTimeout(run,attempts*10000)});
+    run();
+    return ()=>{cancelled=true;clearTimeout(timer)};
+  },[service,id]);
+  return ready?.id===id?ready.model:null;
+}
+
+function SugarPanorama({terrain=null,terrainName='',resort='sugar',segments=[],fix=null,buddies=[],revision=0,sourceId='',allowSample=false,example=false,historyPlayback=false,focusedSegments=null,buddiesControl=false,ownName='',ownStatus,onOwn,onBuddy,onTrackCoverage}) {
+  const mapName=(terrain?terrainName:resort==='beech'?'Beech Mountain':'Sugar Mountain')+' 3D map';
   const fileOrigin=location.protocol==='slopebuddy:';
   const targetOrigin=fileOrigin?'*':location.origin;
   const frame=React.useRef(null);
@@ -562,6 +610,7 @@ function SugarPanorama({resort='sugar',segments=[],fix=null,buddies=[],revision=
     const onMessage=event=>{
       if(event.source!==frame.current?.contentWindow||
         (fileOrigin?!['null','slopebuddy://app'].includes(event.origin):event.origin!==location.origin))return;
+      if(event.data?.type==='slope-map-failed')onTrackCoverage?.(false);
       if(event.data?.type==='slope-map-track-coverage')onTrackCoverage?.(event.data.drawable);
       if(event.data?.type==='slope-map-close')collapse();
       if(event.data?.type==='slope-map-own')onOwn?.();
@@ -580,11 +629,14 @@ function SugarPanorama({resort='sugar',segments=[],fix=null,buddies=[],revision=
   return h('section',{className:'session-panorama'+(expanded?' panorama-expanded':''),
     'aria-label':mapName},
     h('iframe',{ref:frame,src:'map-study/index.html?session=1&rev=17&resort='+resort+(allowSample?'&sample=1':'')+(historyPlayback?'&history=1':'')+(buddiesControl?'&buddies=1':''),title:mapName,
-      onLoad:()=>sendMap(true)}),
+      onLoad:()=>{
+        if(terrain)frame.current.contentWindow.postMessage({type:'terrain-data',model:terrain,name:terrainName},targetOrigin);
+        sendMap(true);
+      }}),
     h('button',{type:'button',ref:opener,className:'panorama-expand',
       'aria-label':expanded?'Close full-screen map':'Expand map','aria-expanded':expanded,
       onClick:expanded?collapse:()=>setExpanded(true)},icon(expanded?'close':'expand')),
-    h('small',{className:'panorama-credit'},
+    terrain?h('small',{className:'panorama-credit'},h('a',{href:'https://registry.opendata.aws/terrain-tiles/'},'Elevation · Mapzen Terrain Tiles')):h('small',{className:'panorama-credit'},
       h('a',{href:'https://www.openstreetmap.org/copyright'},'© OpenStreetMap contributors'),' · ',
       h('a',{href:'https://www.usgs.gov/3d-elevation-program'},'USGS 3DEP')));
 }
@@ -724,7 +776,8 @@ function SessionRuns({day,native,active=false}) {
   const [showStatus,setShowStatus]=React.useState(false);
   const [found,setFound]=React.useState(null);
   const resort=skiResorts[day.resort];
-  const hasPanorama=['sugar','beech'].includes(day.resort);
+  const terrain=useTerrainModel(native?.terrainService,day.match);
+  const hasPanorama=!!terrain||['sugar','beech'].includes(day.resort);
   if(!day.id&&resort&&!hasPanorama)return h(ResortRuns,{resort,day,historyPlayback:!active});
   const trackFor=run=>run.segments||(run.points?[run.points]:[]);
   const entries=day.example?
@@ -743,7 +796,7 @@ function SessionRuns({day,native,active=false}) {
     h(RunMetrics,metricsForSession(day)),
     day.movementMode&&native?.marshall?.enabled!==false?h(MarshallResortMap,{track:day.track,focused:selected,native,active,
       onOwn:()=>setShowStatus(true),onBuddy:setFound}):
-    hasPanorama&&covered!==false?h(SugarPanorama,{resort:day.resort,segments,focusedSegments:focused,sourceId:day.id||day.resort,
+    hasPanorama&&covered!==false?h(SugarPanorama,{key:terrain?'generated':day.resort,terrain,terrainName:day.match?.name,resort:terrain?'generated':day.resort,segments,focusedSegments:focused,sourceId:day.id||day.resort,
       buddiesControl:active,onOwn:()=>setShowStatus(true),onBuddy:setFound,onTrackCoverage:setCovered,
       ownName:native?.profile?.name||native?.buddy?.roster?.name||'You',
       ownStatus:native?.buddy?.roster?.safety,
@@ -789,6 +842,7 @@ function LiveElapsed({startedAt}) {
 function SkiApp({profileId,changeProfile}){
   const nativeUI=!!window.slopeNative;
   const [native,setNative]=React.useState(null);
+  useTerrainModel(native?.terrainService,native?.session?.match||native?.startResort);
   const stateKey=profileId==='john'?'slope-state-v1':'slope-state-v1:'+profileId;
   const [s,setState]=React.useState(()=>({...init,...load(stateKey,{}),open:true,tab:'Session',selected:null}));
   const [parties,setParties]=React.useState(readBuddyParties);
