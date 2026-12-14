@@ -12,7 +12,7 @@ const problem = (status) => json({ error: status }, status);
 export default {
   async fetch(request, env) {
     const path = new URL(request.url).pathname;
-    if (path === "/health/sessions" && request.method === "GET") return json({sessionSharing: true, savedSessionSharing: false, headshotDeliveryIDs: true});
+    if (path === "/health/sessions" && request.method === "GET") return json({sessionSharing: true, savedSessionSharing: false, headshotDeliveryIDs: true, headshotTransport: "manual"});
     const [, resource, providedID, operation, extra] = path.split("/");
     if (resource === "join" && !providedID && request.method === "GET") return invitationPage();
     if (resource === "friends" && providedID && !operation && !extra) {

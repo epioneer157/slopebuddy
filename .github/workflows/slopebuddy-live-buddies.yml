@@ -39,12 +39,12 @@ jobs:
           : "${url:?Workers deployment did not report a workers.dev URL}"
           for attempt in {1..15}; do
             response="$(curl --silent --show-error --max-time 5 "$url/health/sessions" || true)"
-            if [[ "$response" == '{"sessionSharing":true,"savedSessionSharing":false,"headshotDeliveryIDs":true}' ]]; then
+            if [[ "$response" == '{"sessionSharing":true,"savedSessionSharing":false,"headshotDeliveryIDs":true,"headshotTransport":"manual"}' ]]; then
               break
             fi
             sleep 4
           done
-          [[ "$response" == '{"sessionSharing":true,"savedSessionSharing":false,"headshotDeliveryIDs":true}' ]] || { echo "Worker did not become ready"; exit 1; }
+          [[ "$response" == '{"sessionSharing":true,"savedSessionSharing":false,"headshotDeliveryIDs":true,"headshotTransport":"manual"}' ]] || { echo "Worker did not become ready"; exit 1; }
           node check-live.mjs "$url"
           node check-friends.mjs "$url"
           printf 'Live Buddies endpoint: %s\n' "$url" >> "$GITHUB_STEP_SUMMARY"

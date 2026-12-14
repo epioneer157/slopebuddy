@@ -131,7 +131,7 @@ function NativeBuddies({native,active}) {
   return h('div',{className:'native-buddies'},
     title('Buddies'),
     h('button',{type:'button',className:'buddy-add-circle','aria-label':'Add buddies',onClick:()=>{nativeCommand('dismissQR');setAdding(true)}},icon('plus')),
-    members.length?h('ul',{className:'panel buddy-group'},...members.map(member=>h('li',{key:member.id},
+    members.length?h('ul',{className:'buddy-group buddy-cards'},...members.map(member=>h('li',{key:member.id,className:'panel buddy-card'},
       h('div',{className:'buddy-identity-row'},h(BuddyAvatar,{name:member.name,photo:avatars[member.id]?avatars[member.id].photo:photo(member)}),
         h('div',null,h('b',null,member.name),member.status!=='accepted'&&h('span',{className:'buddy-status invited'},'Invited'))),
       removing===member.id?h('div',{className:'buddy-reply-actions'},
@@ -156,11 +156,16 @@ function NativeBuddies({native,active}) {
     adding&&h(AddBuddySheet,{buddy,name,onClose:()=>{nativeCommand('dismissQR');setAdding(false)}}));
 }
 
-function ActiveRunBuddies({native,onClose}) {
+function ActiveRunBuddies({native,showYardHelp=false,onClose}) {
   const buddy=native?.buddy||{};
   const rooms=buddy.roster?.liveSessions||[];
   const resort=native?.session?.match;
+  const visibleBuddies=buddy.sharing?(buddy.roster?.skiers||[]).filter(member=>liveBuddyFix(member.location)):[];
   return h(BuddyMessageDialog,{title:'Session buddies',onClose},
+    visibleBuddies.length>0&&h('ul',{className:'buddy-group buddy-cards'},
+      ...visibleBuddies.map(member=>h('li',{key:member.id,className:'panel buddy-card'},
+        h(BuddyAvatar,{name:member.name,photo:member.avatar}),h('strong',null,member.name)))),
+    showYardHelp&&h('p',null,'Align both driveway endpoints to place live buddies on the illustrated map.'),
     h(LiveSessionList,{rooms,eligible:room=>!buddy.sharing&&room.resort===(resort?.key||resort?.name),
       onJoin:room=>nativeCommand('joinLiveSession',room)}),
     buddy.sharing&&h(React.Fragment,null,h(BuddySafetyControls,{buddy}),

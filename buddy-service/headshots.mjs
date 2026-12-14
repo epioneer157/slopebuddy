@@ -65,11 +65,15 @@ async function verifyPurchase(env, id, account, sandbox, proof) {
   const token = await appleToken(env).catch(() => {
     throw new HeadshotError("apple_signing_key");
   });
-  const lookup = domain => fetch("https://" + subdomain + "." + domain + "/inApps/v1/transactions/" + id, {
-    headers: {Authorization: "Bearer " + token},
-    redirect: "error",
-    signal: AbortSignal.timeout(8_000),
-  });
+  const lookup = async domain => {
+    const response = await fetch("https://" + subdomain + "." + domain + "/inApps/v1/transactions/" + id, {
+      headers: {Authorization: "Bearer " + token},
+      redirect: "manual",
+      signal: AbortSignal.timeout(8_000),
+    });
+    if (response.status >= 300 && response.status < 400) throw new HeadshotError("apple_redirect");
+    return response;
+  };
   // Apple continues to support the original StoreKit domains.
   const response = await lookup("apple.com").catch(() => lookup("itunes.apple.com")).catch(() => {
     throw new HeadshotError("apple_connection");
@@ -109,7 +113,8 @@ async function generateHeadshots(env, source) {
     const request = () => fetch("https://api.openai.com/v1/images/edits", {
       method: "POST",
       headers: {Authorization: authorization, "Content-Type": "application/json"},
-      body, signal, redirect: "error",
+      // Keep authorization on the configured host. The Worker does not follow redirects.
+      body, signal, redirect: "manual",
     });
     let response;
     try {

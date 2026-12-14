@@ -445,7 +445,9 @@ struct PrototypeView: UIViewRepresentable {
                 originalPhoto: original.flatMap { UIImage(data: $0) }, activeHeadshotID: activeHeadshotID) { [weak self] image, id in
                     self?.storePhoto(image, headshotID: id) ?? false
                 }
-            presenter.present(UIHostingController(rootView: view), animated: true)
+            let controller = UIHostingController(rootView: view)
+            controller.overrideUserInterfaceStyle = .light
+            presenter.present(controller, animated: true)
         }
 
         private func chooseFacebookPhoto() {

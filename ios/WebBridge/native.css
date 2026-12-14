@@ -188,3 +188,19 @@ html:has(.panorama-expanded) { overflow:hidden; }
 .marshall-resort-map img { display:block; width:100%; height:auto; }
 .marshall-resort-map svg { display:block; position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
 .marshall-route-toggle { margin:.75rem 0; }
+
+.buddy-cards { list-style:none; display:grid; gap:8px; padding:0; margin:0; }
+.buddy-group .buddy-card { margin:0; padding:10px 12px; border:1px solid var(--card-border); }
+.marshall-buddy-button {
+  position:absolute; bottom:12px; right:12px; z-index:3;
+  display:flex; align-items:center; gap:7px; min-height:44px;
+}
+.map-dialog .marshall-buddy-button {
+  bottom:max(12px, env(safe-area-inset-bottom)); right:max(12px, env(safe-area-inset-right));
+}
+.marshall-buddy-button svg { width:21px; height:21px; }
+.marshall-buddy-marker circle { fill:var(--pin); }
+.marshall-buddy-marker text {
+  fill:#123456; stroke:#fff; stroke-width:4; stroke-linejoin:round;
+  paint-order:stroke; font-size:21px; font-weight:800;
+}

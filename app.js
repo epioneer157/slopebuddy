@@ -131,7 +131,7 @@ function constrainMap(position,window,layer) {
   return {...position,x:clamp(position.x,-maxX,maxX),y:clamp(position.y,-maxY,maxY)};
 }
 
-function MapViewer({children,label,rotatable,aspect}) {
+function MapViewer({children,label,rotatable,aspect,controls}) {
   const [position,setPosition]=React.useState(mapFit);
   const [fullScreen,setFullScreen]=React.useState(false);
   const current=React.useRef(mapFit);
@@ -236,8 +236,8 @@ function MapViewer({children,label,rotatable,aspect}) {
   return fullScreen?h('dialog',{className:'map-dialog',ref:dialog,'aria-label':label,onClose:event=>{if(event.target===dialog.current)setFullScreen(false)}},
     map,
     h(CloseButton,{label:'Close full-screen map',className:'map-close',autoFocus:true,onClick:()=>dialog.current.close()}),
-    reset):
-    h('div',{className:'map-preview'},map,reset,
+    reset,controls):
+    h('div',{className:'map-preview'},map,reset,controls,
       h('button',{type:'button',className:'map-expand close-button',ref:fullScreenButton,
         'aria-label':'Expand map',onClick:()=>setFullScreen(true)},icon('expand')));
 }
@@ -673,7 +673,7 @@ function projectMarshallMap(alignment) {
   };
 }
 
-function MarshallResortMap({track=[],focused,native,active}) {
+function MarshallResortMap({track=[],focused,native,active,onBuddies}) {
   const [showTrack,setShowTrack]=React.useState(false);
   const project=projectMarshallMap(native?.marshall?.alignment);
   const last=track.at(-1)?.at(-1);
@@ -681,8 +681,16 @@ function MarshallResortMap({track=[],focused,native,active}) {
   const location=active&&live&&Number.isFinite(live.time)&&Date.now()-live.time<30000&&live.accuracy<=35?live:last;
   const pin=project&&location?project(location):null;
   const trails=track.filter(segment=>segment.length>1);
+  const buddies=active&&project&&native?.buddy?.sharing?
+    (native.buddy.roster?.skiers||[]).flatMap(member=>{
+      const fix=member.location;
+      if(!liveBuddyFix(fix)||!Number.isFinite(fix.latitude)||!Number.isFinite(fix.longitude))return [];
+      const [x,y]=project(fix);
+      return x>=0&&x<=640&&y>=0&&y<=400?[{...member,x,y}]:[];
+    }):[];
+  const buddyButton=active&&h('button',{type:'button',className:'hot marshall-buddy-button',onClick:onBuddies},icon('buddies'),'Buddies');
   return h(React.Fragment,null,
-    h(MapViewer,{label:'Marshall Hills trail map',rotatable:false,aspect:640/400},
+    h(MapViewer,{label:'Marshall Hills trail map',rotatable:false,aspect:640/400,controls:buddyButton},
       h('div',{className:'marshall-resort-map'},
         h('img',{src:'marshall-hills-map.webp',width:640,height:400,
           alt:'Marshall Hills trail map showing the house and a driveway route from the street to the house end.'}),
@@ -690,7 +698,11 @@ function MarshallResortMap({track=[],focused,native,active}) {
           ...trails.map((segment,index)=>h('polyline',{key:index,points:segment.map(point=>project(point).join(',')).join(' '),
             fill:'none',stroke:'#0068b5',strokeWidth:6,strokeLinecap:'round',strokeLinejoin:'round',
             opacity:focused==null||focused===index?1:.24})),
-          pin&&h('circle',{cx:pin[0],cy:pin[1],r:8,fill:'#0068b5',stroke:'#fff',strokeWidth:3})))),
+          pin&&h('circle',{cx:pin[0],cy:pin[1],r:8,fill:'#0068b5',stroke:'#fff',strokeWidth:3}),
+          ...buddies.map(({id,name,x,y,safety})=>
+            h('g',{key:id,className:'marshall-buddy-marker '+(safety==='emergency'||safety==='hurt'?safety:'ok')},
+              h('circle',{cx:x,cy:y,r:10,stroke:'#fff',strokeWidth:3}),
+              h('text',{x:x+(x>470?-15:15),y:Math.max(23,y+6),textAnchor:x>470?'end':'start'},name)))))),
     !project&&trails.length>0&&h('button',{type:'button',className:'full marshall-route-toggle',
       'aria-expanded':showTrack,onClick:()=>setShowTrack(!showTrack)},showTrack?'Hide recorded GPS track':'View recorded GPS track'),
     !project&&showTrack&&h(MarshallMovementMap,{track,focused}));
@@ -718,14 +730,14 @@ function SessionRuns({day,native,active=false}) {
   return h('section',{className:'sugar-demo'},
     title(resort?.name||(day.movementMode?'Marshall Hills':day.match?.name)||'Ski Session',active?'In progress':historyDate(day)),
     h(RunMetrics,metricsForSession(day)),
-    day.movementMode?h(MarshallResortMap,{track:day.track,focused:selected,native,active}):
+    day.movementMode?h(MarshallResortMap,{track:day.track,focused:selected,native,active,onBuddies:()=>setShowBuddies(true)}):
     hasPanorama&&covered!==false?h(SugarPanorama,{resort:day.resort,segments,focusedSegments:focused,sourceId:day.id||day.resort,
       buddiesControl:active,onBuddies:()=>setShowBuddies(true),onTrackCoverage:setCovered,
       fix:active?native?.location:null,revision:native?.mapRevision,
       buddies:active&&native?.buddy?.sharing?native.buddy.roster?.skiers||[]:[]}):
     fallback?h(MarshallMovementMap,{track:segments,focused,flat:true,label:'Recorded GPS route'}):null,
     active&&!day.movementMode&&!hasPanorama&&h('button',{className:'hot full',onClick:()=>setShowBuddies(true)},'Buddies'),
-    showBuddies&&h(ActiveRunBuddies,{native,onClose:()=>setShowBuddies(false)}),
+    showBuddies&&h(ActiveRunBuddies,{native,showYardHelp:day.movementMode&&!projectMarshallMap(native?.marshall?.alignment),onClose:()=>setShowBuddies(false)}),
     entries.length?h('div',{className:'run-list sugar-run-list',role:'table','aria-label':'Run statistics'},
       h('div',{className:'session-run-details run-grid-header',role:'row'},
         ...headers.map(label=>h('span',{key:label,role:'columnheader'},label))),

@@ -305,6 +305,7 @@ struct HeadshotEditor: View {
             }
             .navigationTitle("Avatar gallery")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarColorScheme(.light, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() }.tint(Self.ink) }
             }
@@ -317,14 +318,15 @@ struct HeadshotEditor: View {
                 }
             }
         }
-        .preferredColorScheme(.light)
+        .environment(\.colorScheme, .light)
     }
 
     private static let ink = Color(red: 0.03, green: 0.19, blue: 0.32)
+    private static let muted = Color(red: 0.26, green: 0.35, blue: 0.45)
 
     private var gallery: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Your pictures").font(.title3.bold()).accessibilityAddTraits(.isHeader)
+            Text("Your pictures").font(.title3.bold()).foregroundStyle(Self.ink).accessibilityAddTraits(.isHeader)
             if let originalPhoto {
                 Button {
                     selectAvatar(originalPhoto, id: nil)
@@ -339,7 +341,7 @@ struct HeadshotEditor: View {
                 .buttonStyle(HeadshotButtonStyle(primary: false))
             }
             if !store.images.isEmpty {
-                Text("Saved headshots").font(.headline)
+                Text("Saved headshots").font(.headline).foregroundStyle(Self.ink)
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
                     ForEach(Array(store.images.enumerated()), id: \.element) { index, id in
                         SavedHeadshotTile(store: store, id: id, number: index + 1) { image in
@@ -379,7 +381,7 @@ struct HeadshotEditor: View {
                 .foregroundStyle(Self.ink)
             }
             Text("Choose a selfie to send to OpenAI. All four headshots stay in your private gallery. Buddies only see the one you set as your avatar.")
-                .font(.subheadline).foregroundStyle(.secondary)
+                .font(.subheadline).foregroundStyle(Self.muted)
             if let selfie = store.selfie {
                 HStack {
                     Image(uiImage: selfie).resizable().scaledToFill().frame(width: 58, height: 58).clipShape(Circle())
@@ -427,6 +429,7 @@ struct HeadshotEditor: View {
             }
             if store.generating {
                 ProgressView("Creating your four headshots…")
+                    .foregroundStyle(Self.ink)
                     .tint(Color(red: 1, green: 0.41, blue: 0.02))
                     .accessibilityAddTraits(.updatesFrequently)
             } else if store.busy {
@@ -453,9 +456,12 @@ private struct HeadshotToast: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(12)
-        .background(Color(red: 1, green: 0.98, blue: 0.93), in: RoundedRectangle(cornerRadius: 15))
+        .background {
+            RoundedRectangle(cornerRadius: 15)
+                .fill(Color(red: 1, green: 0.98, blue: 0.93))
+                .shadow(color: Color(red: 0.65, green: 0.72, blue: 0.81), radius: 0, x: 0, y: 3)
+        }
         .overlay(RoundedRectangle(cornerRadius: 15).strokeBorder(Color(red: 0.15, green: 0.22, blue: 0.34), lineWidth: 2))
-        .shadow(color: Color(red: 0.65, green: 0.72, blue: 0.81), radius: 0, x: 0, y: 3)
         .accessibilityAddTraits(.updatesFrequently)
     }
 }
