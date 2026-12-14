@@ -27,7 +27,15 @@ jobs:
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
         run: |
-          sed 's/watchInternal ? 60 : 18/watchInternal ? 4 : 18/g' ios/distribute-beta.mjs > "$RUNNER_TEMP/assign.mjs"
+          python3 - "$RUNNER_TEMP/assign.mjs" <<'PY'
+          from pathlib import Path
+          import sys
+          original=Path("ios/distribute-beta.mjs").read_text()
+          original=original.replace("watchInternal ? 60 : 18", "watchInternal ? 4 : 18")
+          original=original.replace('request(path,{data:[{type:"builds",id:build.id}]})',
+              'request("builds/"+build.id+"/relationships/betaGroups",{data:[{type:"betaGroups",id:group}]})')
+          Path(sys.argv[1]).write_text(original)
+          PY
           for attempt in {1..24}; do
             if node "$RUNNER_TEMP/assign.mjs" "$BUILD_NUMBER" --watch-internal; then
               exit 0
