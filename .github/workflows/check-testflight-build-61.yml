@@ -1,0 +1,36 @@
+name: Check SlopeBuddy build 61
+on:
+  push:
+    branches: [testflight-internal-build-61]
+    paths: [".github/workflows/check-testflight-build-61.yml"]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Read Apple build and internal group
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: |
+          sed '/^let build;/,$d' ios/distribute-beta.mjs > "$RUNNER_TEMP/check.mjs"
+          cat >> "$RUNNER_TEMP/check.mjs" <<'JS'
+          const query=new URLSearchParams({"filter[app]":app,"filter[version]":buildNumber,include:"buildBetaDetail"});
+          const builds=await request("builds?"+query);
+          for(const item of builds.data?.data||[]){
+            const detail=await request("builds/"+item.id+"/buildBetaDetail");
+            const direct=await request("builds/"+item.id);
+            const groups=await request("builds/"+item.id+"/relationships/betaGroups");
+            const members=await request("betaGroups/"+fieldTest+"/relationships/builds?limit=200");
+            console.log(JSON.stringify({id:item.id,build:item.attributes,direct:direct.status,detail:detail.data?.data?.attributes,
+              groupStatus:groups.status,groups:groups.data?.data?.map(g=>g.id),fieldTest:members.data?.data?.some(b=>b.id===item.id),
+              next:!!members.data?.links?.next,memberCount:members.data?.data?.length,errors:[direct.data?.errors,groups.data?.errors,members.data?.errors]}));
+          }
+          JS
+          node "$RUNNER_TEMP/check.mjs" 61
