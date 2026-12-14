@@ -144,6 +144,7 @@ struct PrototypeView: UIViewRepresentable {
             foreground = active
             if active {
                 recorder.resume()
+                recorder.refreshResortIfAuthorized()
                 recorder.recoverWatchSessionsAutomatically()
                 refreshBuddyLocation()
             }
@@ -184,7 +185,7 @@ struct PrototypeView: UIViewRepresentable {
                     activity: buddies.activity, error: buddies.error, sharing: sharing,
                     sharedLocationTime: buddies.sharedLocationTime,
                     openInvitation: showingInvitation, qrCode: qrCode, qrStatus: qrStatus,
-                    sharedSessions: buddies.sharedSessions, sessionStatus: buddies.sessionStatus),
+                    sessionStatus: buddies.sessionStatus),
                 officialMapDate: maps.result(for: .sugar)?.date, officialMapFailed: maps.failed == "sugar"
             )
             guard let bytes = try? encoder.encode(value), let json = String(data: bytes, encoding: .utf8) else { return }
@@ -211,23 +212,10 @@ struct PrototypeView: UIViewRepresentable {
                 } else if recorder.startResort == nil {
                     showResortRequired()
                 }
-            case "marshallPhotos": showMarshallPhotos()
-            case "locateMarshall":
-                recorder.useCurrentLocationForMarshall()
+            case "refreshResort": recorder.refreshResortIfAuthorized()
+            case "configureLocalResort": configureLocalResort()
             case "joinLiveSession":
                 if let room = UUID(uuidString: text) { connectLiveSession(room, invitees: nil) }
-            case "loadSharedSessions":
-                Task { await buddies.loadSharedSessions() }
-            case "shareSession":
-                if let id = UUID(uuidString: text), let session = recorder.history.first(where: { $0.id == id }),
-                   let summary = SharedSkiDay(session), let recipients = body["recipients"] as? [String] {
-                    Task { await buddies.share(summary, recipients: recipients) }
-                }
-            case "marshallPin":
-                if let latitude = body["latitude"] as? Double, let longitude = body["longitude"] as? Double {
-                    recorder.saveMarshallPin(latitude: latitude, longitude: longitude)
-                }
-            case "marshallToggle": recorder.toggleMarshallTest()
             case "deleteSavedSession":
                 if let id = UUID(uuidString: text) { confirmSessionDeletion(id) }
             case "profileSave":
@@ -429,10 +417,15 @@ struct PrototypeView: UIViewRepresentable {
             }
         }
 
-        private func showMarshallPhotos() {
-            guard let presenter = webView?.window?.rootViewController,
+        private func configureLocalResort() {
+            guard recorder.session == nil, let presenter = webView?.window?.rootViewController,
                   presenter.presentedViewController == nil else { return }
-            presenter.present(UIHostingController(rootView: MarshallPhotoAlbum()), animated: true)
+            let setup = UIAlertController(title: "Marshall Hills", message: "Set your private resort pin while you’re at home. It stays on this iPhone.", preferredStyle: .alert)
+            setup.addAction(UIAlertAction(title: "Use my current location", style: .default) { [weak self] _ in
+                self?.recorder.useCurrentLocationForMarshall()
+            })
+            setup.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+            presenter.present(setup, animated: true)
         }
 
         private func showHeadshots() {
@@ -702,7 +695,6 @@ private struct BuddyState: Encodable {
     let openInvitation: Bool
     let qrCode: String?
     let qrStatus: String
-    let sharedSessions: [SharedSkiDay]
     let sessionStatus: String
 }
 

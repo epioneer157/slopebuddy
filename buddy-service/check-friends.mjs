@@ -99,15 +99,8 @@ assert.equal((await call("dismiss",b,{incident:emergency.incident})).receipt,nul
 assert.equal((await call("safety",b,{status:"ok"})).safety,"ok");
 assert.equal((await friend()).incident,null);
 await call("found",a,{id:friendID,incident:emergency.incident},409);
-const summary={id:crypto.randomUUID(),resort:"Sugar Mountain Resort",startedAt:generation-300,
-  endedAt:generation,mi:0.87,ft:565,top:27,sec:300,runs:2,buddySession:group};
-await call("session-share",a,{summary,recipients:[friendID]});
-const [shared]=(await call("session-shared",b)).sessions;
-assert.equal(shared.buddy,"Buddy test host");
-assert.equal(shared.buddySession,group);
-assert.equal(shared.mi,0.87);
-assert.equal((await call("session-shared",outsider)).sessions.length,0);
-assert.equal((await call("session-shared",c)).sessions.length,0);
+await call("session-share",a,{},404);
+await call("session-shared",b,undefined,405);
 await call("session-end",a,{group});
 assert.equal((await call("status",c)).liveSessions.length,0);
 assert.equal((await call("status",c)).skiers.length,0);
@@ -115,7 +108,6 @@ await call("location",c,{generation,location},409);
 await call("remove",b,{id:(await call("status",b)).members[0].id});
 assert.equal((await call("status",a)).members.length,1);
 assert.equal((await call("status",b)).members.length,0);
-assert.equal((await call("session-shared",b)).sessions.length,0);
 await call("presence",a,{generation:generation+3,active:false});
 await call("presence",b,{generation:generation+3,active:false});
 await call("presence",c,{generation:generation+3,active:false});

@@ -52,7 +52,7 @@ export class SkiFriends {
 
   async fetch(request) {
     const action=new URL(request.url).pathname.split("/")[2];
-    if(request.method!==(action==="status"||action==="headshots"||action==="session-shared"?"GET":"POST"))return fail(405);
+    if(request.method!==(action==="status"||action==="headshots"?"GET":"POST"))return fail(405);
     let body={};
     if(request.method==="POST"){
       const bytes=await request.text();
@@ -74,11 +74,10 @@ export class SkiFriends {
     const id=me.id;
     if(action==="status")return json(this.snapshot(me));
     if(action.startsWith("headshot"))return this.headshots.handle(action,id,body);
-    if(action==="session-shared")return json({sessions:this.sessions.sharedWith(id)});
-    if(action==="session-start"||action==="session-join"||action==="session-end"||action==="session-share"){
+    if(action==="session-start"||action==="session-join"||action==="session-end"){
       const status=action==="session-start"?this.sessions.start(id,body):
         action==="session-join"?this.sessions.join(id,body):
-        action==="session-end"?this.sessions.end(id,body.group):this.sessions.share(id,body);
+        this.sessions.end(id,body.group);
       return status===200?json(this.snapshot(me)):fail(status);
     }
     if(action==="profile"){

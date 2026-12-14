@@ -92,22 +92,37 @@ const portraitStyles = [
 
 async function generateHeadshots(env, source) {
   const signal = AbortSignal.timeout(120_000);
-  const photo = Uint8Array.from(atob(source), char => char.charCodeAt(0));
-  // One edit per portrait gives each option a different explicit style. All four
-  // still complete as a single pack before recording delivery of the purchase.
+  // JSON data URLs keep transport compatible with the Image Edits API without
+  // relying on the Worker's multipart serialization for the buffered selfie.
+  const images = [{image_url: "data:image/jpeg;base64," + source}];
+  const authorization = "Bearer " + env.OPENAI_API_KEY.trim();
   const results = await Promise.allSettled(portraitStyles.map(async style => {
-    const body = new FormData();
-    body.append("image", new Blob([photo], {type: "image/jpeg"}), "selfie.jpg");
-    body.append("model", "gpt-image-2.6-flare");
-    body.append("prompt", portraitPrompt + " " + style);
-    body.append("size", "1024x1024");
-    body.append("quality", "low");
-    body.append("output_format", "jpeg");
-    body.append("output_compression", "75");
-    const response = await fetch("https://api.openai.com/v1/images/edits", {
-      method: "POST", headers: {Authorization: "Bearer " + env.OPENAI_API_KEY},
+    const body = JSON.stringify({
+      images,
+      model: "gpt-image-2.6-flare",
+      prompt: portraitPrompt + " " + style,
+      size: "1024x1024",
+      quality: "low",
+      output_format: "jpeg",
+      output_compression: 75,
+    });
+    const request = () => fetch("https://api.openai.com/v1/images/edits", {
+      method: "POST",
+      headers: {Authorization: authorization, "Content-Type": "application/json"},
       body, signal, redirect: "error",
-    }).catch(() => { throw new HeadshotError("image_connection"); });
+    });
+    let response;
+    try {
+      response = await request();
+    } catch (error) {
+      if (signal.aborted) throw new HeadshotError("image_timeout");
+      console.warn("Headshot transport retry", error?.name);
+      try { response = await request(); }
+      catch (retryError) {
+        console.warn("Headshot transport failed", retryError?.name);
+        throw new HeadshotError(signal.aborted ? "image_timeout" : "image_connection");
+      }
+    }
     if (!response.ok) {
       const problem = await response.json().catch(() => null);
       if (["credit_balance_exhausted", "billing_hard_limit_reached", "insufficient_quota"].includes(problem?.error?.code)) {
@@ -188,14 +203,18 @@ export class Headshots {
       }
       const acquired = this.storage.transactionSync(() => {
         const row = lookup();
-        if (row?.completed) return false;
+        if (row && (row.owner !== owner || row.completed)) return false;
         if (row && row.expires > Date.now()) return false;
         this.sql.exec(`INSERT INTO headshot_packs (purchase, owner, created, lease, expires)
           VALUES (?, ?, ?, ?, ?) ON CONFLICT(purchase) DO UPDATE SET lease = excluded.lease, expires = excluded.expires`,
           purchase, owner, now, lease, Date.now() + leaseDuration);
         return true;
       });
-      if (!acquired) return lookup()?.completed ? json({delivered: true}) : fail(409);
+      if (!acquired) {
+        const existing = lookup();
+        if (existing?.owner !== owner) return fail(403);
+        return existing.completed ? json({delivered: true}) : fail(409);
+      }
 
       const images = await generateHeadshots(this.env, photo);
       const delivered = this.storage.transactionSync(() => {

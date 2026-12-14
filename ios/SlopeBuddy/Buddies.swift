@@ -86,7 +86,6 @@ final class BuddyService: ObservableObject {
         var proof: String? = nil
         var resort: String? = nil
         var recipients: [String]? = nil
-        var summary: SharedSkiDay? = nil
     }
 
     @Published private(set) var roster: Roster?
@@ -101,7 +100,6 @@ final class BuddyService: ObservableObject {
     @Published private(set) var hasIdentity = false
     @Published private(set) var sharedLocationTime: Date?
     @Published private(set) var selectedGroup: String?
-    @Published private(set) var sharedSessions: [SharedSkiDay] = []
     @Published private(set) var sessionStatus = ""
     private var roomsToEnd = Set(UserDefaults.standard.stringArray(forKey: "slope.friends.roomsToEnd") ?? [])
     private var token: String?
@@ -390,22 +388,6 @@ final class BuddyService: ObservableObject {
             roomsToEnd.remove(room)
         }
         UserDefaults.standard.set(Array(roomsToEnd), forKey: "slope.friends.roomsToEnd")
-    }
-
-    func loadSharedSessions() async {
-        struct Feed: Decodable { let sessions: [SharedSkiDay] }
-        guard hasIdentity else { return }
-        do {
-            let feed: Feed = try await request("session-shared")
-            sharedSessions = feed.sessions
-        } catch { sessionStatus = "Couldn’t load shared sessions. Try again." }
-    }
-
-    func share(_ summary: SharedSkiDay, recipients: [String]) async {
-        do {
-            let _: Roster = try await request("session-share", payload: Payload(recipients: recipients, summary: summary))
-            sessionStatus = "Session shared."
-        } catch { sessionStatus = "Couldn’t share this session. Try again." }
     }
 
     func publish(_ fix: SkiFix) {

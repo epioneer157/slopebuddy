@@ -232,6 +232,8 @@ final class HeadshotStore: ObservableObject {
                 status = "Apple couldn’t verify the saved purchase. Retry with Finish purchase. If it fails again, contact support with code \(error.reason ?? "apple")."
             } else if error.reason == "image_billing" {
                 status = "The image service is out of credits. Your purchase is saved for a retry."
+            } else if error.reason == "image_timeout" {
+                status = "The image service took too long. Your purchase is saved. Tap Finish purchase to retry."
             } else if let reason = error.reason, reason.hasPrefix("image_") {
                 status = "The image service couldn’t create the pack. Your purchase is saved. Support code: \(reason)."
             } else {
@@ -269,11 +271,14 @@ struct HeadshotEditor: View {
                     }
                 }
                 .padding(20)
+                .frame(maxWidth: 680)
+                .frame(maxWidth: .infinity)
             }
+            .background(Color.white)
             .navigationTitle("AI headshots")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() }.tint(Self.ink) }
             }
             .task { await store.open(name: name) }
             .onChange(of: picker) { _, item in
@@ -307,23 +312,40 @@ struct HeadshotEditor: View {
                 Button("OK", role: .cancel) {}
             }
         }
+        .preferredColorScheme(.light)
     }
+
+    private static let ink = Color(red: 0.03, green: 0.19, blue: 0.32)
 
     private var purchasePanel: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Create four ski headshots").font(.title3.bold()).accessibilityAddTraits(.isHeader)
-            Text("Choose a selfie to send to OpenAI for headshot generation. All four stay in your private gallery. Buddies only see the photo you set as your avatar.")
+            HStack(spacing: 14) {
+                Image(systemName: "mountain.2.fill")
+                    .font(.system(size: 29, weight: .semibold))
+                    .foregroundStyle(Self.ink)
+                    .frame(width: 58, height: 58)
+                    .background(Color(red: 0.84, green: 0.94, blue: 1), in: RoundedRectangle(cornerRadius: 16))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Your mountain look").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                    Text("Four ski headshots from one selfie.").font(.subheadline)
+                }
+                .foregroundStyle(Self.ink)
+            }
+            Text("Choose a selfie to send to OpenAI. All four headshots stay in your private gallery. Buddies only see the one you set as your avatar.")
                 .font(.subheadline).foregroundStyle(.secondary)
             if let selfie = store.selfie {
                 HStack {
                     Image(uiImage: selfie).resizable().scaledToFill().frame(width: 58, height: 58).clipShape(Circle())
                         .accessibilityHidden(true)
-                    Button("Remove selfie") { store.clearSelfie() }.disabled(store.busy || store.pending)
+                    Button("Remove selfie") { store.clearSelfie() }
+                        .tint(Self.ink).disabled(store.busy || store.pending)
                 }
             }
             if store.price != nil || store.needsDelivery {
                 PhotosPicker(store.selfie == nil ? "Choose a selfie" : "Choose a different selfie",
                              selection: $picker, matching: .images)
+                    .buttonStyle(HeadshotButtonStyle(primary: false))
                     .disabled(store.busy || store.pending)
             }
             if store.needsDelivery || store.pending {
@@ -331,14 +353,15 @@ struct HeadshotEditor: View {
                     if store.needsDelivery && store.selfie != nil { confirmGeneration = true }
                     else { Task { await store.retry() } }
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(HeadshotButtonStyle(primary: true))
                 .disabled(store.busy)
             } else if let price = store.price {
                 Button("Generate 4 for \(price)") { confirmGeneration = true }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(HeadshotButtonStyle(primary: true))
                     .disabled(store.busy || store.selfie == nil)
             } else if !store.busy && !name.isEmpty {
                 Button("Refresh") { Task { await store.open(name: name) } }
+                    .buttonStyle(HeadshotButtonStyle(primary: false))
             }
             if store.busy { ProgressView().accessibilityLabel("Working") }
             if !store.status.isEmpty {
@@ -346,6 +369,27 @@ struct HeadshotEditor: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private struct HeadshotButtonStyle: ButtonStyle {
+    let primary: Bool
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        let ink = Color(red: 0.03, green: 0.19, blue: 0.32)
+        let fill = primary ? Color(red: 1, green: 0.41, blue: 0.02) : .white
+        let edge = primary ? Color.clear : Color(red: 0.77, green: 0.83, blue: 0.88)
+        let shape = RoundedRectangle(cornerRadius: 12)
+        configuration.label
+            .font(.headline)
+            .foregroundStyle(primary ? .white : ink)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, minHeight: 46)
+            .background(fill, in: shape)
+            .overlay(shape.strokeBorder(edge, lineWidth: 1))
+            .opacity(isEnabled ? (configuration.isPressed ? 0.82 : 1) : 0.52)
     }
 }
 

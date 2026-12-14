@@ -11,9 +11,6 @@ export class BuddySessions {
     this.sql.exec("CREATE TABLE IF NOT EXISTS buddy_sessions(id TEXT PRIMARY KEY, owner TEXT NOT NULL, resort TEXT NOT NULL, name TEXT NOT NULL, started REAL NOT NULL, ended REAL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS buddy_session_members(session TEXT, id TEXT, accepted INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(session,id))");
     this.sql.exec("CREATE INDEX IF NOT EXISTS buddy_session_members_id ON buddy_session_members(id)");
-    this.sql.exec("CREATE TABLE IF NOT EXISTS shared_ski_days(owner TEXT, id TEXT, details TEXT NOT NULL, ended REAL NOT NULL, PRIMARY KEY(owner,id))");
-    this.sql.exec("CREATE TABLE IF NOT EXISTS shared_ski_day_readers(owner TEXT, session TEXT, reader TEXT, PRIMARY KEY(owner,session,reader))");
-    this.sql.exec("CREATE INDEX IF NOT EXISTS shared_ski_day_readers_id ON shared_ski_day_readers(reader)");
   }
 
   rows(query, ...args) { return this.sql.exec(query, ...args).toArray(); }
@@ -87,30 +84,4 @@ export class BuddySessions {
       new Set(recipients).size === recipients.length && recipients.every(person => validID(person) && this.areFriends(id,person));
   }
 
-  share(id, {summary, recipients}) {
-    if (!summary || !validID(summary.id) || !this.allowedRecipients(id, recipients) ||
-        !Number.isFinite(summary.startedAt) || !Number.isFinite(summary.endedAt) ||
-        summary.startedAt > summary.endedAt || summary.endedAt > now()+300 ||
-        typeof summary.resort !== "string" || summary.resort.length > 150 ||
-        ![summary.mi, summary.ft, summary.top, summary.sec, summary.runs].every(value =>
-          Number.isFinite(value) && value >= 0 && value < 1e8)) return 400;
-    const {startedAt,endedAt,resort,mi,ft,top,sec,runs} = summary;
-    const proposedRoom = validID(summary.buddySession) ? summary.buddySession.toLowerCase() : null;
-    const buddySession = proposedRoom && this.rows(`SELECT 1 FROM buddy_sessions s
-      LEFT JOIN buddy_session_members m ON m.session=s.id AND m.id=? AND m.accepted=1
-      WHERE s.id=? AND (s.owner=? OR m.id IS NOT NULL)`,id,proposedRoom,id).length ? proposedRoom : null;
-    const details = JSON.stringify({id:summary.id,startedAt,endedAt,resort,mi,ft,top,sec,runs,buddySession});
-    this.storage.transactionSync(() => {
-      this.sql.exec("INSERT OR REPLACE INTO shared_ski_days VALUES (?,?,?,?)",id,summary.id,details,endedAt);
-      for (const reader of recipients) this.sql.exec("INSERT OR IGNORE INTO shared_ski_day_readers VALUES (?,?,?)",id,summary.id,reader);
-    });
-    return 200;
-  }
-
-  sharedWith(id) {
-    return this.rows(`SELECT p.name,s.details,s.owner FROM shared_ski_day_readers a
-      JOIN shared_ski_days s ON s.id=a.session AND s.owner=a.owner JOIN profiles p ON p.id=s.owner
-      WHERE a.reader=? AND EXISTS(SELECT 1 FROM friends f WHERE (f.a=s.owner AND f.b=?) OR (f.a=? AND f.b=s.owner))
-      ORDER BY s.ended DESC`,id,id,id).map(row => ({...JSON.parse(row.details),buddy:row.name,sender:row.owner}));
-  }
 }

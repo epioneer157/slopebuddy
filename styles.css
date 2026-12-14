@@ -319,3 +319,5 @@ html:has(.buddy-picker[open]) { overflow: hidden; }
   position: absolute; top: 5px; left: calc(50% + 8px); width: 10px; height: 10px;
   border: 1px solid #07314e; border-radius: 50%; background: #ff4a60;
 }
+
+.history-row.current-session-row { background:#fff1e6; border-color:#e97523; box-shadow:inset 4px 0 #e97523; }

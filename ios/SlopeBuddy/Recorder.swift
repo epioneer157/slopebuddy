@@ -275,6 +275,12 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
         }
     }
 
+    func refreshResortIfAuthorized() {
+        guard session == nil, !locating,
+              manager.authorizationStatus == .authorizedAlways || manager.authorizationStatus == .authorizedWhenInUse else { return }
+        locate()
+    }
+
     func locate() {
         locating = true
         if manager.authorizationStatus == .notDetermined { manager.requestWhenInUseAuthorization() }
@@ -399,7 +405,12 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
                 lastDetection = fix.time
                 candidates = marshallPin.flatMap { isNearMarshall(fix, pin: $0) ? [$0] : nil } ?? Resort.nearby(fix)
                 if candidates.count == 1, let match = candidates.first { choose(match) }
-                if session == nil, candidates.isEmpty { recordingStatus = "No ski resort matched this location." }
+                if session == nil, candidates.isEmpty {
+                    resort = nil
+                    recordingStatus = "No ski resort matched this location."
+                } else if session == nil, recordingStatus == "No ski resort matched this location." {
+                    recordingStatus = ""
+                }
                 locating = false
             }
         }
