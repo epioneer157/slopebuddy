@@ -27,6 +27,7 @@ const now = () => Date.now()/1000;
 const ttl = 300;
 const liveFix = 90;
 const receiptTTL = 12*3600;
+const safetyAlertTTL = 300;
 const metric = (value,min,max) => Number.isFinite(value)&&value>=min&&value<=max?value:null;
 
 export class SkiFriends {
@@ -46,6 +47,8 @@ export class SkiFriends {
     this.sql.exec("CREATE TABLE IF NOT EXISTS active_groups(id TEXT PRIMARY KEY, host TEXT)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS location_metrics(id TEXT PRIMARY KEY,time REAL,speed REAL,elevation REAL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS ski_safety(id TEXT PRIMARY KEY,host TEXT,status TEXT,incident TEXT,time REAL,found_by TEXT,found_at REAL,dismissed INTEGER DEFAULT 0)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS buddy_safety_alerts(incident TEXT PRIMARY KEY, host TEXT, id TEXT, status TEXT, time REAL)");
+    this.sql.exec("CREATE INDEX IF NOT EXISTS buddy_safety_alerts_room ON buddy_safety_alerts(host,time)");
   }
 
   rows(query,...params) { return this.sql.exec(query,...params).toArray(); }
@@ -54,7 +57,7 @@ export class SkiFriends {
     const path=new URL(request.url).pathname;
     if(path==="/health/sessions"&&request.method==="GET")
       return json({sessionSharing:true,savedSessionSharing:false,headshotDeliveryIDs:true,headshotTransport:"manual",
-        resortInvites:true,guestDeparture:true,equalSessionMembers:true,inviteCooldownSeconds:60,switchSessions:true,avatarDeletion:true});
+        resortInvites:true,guestDeparture:true,equalSessionMembers:true,inviteCooldownSeconds:60,switchSessions:true,avatarDeletion:true,buddyVisibility:true});
     const action=path.split("/")[2];
     if(request.method!==(action==="status"||action==="headshots"?"GET":"POST"))return fail(405);
     let body={};
@@ -142,7 +145,6 @@ export class SkiFriends {
         this.sql.exec("DELETE FROM locations WHERE id=?",id);
         this.sql.exec("DELETE FROM active_groups WHERE id=?",id);
         this.sql.exec("DELETE FROM location_metrics WHERE id=?",id);
-        if(!body.active)this.sql.exec("UPDATE ski_safety SET host=NULL WHERE id=?",id);
         if(body.active)this.sql.exec("INSERT INTO active_groups VALUES (?,?)",id,host);
       });
       return json(this.snapshot(me));
@@ -163,20 +165,26 @@ export class SkiFriends {
     }
     if(action==="safety"){
       if(!["ok","hurt","emergency"].includes(body.status))return fail(400);
-      const host=this.liveGroup(id);
-      if(!host)return fail(409);
-      if(body.status==="ok")this.sql.exec("DELETE FROM ski_safety WHERE id=?",id);
-      else this.sql.exec(`INSERT INTO ski_safety VALUES (?,?,?,?,?,NULL,NULL,0)
-        ON CONFLICT(id) DO UPDATE SET host=excluded.host,status=excluded.status,incident=excluded.incident,
-          time=excluded.time,found_by=NULL,found_at=NULL,dismissed=0
-        WHERE ski_safety.status<>excluded.status OR ski_safety.host IS NOT excluded.host`,id,host,body.status,crypto.randomUUID(),now());
+      const host=body.group||this.liveGroup(id);
+      if(!host||!this.canJoin(id,host))return fail(409);
+      if(body.status==="ok")this.sql.exec("DELETE FROM ski_safety WHERE id=? AND host=?",id,host);
+      else this.storage.transactionSync(()=>{
+        const incident=crypto.randomUUID(),time=now();
+        const changed=this.rows(`INSERT INTO ski_safety VALUES (?,?,?,?,?,NULL,NULL,0)
+          ON CONFLICT(id) DO UPDATE SET host=excluded.host,status=excluded.status,incident=excluded.incident,
+            time=excluded.time,found_by=NULL,found_at=NULL,dismissed=0
+          WHERE ski_safety.status<>excluded.status OR ski_safety.host IS NOT excluded.host
+          RETURNING incident`,id,host,body.status,incident,time);
+        if(changed.length)this.sql.exec("INSERT INTO buddy_safety_alerts VALUES (?,?,?,?,?)",incident,host,id,body.status,time);
+        this.sql.exec("DELETE FROM buddy_safety_alerts WHERE time<=?",time-safetyAlertTTL);
+      });
       return json(this.snapshot(me));
     }
     if(action==="found"){
       if(typeof body.id!=="string"||!uuid.test(body.id)||body.id===id||
          typeof body.incident!=="string"||!uuid.test(body.incident))return fail(400);
-      const host=this.liveGroup(id);
-      if(!host||this.liveGroup(body.id,ttl)!==host)return fail(409);
+      const host=body.group||this.liveGroup(id);
+      if(!host||!this.canJoin(id,host)||this.liveGroup(body.id,ttl)!==host)return fail(409);
       const updated=this.rows("UPDATE ski_safety SET found_by=?,found_at=? WHERE id=? AND host=? AND incident=? AND found_by IS NULL RETURNING id",me.name,now(),body.id,host,body.incident);
       return updated.length?json(this.snapshot(me)):fail(409);
     }
@@ -212,7 +220,12 @@ export class SkiFriends {
       LEFT JOIN profile_photos ON profile_photos.id=profiles.id
       LEFT JOIN profile_avatars ON profile_avatars.id=profiles.id WHERE a=? OR b=?`,id,id,id);
     const groups=this.rows("SELECT DISTINCT profiles.id,profiles.name FROM ski_groups JOIN profiles ON profiles.id=host WHERE host=? OR guest=? ORDER BY host=? DESC,profiles.name",id,id,id);
-    const host=this.liveGroup(id,ttl);
+    const liveSessions=this.sessions.listFor(id);
+    const host=this.liveGroup(id,ttl)||liveSessions.find(room=>room.joined)?.id;
+    const safetyAlerts=host?this.rows(`SELECT s.id,p.name,s.status,s.incident
+      FROM buddy_safety_alerts s JOIN profiles p ON p.id=s.id
+      WHERE s.host=? AND s.id<>? AND s.time>? ORDER BY s.time DESC LIMIT 20`,host,id,now()-safetyAlertTTL)
+        .filter(alert=>this.canJoin(alert.id,host)):[];
     const own=this.rows("SELECT status,incident,found_by AS foundBy,found_at AS foundAt,dismissed FROM ski_safety WHERE id=?",id)[0];
     const receipt=own?.foundBy&&!own.dismissed&&own.foundAt>now()-receiptTTL?
       {incident:own.incident,name:own.foundBy}:null;
@@ -225,7 +238,7 @@ export class SkiFriends {
         .filter(member=>this.canJoin(member.id,host))
         .map(({id,name,time,latitude,longitude,accuracy,speed,elevation,safety,incident,foundBy})=>
           ({id,name,status:"accepted",safety:safety||"ok",incident,foundBy,location:{time,latitude,longitude,accuracy,speed,elevation}})):[];
-    return {selfID:id,nearby:this.sessions.nearby(id),name:me.name,facebookPhoto:this.rows("SELECT url FROM profile_photos WHERE id=?",id)[0]?.url,groups,skiers,liveSessions:this.sessions.listFor(id),safety:host&&own?this.rows("SELECT status FROM ski_safety WHERE id=? AND host=?",id,host)[0]?.status||"ok":"ok",receipt,members:[
+    return {selfID:id,nearby:this.sessions.nearby(id),name:me.name,facebookPhoto:this.rows("SELECT url FROM profile_photos WHERE id=?",id)[0]?.url,groups,skiers,liveSessions,safetyAlerts,safety:host&&own?this.rows("SELECT status FROM ski_safety WHERE id=? AND host=?",id,host)[0]?.status||"ok":"ok",receipt,members:[
       ...list.map(({id,name,facebookPhoto,avatar})=>({id,name,facebookPhoto,avatar,status:"accepted",location:null})),
       ...this.rows("SELECT id,name,'invited' AS status FROM invites WHERE sender=? AND expires>?",id,now())
     ]};

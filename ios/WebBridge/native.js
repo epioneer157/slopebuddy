@@ -159,7 +159,7 @@ function NativeBuddies({native,active}) {
   }
   function buddyBadge(name,source,id) {
     return h('span',{className:'buddy-avatar-wrap'},h(BuddyAvatar,{name,photo:source}),
-      nearby.has(id)&&h('span',{className:'buddy-resort-dot','aria-label':'Online',role:'img'}));
+      (id===selfID?!!resort:nearby.has(id))&&h('span',{className:'buddy-resort-dot','aria-label':'Online',role:'img'}));
   }
   React.useEffect(()=>{
     if(!buddy.roster)return;
@@ -193,8 +193,10 @@ function NativeBuddies({native,active}) {
         return h('li',{key:person.id||'self',className:'buddy-session-member'},
           buddyBadge(person.name,own?native?.profile?.photo:member&&avatar(member),person.id),
           h('b',null,person.name),
-          own&&h(CloseButton,{label:'Leave buddy session',disabled:!room||buddy.sessionBusy,
-            onClick:()=>nativeCommand('leaveBuddySession',room.id)}));
+          own&&h('div',{className:'buddy-session-actions'},
+            room&&h(BuddyVisibilityButton,{buddy}),
+            h(CloseButton,{label:'Leave buddy session',disabled:!room||buddy.sessionBusy,
+              onClick:()=>nativeCommand('leaveBuddySession',room.id)})));
       }))),
     ...invitationCards.map(({item,name,member})=>h('section',{className:'panel buddy-invite-panel','aria-label':'Session invitation',key:item.id},
       h('h3',null,'Session invitation'),
@@ -256,14 +258,28 @@ function BuddyInviteToast({native,onBuddies}) {
         onClick:()=>setDismissed(previous=>[...previous,key])})));
 }
 
+function BuddyVisibilityButton({buddy}) {
+  const shown=!!buddy.sharing;
+  const label=shown?'Hide my location':'Show my location';
+  return h('button',{type:'button',className:'buddy-visibility-button','aria-label':label,title:label,
+    disabled:!buddy.selectedGroup||buddy.sessionBusy,
+    onClick:()=>nativeCommand('sharing',shown?'no':'yes')},icon(shown?'eye':'eyeOff'));
+}
+
 function ActiveRunBuddies({native,onClose}) {
   const buddy=native?.buddy||{};
   return h(BuddyMessageDialog,{title:'My Status',onClose},
     h(BuddySafetyControls,{buddy,heading:false}),
-    buddy.sharing&&h('button',{className:'full',onClick:()=>{
-      nativeCommand('sharing','no');
-      onClose();
-    }},'Stop sharing my location'));
+    buddy.selectedGroup&&h('div',{className:'buddy-status-visibility'},h(BuddyVisibilityButton,{buddy})));
+}
+
+function BuddySafetyAlert({buddy}) {
+  const [dismissed,setDismissed]=React.useState({});
+  const alert=buddy?.roster?.safetyAlerts?.find(item=>!dismissed[item.incident]);
+  if(!alert)return null;
+  return h('div',{className:'feedback-stack buddy-safety-alert',key:alert.incident},
+    h(FeedbackCard,{text:alert.name+(alert.status==='emergency'?' reported an emergency.':' reported they’re hurt.'),
+      onClose:()=>setDismissed(previous=>({...previous,[alert.incident]:true}))}));
 }
 
 function liveMapPeople(native) {
@@ -272,7 +288,7 @@ function liveMapPeople(native) {
   return [
     ...(liveBuddyFix(own)&&own.accuracy<=45?[{id:'self',own:true,location:own,
       name:native?.profile?.name||buddy?.roster?.name||'You',safety:buddy?.roster?.safety}]:[]),
-    ...(buddy?.sharing?(buddy.roster?.skiers||[]).filter(person=>liveBuddyFix(person.location)):[]),
+    ...(buddy?.selectedGroup?(buddy.roster?.skiers||[]).filter(person=>liveBuddyFix(person.location)):[]),
   ].filter(person=>Number.isFinite(person.location.latitude)&&Number.isFinite(person.location.longitude));
 }
 
@@ -312,22 +328,16 @@ function BuddyQR({code}) {
 const buddySafetyLabels={ok:'I’m okay',hurt:'I’m hurt',emergency:'Emergency'};
 
 function BuddySafetyControls({buddy,heading=true}) {
-  const [selected,setSelected]=React.useState(null);
   const status=buddy.roster?.safety||'ok';
-  const hasSharedFix=liveBuddyFix({time:buddy.sharedLocationTime});
-  const unavailable=!hasSharedFix||!buddy.selectedGroup;
+  const unavailable=!buddy.selectedGroup;
   return h('div',{className:'buddy-safety-controls'},
     heading&&h('h3',null,'My Status'),
     h('div',{className:'buddy-safety-options',role:'group','aria-label':'My status'},
       ...Object.entries(buddySafetyLabels).map(([key,label])=>h('button',{key,
         className:'buddy-safety-option '+key,'aria-pressed':status===key,disabled:unavailable||buddy.busy,
-        onClick:()=>key==='ok'?nativeCommand('buddySafety',key):setSelected(key)},label))),
-    unavailable&&h('p',{role:'status'},!buddy.selectedGroup?'Select a ski group to share your status.':
-      'Waiting to share your GPS location.'),
-    h('p',null,'Status alerts your ski group. In an emergency, contact ski patrol or call 911.'),
-    selected&&h(BuddyMessageDialog,{title:buddySafetyLabels[selected],onClose:()=>setSelected(null)},
-      h('p',null,'Share this status and your location with your ski group?'),
-      h('button',{className:'hot full',onClick:()=>{nativeCommand('buddySafety',selected);setSelected(null)}},'Share Status')));
+        onClick:()=>nativeCommand('buddySafety',key)},label))),
+    unavailable&&h('p',{role:'status'},'Select a ski group to share your status.'),
+    h('p',null,'Status alerts your ski group. In an emergency, contact ski patrol or call 911.'));
 }
 
 function BuddyMessageDialog({title,onClose,children}) {
@@ -436,7 +446,7 @@ function NativeProfile({native}) {
 
 function NativeRuns({native,day,findBuddies=false,historyPlayback=false,focusRun=null,embedded=false}) {
   const pastDay=!findBuddies&&!!day?.endedAt;
-  const buddies=!pastDay&&native?.buddy?.sharing?native.buddy.roster?.skiers||[]:[];
+  const buddies=!pastDay&&native?.buddy?.selectedGroup?native.buddy.roster?.skiers||[]:[];
   const demoDay=day||native?.session;
   const example=demoDay?.mode==='demo'&&Boolean(demoDay.runs?.length);
   const runs=findBuddies?(example?demoDay.runs:[]):day?.runs||[];

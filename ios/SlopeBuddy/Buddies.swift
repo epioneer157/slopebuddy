@@ -67,6 +67,12 @@ final class BuddyService: ObservableObject {
         let name: String
     }
 
+    struct SafetyAlert: Codable {
+        let name: String
+        let status: String
+        let incident: String
+    }
+
     struct Roster: Codable {
         let selfID: String?
         let nearby: [String]?
@@ -77,6 +83,7 @@ final class BuddyService: ObservableObject {
         let skiers: [BuddyMember]
         let safety: String?
         let receipt: Receipt?
+        let safetyAlerts: [SafetyAlert]?
         let liveSessions: [LiveSession]?
     }
 
@@ -374,13 +381,13 @@ final class BuddyService: ObservableObject {
     }
 
     func reportSafety(_ status: String) async {
-        guard let sharedLocationTime, Date.now.timeIntervalSince(sharedLocationTime) < 90 else { return }
-        await safetyRequest("safety", payload: Payload(status: status),
-            failure: "Status couldn’t be shared. Check GPS and your connection, then try again.")
+        guard let selectedGroup else { return }
+        await safetyRequest("safety", payload: Payload(group: selectedGroup, status: status),
+            failure: "Status couldn’t be shared. Check your connection, then try again.")
     }
 
     func found(_ id: String, incident: String) async {
-        await safetyRequest("found", payload: Payload(id: id, incident: incident),
+        await safetyRequest("found", payload: Payload(id: id, group: selectedGroup, incident: incident),
             failure: "Couldn’t send Found You. The alert may have changed or already been answered.")
     }
 
@@ -512,17 +519,14 @@ final class BuddyService: ObservableObject {
         return lastGeneration
     }
 
-    func stopSharing() {
-        guard generation != nil else { return }
+    func stopSharing(force: Bool = false) {
+        guard generation != nil || force && hasIdentity else { return }
         let stop = nextGeneration()
         generation = nil
         sharedLocationTime = nil
         lastPublish = .distantPast
         presenceReady = false
         needsClear = stop
-        if let roster {
-            self.roster = Roster(selfID: roster.selfID, nearby: roster.nearby, name: roster.name, facebookPhoto: roster.facebookPhoto, members: roster.members, groups: roster.groups, skiers: [], safety: nil, receipt: roster.receipt, liveSessions: roster.liveSessions)
-        }
         Task { await clearPresence(stop) }
     }
 

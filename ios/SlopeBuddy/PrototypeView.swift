@@ -76,6 +76,7 @@ struct PrototypeView: UIViewRepresentable {
         private let marshallModelURL = URL.applicationSupportDirectory.appending(path: "Marshall-Hills.usdz")
         private var marshallModelStatus = ""
         private var activeRoom: UUID?
+        private static let joinedSessionKey = "slope.friends.joinedSession"
         private var connectingRoom = false
         private var lastResortRefresh: Date = .distantPast
         private var sharing: Bool {
@@ -94,10 +95,13 @@ struct PrototypeView: UIViewRepresentable {
         }
 
         private func setSharing(_ enabled: Bool) {
+            if enabled || activeRoom != nil {
+                UserDefaults.standard.set(recorder.session?.id.uuidString, forKey: Self.joinedSessionKey)
+            }
             UserDefaults.standard.set(enabled ? recorder.session?.id.uuidString : nil, forKey: "slope.friends.sharingSession")
             recorder.setBuddySharing(sharing)
             if enabled { refreshBuddyLocation() }
-            else { buddies.stopSharing() }
+            else { buddies.stopSharing(force: activeRoom != nil) }
         }
 
         private func refreshBuddyLocation() {
@@ -113,6 +117,7 @@ struct PrototypeView: UIViewRepresentable {
             self.recorder = recorder
             super.init()
             if let session = recorder.session,
+               UserDefaults.standard.string(forKey: Self.joinedSessionKey) == session.id.uuidString ||
                UserDefaults.standard.string(forKey: "slope.friends.sharingSession") == session.id.uuidString {
                 activeRoom = session.buddySession
             }
@@ -311,11 +316,13 @@ struct PrototypeView: UIViewRepresentable {
             case "read": buddies.markRead(text == "yes")
             case "handleInvitation": showingInvitation = false
             case "sharing":
-                if text == "no" { finishLiveSharing() }
+                guard activeRoom != nil, buddies.selectedGroup != nil else { return }
+                setSharing(text == "yes")
+                scheduleSnapshot()
             case "buddySafety":
-                if sharing { Task { await buddies.reportSafety(text) } }
+                if activeRoom != nil { Task { await buddies.reportSafety(text) } }
             case "buddyFound":
-                if sharing, let incident = body["incident"] as? String {
+                if activeRoom != nil, let incident = body["incident"] as? String {
                     Task { await buddies.found(text, incident: incident) }
                 }
             case "buddyDismiss": Task { await buddies.dismissReceipt(text) }
@@ -373,6 +380,7 @@ struct PrototypeView: UIViewRepresentable {
                     return
                 }
                 activeRoom = room
+                UserDefaults.standard.set(session.id.uuidString, forKey: Self.joinedSessionKey)
                 recorder.attachBuddySession(room)
                 buddies.select(room.uuidString.lowercased())
                 setSharing(true)
@@ -382,8 +390,7 @@ struct PrototypeView: UIViewRepresentable {
         }
 
         private func restoreLiveSharing(using roster: BuddyService.Roster?) {
-            guard !connectingRoom, let room = activeRoom, let session = recorder.session, let roster,
-                  UserDefaults.standard.string(forKey: "slope.friends.sharingSession") == session.id.uuidString else { return }
+            guard !connectingRoom, let room = activeRoom, recorder.session != nil, let roster else { return }
             let key = room.uuidString.lowercased()
             guard roster.liveSessions?.contains(where: { $0.id == key && $0.joined }) == true else {
                 finishLiveSharing()
@@ -398,6 +405,7 @@ struct PrototypeView: UIViewRepresentable {
 
         private func finishLiveSharing() {
             setSharing(false)
+            UserDefaults.standard.removeObject(forKey: Self.joinedSessionKey)
             buddies.select(nil)
             if let activeRoom {
                 buddies.endRoom(activeRoom)

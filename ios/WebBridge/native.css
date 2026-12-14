@@ -228,7 +228,7 @@ html:has(.panorama-expanded) { overflow:hidden; }
 .map-buddy-pin:not(button) { pointer-events:none; }
 .buddy-avatar-wrap { position:relative; display:inline-flex; flex:none; }
 .buddy-resort-dot {
-  position:absolute; width:18px; height:18px; top:-3px; right:-3px; border:2px solid #fff;
+  position:absolute; width:18px; height:18px; top:-5px; right:-5px; border:2px solid #fff;
   border-radius:50%; background:#22dc51; box-shadow:0 0 0 1px #0b6a31;
 }
 .buddy-card button.hot, .buddy-panel-heading button.hot { width:auto; margin:0; }
@@ -286,3 +286,13 @@ html:has(.panorama-expanded) { overflow:hidden; }
 .buddy-inviter p { margin-top:3px; }
 .buddy-invitation-actions { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:10px; }
 .buddy-invitation-actions button.hot:first-child { background:var(--orange-button); color:white; }
+
+
+.buddy-session-actions { display:flex; align-items:center; gap:2px; margin-left:auto; }
+.buddy-visibility-button {
+  display:grid; place-items:center; width:44px; min-width:44px; height:44px; min-height:44px;
+  padding:0; color:var(--navy); background:#fff; border:1px solid var(--card-border); border-radius:50%;
+}
+.buddy-visibility-button svg { width:19px; height:19px; }
+.buddy-status-visibility { display:flex; justify-content:center; margin-top:12px; }
+.buddy-safety-alert { z-index:120; }

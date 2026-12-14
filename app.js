@@ -34,6 +34,8 @@ const iconPaths = {
   mountain: 'M2 20L9 8l4 6 4-10 5 16M7 12l2 2 2-2m4-3 2 2 2-2',
   flag: 'M5 22V3m0 1c5-4 8 4 14 0v10c-6 4-9-4-14 0',
   calendar: 'M4 5h16v16H4zM4 10h16M8 3v4m8-4v4',
+  eye:'M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6-10-6-10-6zm13 0a3 3 0 1 0-6 0 3 3 0 0 0 6 0z',
+  eyeOff:'m3 3 18 18M10 6a14 14 0 0 1 2 0c6.4 0 10 6 10 6a17 17 0 0 1-3 3.3M6.1 7.4A17 17 0 0 0 2 12s3.6 6 10 6a12 12 0 0 0 4.6-.9M9 12a3 3 0 0 0 3 3'
 };
 
 function icon(name) {
@@ -800,7 +802,7 @@ function SessionRuns({day,native,active=false}) {
       ownName:native?.profile?.name||native?.buddy?.roster?.name||'You',
       ownStatus:native?.buddy?.roster?.safety,
       fix:active&&native&&liveMapPeople(native).some(person=>person.own)?native.location:null,revision:native?.mapRevision,
-      buddies:active&&native?.buddy?.sharing?native.buddy.roster?.skiers||[]:[]}):
+      buddies:active&&native?.buddy?.selectedGroup?native.buddy.roster?.skiers||[]:[]}):
     active&&native&&day.match?h(LiveTerrainRuns,{native,day,runs:entries,focusRun:selected,onOwn:()=>setShowStatus(true),onBuddy:setFound}):
     fallback?h(MarshallMovementMap,{track:segments,focused,flat:true,label:'Recorded GPS route'}):null,
     active&&showStatus&&h(ActiveRunBuddies,{native,onClose:()=>setShowStatus(false)}),
@@ -1116,6 +1118,7 @@ return h('div',{className:(welcome?'welcome-shell':'app-shell'+(recording?' reco
     buddy:native?.buddy?.sessionStatus,message:buddyMessage||
       (native?.status?.startsWith('Session ended after')?native.status:null)||native?.notice||
       (/saved to Keychain|Could not save the pin/.test(native?.marshall?.status)?native.marshall.status:null)}),
+  nativeUI&&h(BuddySafetyAlert,{buddy:native?.buddy}),
   nativeUI&&h(BuddyInviteToast,{native,onBuddies:s.tab==='Buddies'}),
   deleteDay&&h(DeleteSessionPrompt,{day:deleteDay,onClose:()=>setDeleteDay(null),onDelete:()=>{
     nativeCommand('deleteSavedSession',deleteDay.id);setDeleteDay(null);

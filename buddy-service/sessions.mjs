@@ -153,8 +153,8 @@ export class BuddySessions {
       this.sql.exec("DELETE FROM locations WHERE id=?", id);
       this.sql.exec("DELETE FROM location_metrics WHERE id=?", id);
       this.sql.exec("DELETE FROM active_groups WHERE host=? AND id=?", group, id);
-      this.sql.exec("UPDATE ski_safety SET host=NULL WHERE host=? AND id=?",group,id);
     }
+    this.sql.exec("UPDATE ski_safety SET host=NULL WHERE host=? AND id=?",group,id);
     if (!this.rows("SELECT 1 FROM buddy_session_members WHERE session=? AND accepted=1 LIMIT 1",group).length) {
       this.sql.exec("UPDATE buddy_sessions SET ended=? WHERE id=?",now(),group);
     }

@@ -57,7 +57,7 @@ const generation=Date.now()/1000;
 const location={latitude:36.13,longitude:-81.86,accuracy:8,time:generation};
 for(const person of [a,b,c])await call("presence",person,{generation,active:true,group});
 await call("location",a,{generation,location});
-assert.equal((await call("status",b)).skiers.length,0);
+assert.equal((await call("status",b)).skiers.length,1);
 await call("location",b,{generation,location});
 await call("location",c,{generation,location});
 for(const skier of [a,b,c]){
@@ -101,6 +101,26 @@ assert.equal((await friend()).incident,null);
 await call("found",a,{id:friendID,incident:emergency.incident},409);
 await call("session-share",a,{},404);
 await call("session-shared",b,undefined,405);
+// Hide GPS without leaving, alert the entire group, then restore the dot.
+await call("presence",b,{generation:generation+3,active:false});
+const hidden=await call("status",b);
+assert(hidden.liveSessions.some(room=>room.id===group&&room.joined));
+assert(hidden.skiers.some(person=>person.id!==(hidden.selfID)));
+assert(!(await call("status",a)).skiers.some(person=>person.id===friendID));
+await call("safety",b,{group,status:"hurt"});
+for(const viewer of [a,c]){
+  const alerts=(await call("status",viewer)).safetyAlerts;
+  assert(alerts.some(alert=>alert.id===friendID&&alert.status==="hurt"));
+  assert(alerts.every(alert=>!Object.hasOwn(alert,"location")));
+}
+assert.deepEqual((await call("status",outsider)).safetyAlerts,[]);
+await call("safety",b,{group,status:"emergency"});
+await call("presence",b,{generation:generation+4,active:true,group});
+await call("location",b,{generation:generation+4,location});
+assert.equal((await friend()).safety,"emergency");
+await call("safety",b,{group,status:"ok"});
+assert.equal((await friend()).safety,"ok");
+assert((await call("status",a)).safetyAlerts.some(alert=>alert.id===friendID&&alert.status==="emergency"));
 const nextGroup=crypto.randomUUID();
 const ownID=(await call("status",a)).selfID;
 await call("session-start",c,{group:nextGroup,resort:"sugar",name:"Sugar Mountain Resort",recipients:[ownID]});
