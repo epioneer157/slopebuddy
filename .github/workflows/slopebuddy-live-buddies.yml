@@ -37,12 +37,12 @@ jobs:
           deployment="$(npx --yes wrangler@4.173.1 deploy | tee /dev/stderr)"
           url="$(printf '%s\n' "$deployment" | sed -nE 's|^[[:space:]]*(https://slopebuddy-sessions\.[a-z0-9-]+\.workers\.dev).*$|\1|p' | head -n1)"
           : "${url:?Workers deployment did not report a workers.dev URL}"
-          for attempt in {1..15}; do
+          for attempt in {1..37}; do
             response="$(curl --silent --show-error --max-time 5 "$url/health/sessions" || true)"
             if [[ "$response" == '{"sessionSharing":true,"savedSessionSharing":false,"headshotDeliveryIDs":true,"headshotTransport":"manual","resortInvites":true,"guestDeparture":true}' ]]; then
               break
             fi
-            sleep 4
+            sleep 10
           done
           [[ "$response" == '{"sessionSharing":true,"savedSessionSharing":false,"headshotDeliveryIDs":true,"headshotTransport":"manual","resortInvites":true,"guestDeparture":true}' ]] || { echo "Worker did not become ready"; exit 1; }
           node check-live.mjs "$url"

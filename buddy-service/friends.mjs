@@ -51,7 +51,11 @@ export class SkiFriends {
   rows(query,...params) { return this.sql.exec(query,...params).toArray(); }
 
   async fetch(request) {
-    const action=new URL(request.url).pathname.split("/")[2];
+    const path=new URL(request.url).pathname;
+    if(path==="/health/sessions"&&request.method==="GET")
+      return json({sessionSharing:true,savedSessionSharing:false,headshotDeliveryIDs:true,headshotTransport:"manual",
+        resortInvites:true,guestDeparture:true});
+    const action=path.split("/")[2];
     if(request.method!==(action==="status"||action==="headshots"?"GET":"POST"))return fail(405);
     let body={};
     if(request.method==="POST"){

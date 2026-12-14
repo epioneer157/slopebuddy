@@ -12,7 +12,9 @@ const problem = (status) => json({ error: status }, status);
 export default {
   async fetch(request, env) {
     const path = new URL(request.url).pathname;
-    if (path === "/health/sessions" && request.method === "GET") return json({sessionSharing: true, savedSessionSharing: false, headshotDeliveryIDs: true, headshotTransport: "manual", resortInvites: true, guestDeparture: true});
+    if (path === "/health/sessions" && request.method === "GET") {
+      return env.FRIENDS.get(env.FRIENDS.idFromName("friend-network")).fetch(request);
+    }
     const [, resource, providedID, operation, extra] = path.split("/");
     if (resource === "join" && !providedID && request.method === "GET") return invitationPage();
     if (resource === "friends" && providedID && !operation && !extra) {
