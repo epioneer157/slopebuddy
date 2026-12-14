@@ -32,7 +32,7 @@ jobs:
           umask 077
           printf '{"HEADSHOT_DIAGNOSTIC_TOKEN":"%s"}' "$token" > "$RUNNER_TEMP/headshot-secrets.json"
           cleanup() {
-            git restore -- worker.mjs friends.mjs
+            git restore -- worker.mjs friends.mjs headshots.mjs
             npx --yes wrangler@4.173.1 deploy
             printf "y\n" | npx --yes wrangler@4.173.1 secret delete HEADSHOT_DIAGNOSTIC_TOKEN || true
             rm -f "$RUNNER_TEMP/headshot-secrets.json"
@@ -49,35 +49,22 @@ jobs:
                 return env.FRIENDS.get(env.FRIENDS.idFromName("headshot-connection-probe")).fetch(request);
               }''')
           worker.write_text(w)
+          headshots = Path("headshots.mjs")
+          h = headshots.read_text().replace('redirect: "error"', 'redirect: "manual"').replace("async function generateHeadshots(", "export async function generateHeadshots(")
+          headshots.write_text(h)
           friends = Path("friends.mjs")
           w = friends.read_text().replace('    const action=new URL(request.url).pathname.split("/")[2];','''    if (new URL(request.url).pathname === "/headshot-connection-probe") {
                 if (!this.headshots.env.HEADSHOT_DIAGNOSTIC_TOKEN || request.headers.get("Authorization") !== "Bearer " + this.headshots.env.HEADSHOT_DIAGNOSTIC_TOKEN) return fail(404);
-                const secret = this.headshots.env.OPENAI_API_KEY?.trim();
-                if (!secret) return json({keyConfigured:false});
-                const headers = {Authorization:"Bearer "+secret,"Content-Type":"application/json"};
-                const model = "gpt-image-2.6-flare";
-                async function probe(path, payload) {
-                  try {
-                    const res = await fetch("https://api.openai.com"+path,{headers,method:payload?"POST":"GET",body:payload&&JSON.stringify(payload),
-                      signal:AbortSignal.timeout(payload?100000:8000),redirect:"error"});
-                    const body = await res.json().catch(()=>null);
-                    return {status:res.status,code:body?.error?.code??null,param:body?.error?.param??null,image:!!body?.data?.[0]?.b64_json,
-                      redirect:res.status>=300&&res.status<400?new URL(res.headers.get("Location"),"https://api.openai.com").origin:null};
-                  } catch(error) {
-                    return {error:error?.name,message:String(error?.message||"").replaceAll(secret,"[redacted]").slice(0,240)};
-                  }
-                }
-                const checked = await probe("/v1/models/"+model);
-                if (checked.status !== 200) return json({model:checked});
                 const image = await request.text();
-                const edits = await Promise.all(["blue","orange","green","purple"].map(color=>probe("/v1/images/edits",{model,
-                  images:[{image_url:"data:image/jpeg;base64,"+image}],
-                  prompt:"Create a flat winter illustration of a simple "+color+" ski badge. No lettering.",
-                  size:"1024x1024",quality:"low",output_format:"jpeg",output_compression:75})));
-                return json({model:checked,edits});
+                try {
+                  const portraits = await generateHeadshots(this.headshots.env,image);
+                  return json({count:portraits.length,jpeg:portraits.every(photo=>photo.startsWith("/9j/")),distinct:new Set(portraits).size});
+                } catch(error) {
+                  return json({error:error?.name,message:String(error?.message||"").slice(0,120)},502);
+                }
               }
               const action=new URL(request.url).pathname.split("/")[2];''')
-          friends.write_text(w)
+          friends.write_text('import { generateHeadshots } from "./headshots.mjs";\n' + w)
           PY
           node --check friends.mjs
           npx --yes wrangler@4.173.1 deploy --secrets-file "$RUNNER_TEMP/headshot-secrets.json"
