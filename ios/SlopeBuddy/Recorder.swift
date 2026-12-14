@@ -15,6 +15,17 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
     @Published private(set) var marshallWatching = false
     @Published private(set) var marshallDetected = false
     @Published private(set) var marshallStatus = ""
+    @Published private(set) var marshallAlignment = MarshallAlignment()
+    enum MarshallLandmark { case entrance, house }
+
+    struct MarshallAlignment: Codable {
+        var entrance: SkiFix?
+        var house: SkiFix?
+    }
+
+    private static let marshallAlignmentKey = "slopebuddy.marshall-hill.alignment"
+    private var captureMarshallLandmark: (point: MarshallLandmark, requestedAt: Date)?
+    var onMarshallAlignmentResult: ((String) -> Void)?
     @Published private(set) var watchSyncStatus = ""
     @Published private(set) var historyStatus = ""
     private var deletedSessionIDs: Set<UUID> = []
@@ -82,6 +93,10 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
             if let saved = try? JSONDecoder().decode(Resort.self, from: data) {
                 marshallPin = Self.marshallHills(latitude: saved.latitude, longitude: saved.longitude)
             }
+        }
+        if let data = UserDefaults.standard.data(forKey: Self.marshallAlignmentKey),
+           let alignment = try? JSONDecoder().decode(MarshallAlignment.self, from: data) {
+            marshallAlignment = alignment
         }
         manager.delegate = self
         manager.activityType = .fitness
@@ -190,6 +205,42 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
         }
     }
 
+    func setMarshallLandmark(_ point: MarshallLandmark) {
+        guard session == nil, captureMarshallLandmark == nil, let pin = marshallPin else {
+            onMarshallAlignmentResult?("A resort pin is required and alignment is only available between sessions.")
+            return
+        }
+        if let fix = location, abs(fix.time.timeIntervalSinceNow) < 4,
+           fix.accuracy <= 15, isNearMarshall(fix, pin: pin) {
+            saveMarshallLandmark(point, fix: fix)
+            return
+        }
+        captureMarshallLandmark = (point, .now)
+        locate()
+    }
+
+    private func saveMarshallLandmark(_ point: MarshallLandmark, fix: SkiFix) {
+        guard session == nil, let pin = marshallPin, isNearMarshall(fix, pin: pin), fix.accuracy <= 15 else {
+            onMarshallAlignmentResult?("Stand outside at the selected driveway landmark and try again with a clearer GPS signal.")
+            return
+        }
+        var next = marshallAlignment
+        switch point {
+        case .entrance: next.entrance = fix
+        case .house: next.house = fix
+        }
+        if let entrance = next.entrance, let house = next.house,
+           entrance.distance(to: house) < max(8, entrance.accuracy + house.accuracy) {
+            onMarshallAlignmentResult?("The points are too close for this GPS reading. Stand at the other end of the driveway and try again.")
+            return
+        }
+        guard let data = try? JSONEncoder().encode(next) else { return }
+        UserDefaults.standard.set(data, forKey: Self.marshallAlignmentKey)
+        marshallAlignment = next
+        let complete = next.entrance != nil && next.house != nil
+        onMarshallAlignmentResult?(complete ? "GPS is aligned to the driveway map." : "Saved. Capture the other end of the driveway to finish alignment.")
+    }
+
     private static func marshallHills(latitude: Double, longitude: Double) -> Resort {
         Resort(name: "Marshall Hills", latitude: latitude, longitude: longitude, radius: 250, key: "marshall-hill")
     }
@@ -289,6 +340,10 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
         } else {
             locating = false
             recordingStatus = "Allow location access in Settings to identify the resort."
+            if captureMarshallLandmark != nil {
+                captureMarshallLandmark = nil
+                onMarshallAlignmentResult?("Allow location in Settings to align the map.")
+            }
         }
     }
 
@@ -382,6 +437,15 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
             location = fix
             return
         }
+        if let capture = captureMarshallLandmark {
+            captureMarshallLandmark = nil
+            if let fix = locations.compactMap(skiFix).max(by: { $0.time < $1.time }),
+               fix.time >= capture.requestedAt.addingTimeInterval(-4) {
+                saveMarshallLandmark(capture.point, fix: fix)
+            } else {
+                onMarshallAlignmentResult?("Could not get a fresh position. Try again outdoors.")
+            }
+        }
         for item in locations.sorted(by: { $0.timestamp < $1.timestamp }) {
             guard let fix = skiFix(item) else { continue }
             if fix.time >= (location?.time ?? .distantPast) {
@@ -429,6 +493,10 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
     }
 
     func locationManager(_ manager: CLLocationManager, didFailWithError error: any Error) {
+        if manager === self.manager, captureMarshallLandmark != nil {
+            captureMarshallLandmark = nil
+            onMarshallAlignmentResult?("Could not get your location. Try again outdoors.")
+        }
         if manager === self.manager, pinningCurrentLocation {
             pinningCurrentLocation = false
             marshallStatus = "Could not get your location. Try again outdoors."

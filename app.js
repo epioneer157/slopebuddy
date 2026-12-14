@@ -580,12 +580,45 @@ function MarshallMovementMap({track=[],focused=null,label='Marshall Hills GPS ro
   return h(MapViewer,{label,rotatable:false,aspect:360/250},route);
 }
 
-function MarshallModelButton({native}) {
-  const ready=native?.marshall?.modelReady;
-  return h('div',{className:'marshall-model-control'},
-    h('button',{type:'button',className:'full',onClick:()=>nativeCommand(ready?'marshallViewModel':'marshallImportModel')},
-      ready?'View house and driveway in 3D':'Import house and driveway model'),
-    native?.marshall?.modelStatus&&h('p',{role:'status',className:'resort-location-status'},native.marshall.modelStatus));
+function projectMarshallMap(alignment) {
+  const origin=alignment?.entrance, house=alignment?.house;
+  if(!origin||!house)return null;
+  const eastScale=111195*Math.cos(origin.latitude*Math.PI/180);
+  const offset=point=>[(point.longitude-origin.longitude)*eastScale,(origin.latitude-point.latitude)*111195];
+  const [east,south]=offset(house);
+  const lengthSquared=east*east+south*south;
+  const minimum=Math.max(8,origin.accuracy+house.accuracy);
+  if(!Number.isFinite(lengthSquared)||!Number.isFinite(minimum)||lengthSquared<minimum*minimum)return null;
+  // The fixed coordinates mark the two ends of the drawn driveway in the 640×400 illustration.
+  const dx=476-214,dy=246-257;
+  const a=(east*dx+south*dy)/lengthSquared,b=(east*dy-south*dx)/lengthSquared;
+  return point=>{
+    const [x,y]=offset(point);
+    return [214+a*x-b*y,257+b*x+a*y];
+  };
+}
+
+function MarshallResortMap({track=[],focused,native,active}) {
+  const [showTrack,setShowTrack]=React.useState(false);
+  const project=projectMarshallMap(native?.marshall?.alignment);
+  const last=track.at(-1)?.at(-1);
+  const live=native?.location;
+  const location=active&&live&&Number.isFinite(live.time)&&Date.now()-live.time<30000&&live.accuracy<=35?live:last;
+  const pin=project&&location?project(location):null;
+  const trails=track.filter(segment=>segment.length>1);
+  return h(React.Fragment,null,
+    h(MapViewer,{label:'Marshall Hills trail map',rotatable:false,aspect:640/400},
+      h('div',{className:'marshall-resort-map'},
+        h('img',{src:'marshall-hills-map.webp',width:640,height:400,
+          alt:'Marshall Hills trail map showing the house and a driveway route from the street to the house end.'}),
+        project&&h('svg',{viewBox:'0 0 640 400','aria-hidden':true},
+          ...trails.map((segment,index)=>h('polyline',{key:index,points:segment.map(point=>project(point).join(',')).join(' '),
+            fill:'none',stroke:'#0068b5',strokeWidth:6,strokeLinecap:'round',strokeLinejoin:'round',
+            opacity:focused==null||focused===index?1:.24})),
+          pin&&h('circle',{cx:pin[0],cy:pin[1],r:8,fill:'#0068b5',stroke:'#fff',strokeWidth:3})))),
+    !project&&trails.length>0&&h('button',{type:'button',className:'full marshall-route-toggle',
+      'aria-expanded':showTrack,onClick:()=>setShowTrack(!showTrack)},showTrack?'Hide recorded GPS track':'View recorded GPS track'),
+    !project&&showTrack&&h(MarshallMovementMap,{track,focused}));
 }
 
 function SessionRuns({day,native,active=false}) {
@@ -609,7 +642,7 @@ function SessionRuns({day,native,active=false}) {
   const headers=['Runs','Distance','Top Speed','Average Speed','Vertical','Time'];
   return h('section',{className:'sugar-demo'},
     title(resort?.name||(day.movementMode?'Marshall Hills':day.match?.name)||'Ski Session',active?'In progress':historyDate(day)),
-    day.movementMode?h(React.Fragment,null,h(MarshallMovementMap,{track:day.track,focused:selected}),h(MarshallModelButton,{native})):
+    day.movementMode?h(MarshallResortMap,{track:day.track,focused:selected,native,active}):
     hasPanorama&&covered!==false?h(SugarPanorama,{resort:day.resort,segments,focusedSegments:focused,sourceId:day.id||day.resort,
       buddiesControl:active,onBuddies:()=>setShowBuddies(true),onTrackCoverage:setCovered,
       fix:active?native?.location:null,revision:native?.mapRevision,

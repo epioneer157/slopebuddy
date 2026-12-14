@@ -174,7 +174,7 @@ struct PrototypeView: UIViewRepresentable {
                 startResort: recorder.startResort,
                 profile: NativeProfileData(name: profileName, photo: localPhoto, facebookPhoto: facebookPhoto, status: profileStatus),
                 marshall: MarshallTest(pin: recorder.marshallPin, watching: recorder.marshallWatching,
-                    detected: recorder.marshallDetected, status: recorder.marshallStatus,
+                    detected: recorder.marshallDetected, status: recorder.marshallStatus, alignment: recorder.marshallAlignment,
                     modelReady: FileManager.default.fileExists(atPath: marshallModelURL.path),
                     modelStatus: marshallModelStatus),
                 resort: recorder.displayedResort, candidates: recorder.candidates, location: recorder.location.map(BuddyLocation.init),
@@ -424,8 +424,32 @@ struct PrototypeView: UIViewRepresentable {
             setup.addAction(UIAlertAction(title: "Use my current location", style: .default) { [weak self] _ in
                 self?.recorder.useCurrentLocationForMarshall()
             })
+            if recorder.marshallPin != nil {
+                setup.addAction(UIAlertAction(title: "Save GPS at driveway entrance", style: .default) { [weak self] _ in
+                    self?.captureMarshallLandmark(.entrance)
+                })
+                setup.addAction(UIAlertAction(title: "Save GPS at house end", style: .default) { [weak self] _ in
+                    self?.captureMarshallLandmark(.house)
+                })
+            }
             setup.addAction(UIAlertAction(title: "Cancel", style: .cancel))
             presenter.present(setup, animated: true)
+        }
+
+        private func captureMarshallLandmark(_ point: Recorder.MarshallLandmark) {
+            recorder.onMarshallAlignmentResult = { [weak self] message in
+                self?.recorder.onMarshallAlignmentResult = nil
+                Task { @MainActor [weak self] in
+                    // Allow the setup alert to dismiss before showing the capture result.
+                    try? await Task.sleep(for: .milliseconds(400))
+                    guard let presenter = self?.webView?.window?.rootViewController,
+                          presenter.presentedViewController == nil else { return }
+                    let result = UIAlertController(title: "Driveway alignment", message: message, preferredStyle: .alert)
+                    result.addAction(UIAlertAction(title: "OK", style: .default))
+                    presenter.present(result, animated: true)
+                }
+            }
+            recorder.setMarshallLandmark(point)
         }
 
         private func showHeadshots() {
@@ -674,6 +698,7 @@ private struct MarshallTest: Encodable {
     let watching: Bool
     let detected: Bool
     let status: String
+    let alignment: Recorder.MarshallAlignment
     let modelReady: Bool
     let modelStatus: String
 }
