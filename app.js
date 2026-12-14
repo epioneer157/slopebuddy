@@ -55,6 +55,43 @@ function brand(onClick) {
     h('span',null,'Slope'),h('em',null,'Buddy'));
 }
 
+function ToastMascot() {
+  return h('svg',{className:'toast-mascot',viewBox:'0 0 52 52','aria-hidden':true},
+    h('path',{d:'M9 22v-4a17 11 0 0 1 34 0v5l-3 3v14a4 4 0 0 1-4 4H16a4 4 0 0 1-4-4V26z',
+      fill:'#e98343',stroke:'#242e56',strokeWidth:2.4,strokeLinejoin:'round'}),
+    h('path',{d:'M14 21c-2-6 4-11 12-11s14 5 12 11l-3 3v14H17V24z',fill:'#fff1ca'}),
+    h('circle',{cx:22,cy:27,r:1.4,fill:'#242e56'}),h('circle',{cx:30,cy:27,r:1.4,fill:'#242e56'}),
+    h('path',{d:'M23 32q3 4 6 0M6 31l-3-1m42-1 4-3M41 7l3-4',fill:'none',stroke:'#242e56',
+      strokeWidth:2,strokeLinecap:'round'}));
+}
+
+function FeedbackCard({text,onClose}) {
+  return h('div',{className:'feedback-card',role:'status'},
+    h(ToastMascot),h('p',null,text),
+    onClose&&h(CloseButton,{label:'Dismiss message',className:'feedback-close',onClick:onClose}));
+}
+
+function AppFeedback({profile,history,historyCount,buddy,message}) {
+  const [current,setCurrent]=React.useState(null);
+  const previous=React.useRef({});
+  const serial=React.useRef(0);
+  const timeout=React.useRef(null);
+  React.useEffect(()=>{
+    const next={profile,history:history?historyCount+':'+history:'',buddy,message};
+    const changed=[['profile',profile],['history',history],['buddy',buddy],['message',message]]
+      .filter(([key,text])=>text&&next[key]!==previous.current[key]);
+    previous.current=next;
+    const latest=changed.at(-1);
+    if(!latest)return;
+    clearTimeout(timeout.current);
+    setCurrent({text:latest[1],id:++serial.current});
+    timeout.current=setTimeout(()=>setCurrent(null),5500);
+  },[profile,history,historyCount,buddy,message]);
+  React.useEffect(()=>()=>clearTimeout(timeout.current),[]);
+  return current&&h('div',{className:'feedback-stack',key:current.id},
+    h(FeedbackCard,{text:current.text,onClose:()=>{clearTimeout(timeout.current);setCurrent(null)}}));
+}
+
 function title(text, detail) {
   return h('div',{className:'screen-title'},h('h2',null,text),detail&&h('p',null,detail));
 }
@@ -560,16 +597,35 @@ function toSkiDate(time) {
   return new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',year:'numeric',month:'numeric',day:'numeric'}).format(time instanceof Date?time:new Date(time));
 }
 
+function canContinueAtResort(day,resort) {
+  if(!day||!resort||!day.endedAt||toSkiDate(day.endedAt)!==toSkiDate(Date.now()))return false;
+  const todayResort=resort.key||resort.name;
+  const recordedResort=day.match?.key||day.resort||day.match?.name;
+  return !!todayResort&&todayResort===recordedResort;
+}
+
 function SameDaySessionChoice({day,onClose,onChoose}) {
   const dialog=React.useRef(null);
+  const clock=new Intl.DateTimeFormat('en-US',{hour:'numeric',minute:'2-digit',timeZone:'America/New_York'});
+  const end=clock.format(new Date(day.endedAt));
+  const range=day.startedAt?'Today from '+clock.format(new Date(day.startedAt))+' to '+end:'Today at '+end;
   React.useLayoutEffect(()=>{dialog.current.showModal()},[]);
-  return h('dialog',{className:'buddy-picker',ref:dialog,onClose,'aria-labelledby':'continue-session-title'},
+  return h('dialog',{className:'buddy-picker toast-dialog resume-dialog',ref:dialog,onClose,'aria-labelledby':'continue-session-title'},
     h(CloseButton,{label:'Cancel',className:'buddy-picker-close',onClick:()=>dialog.current.close()}),
-    h('h2',{id:'continue-session-title'},'Continue today’s session?'),
-    h('p',null,historyDate(day)),
+    h('div',{className:'toast-dialog-heading'},h(ToastMascot),h('h2',{id:'continue-session-title'},'Continue today’s session?')),
+    h('p',{className:'resume-date-panel'},range),
     h('div',{className:'buddy-picker-actions'},
       h('button',{className:'hot',onClick:()=>onChoose(day.id)},'Continue last session'),
       h('button',{onClick:()=>onChoose(null)},'Start new session')));
+}
+
+function DeleteSessionPrompt({day,onClose,onDelete}) {
+  return h(BuddyMessageDialog,{title:'Delete session?',onClose},
+    h('p',null,historyDate(day)),
+    h('p',null,'This permanently deletes the session, its runs, and its GPS track from this iPhone.'),
+    h('div',{className:'buddy-picker-actions'},
+      h('button',{type:'button',onClick:onClose},'Cancel'),
+      h('button',{type:'button',className:'delete-confirm',onClick:onDelete},'Delete session')));
 }
 
 function MarshallMovementMap({track=[],focused=null,label='Marshall Hills GPS route',flat=false}) {
@@ -711,6 +767,7 @@ function SkiApp({profileId,changeProfile}){
   const [parties,setParties]=React.useState(readBuddyParties);
   const [pickBuddies,setPickBuddies]=React.useState(false);
   const [continueDay,setContinueDay]=React.useState(null);
+  const [deleteDay,setDeleteDay]=React.useState(null);
   const [runsHistory,setRunsHistory]=React.useState(false);
   const logoTaps=React.useRef({count:0,last:0});
   function tapLogo() {
@@ -808,10 +865,14 @@ function SkiApp({profileId,changeProfile}){
     return()=>window.removeEventListener('storage',sync);
   },[refreshParties,activityKey]);
 
+  React.useEffect(()=>{
+    if(continueDay&&!canContinueAtResort(continueDay,native?.startResort))setContinueDay(null);
+  },[continueDay,native?.startResort?.key,native?.startResort?.name]);
+
   function chooseSession() {
     resumeId.current=null;
     if(nativeUI&&!native?.startResort){nativeCommand('checkStartResort');return}
-    if(native?.continuableSession)setContinueDay(native.continuableSession);
+    if(canContinueAtResort(native?.continuableSession,native?.startResort))setContinueDay(native.continuableSession);
     else setPickBuddies(true);
   }
 
@@ -897,9 +958,7 @@ if(s.tab==='Simulator')v=h('div',null,h('h2',null,'Developer Tools'),h('div',{cl
   const day=active?native?.session||s.d:historyDays.find(entry=>sessionKey(entry)===s.selected);
   v=h('div',null,b([icon('back'),'History'],()=>{setRunsHistory(true);set('tab','Runs');window.scrollTo(0,0)},'history-back'),
     day&&h(SessionRuns,{key:day.id||day.endedAt||'active',day,native,active}),
-    native?.buddy?.sessionStatus&&h('p',{role:'status'},native.buddy.sessionStatus),
-    nativeUI&&!active&&day?.id&&day.endedAt&&b('Delete session',()=>nativeCommand('deleteSavedSession',day.id),'delete-saved-session full'),
-    native?.historyStatus?.startsWith('Could not')&&h('p',{role:'status'},native.historyStatus));
+    nativeUI&&!active&&day?.id&&day.endedAt&&b('Delete session',()=>setDeleteDay(day),'delete-saved-session'));
 }else if(s.tab==='Runs'){
   const total=savedDays.filter(day=>day.mode!=='demo').reduce((a,x)=>({
     runs:a.runs+(x.runs?.length||0),mi:a.mi+(x.mi||0),ft:a.ft+(x.ft||0)
@@ -908,7 +967,6 @@ if(s.tab==='Simulator')v=h('div',null,h('h2',null,'Developer Tools'),h('div',{cl
   v=h('div',null,title('Runs'),
     h(RunMetrics,{days:days.size,...total}),
     native?.marshall?.watching&&h('p',{className:'resort-location-status',role:'status'},native.marshall.status),
-    native?.historyStatus==='Session deleted.'&&h('p',{className:'resort-location-status',role:'status'},native.historyStatus),
     h('h3',null,'Sessions'),
     h('div',{className:'history-list'},
       s.active&&h('button',{className:'history-row current-session-row',onClick:()=>{setRunsHistory(false);window.scrollTo(0,0)}},
@@ -961,9 +1019,6 @@ if(s.tab==='Simulator')v=h('div',null,h('h2',null,'Developer Tools'),h('div',{cl
       h('div',null,h('b',null,h('span',{className:'recording-dot','aria-hidden':true}),s.owner==='Watch'?'Apple Watch Recording':'Phone Recording'),
         h('small',null,s.paused?'Paused':nativeUI?(native?.status||'Waiting for GPS…'):s.connected||s.owner==='Phone'?'Simulated ski day in progress':'Watch disconnected · last snapshot'))),
     speedGauge(d.speed),stats(d,nativeUI&&!native?.webPreview),
-    nativeUI&&h(LiveSessionList,{rooms:native?.buddy?.roster?.liveSessions||[],
-      eligible:room=>!native?.buddy?.sharing&&room.resort===(native?.session?.match?.key||native?.session?.match?.name),
-      onJoin:room=>nativeCommand('joinLiveSession',room)}),
     b('End Session',()=>send('end'),'hot full',s.owner==='Watch'&&!s.connected),
     b(s.paused?'Resume':'Pause',()=>set('paused',!s.paused),'full session-pause',s.owner==='Watch'&&!s.connected));
 }
@@ -973,9 +1028,17 @@ const currentTab=s.tab==='RunsDay'?'Runs':s.tab;
 const tabs=[['Session','session'],['Runs','route'],['Buddies','buddies'],['Profile','user']];
 return h('div',{className:(welcome?'welcome-shell':'app-shell'+(recording?' recording-shell':''))+(nativeUI?' native-shell':'')},
   !welcome&&h('header',{className:'app-header'},brand()),
-  h('main',{className:recording?'dark':''},v,buddyMessage&&h('p',{role:'status',className:'resort-location-status'},buddyMessage)),
+  h('main',{className:recording?'dark':''},v),
+  h(AppFeedback,{profile:native?.profile?.status,history:native?.historyStatus,historyCount:s.history.length,
+    buddy:native?.buddy?.sessionStatus,message:buddyMessage||
+      (native?.status?.startsWith('Session ended after')?native.status:null)||native?.notice||
+      (native?.marshall?.status?.includes('saved on this iPhone')?native.marshall.status:null)}),
+  deleteDay&&h(DeleteSessionPrompt,{day:deleteDay,onClose:()=>setDeleteDay(null),onDelete:()=>{
+    nativeCommand('deleteSavedSession',deleteDay.id);setDeleteDay(null);
+  }}),
   nativeUI&&native?.buddy?.roster?.receipt&&h(BuddyReceipt,{key:native.buddy.roster.receipt.incident,buddy:native.buddy}),
-  continueDay&&h(SameDaySessionChoice,{day:continueDay,onClose:()=>setContinueDay(null),
+  canContinueAtResort(continueDay,native?.startResort)&&h(SameDaySessionChoice,{
+    day:continueDay,onClose:()=>setContinueDay(null),
     onChoose:id=>{resumeId.current=id;setContinueDay(null);setPickBuddies(true)}}),
   pickBuddies&&(nativeUI?h(NativeStartPicker,{native,onStart:startWithBuddies,onClose:()=>setPickBuddies(false)}):
     h(BuddyPicker,{profileId,onStart:startWithBuddies,onClose:()=>setPickBuddies(false)})),

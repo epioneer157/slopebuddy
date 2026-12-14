@@ -270,6 +270,7 @@ struct HeadshotEditor: View {
     @State private var picker: PhotosPickerItem?
     @State private var selectionStatus = ""
     @State private var confirmGeneration = false
+    @State private var showDeliveryToast = false
 
     var body: some View {
         NavigationStack {
@@ -284,10 +285,24 @@ struct HeadshotEditor: View {
                     .frame(maxWidth: .infinity)
                 }
                 .onChange(of: store.deliveryRevision) {
-                    if !store.images.isEmpty { scroll.scrollTo("avatar-gallery", anchor: .top) }
+                    if !store.images.isEmpty {
+                        scroll.scrollTo("avatar-gallery", anchor: .top)
+                        showDeliveryToast = true
+                    }
                 }
             }
-            .background(Color.white)
+            .background(Color(red: 0.92, green: 0.95, blue: 0.98))
+            .overlay(alignment: .bottom) {
+                if showDeliveryToast {
+                    HeadshotToast(message: store.status)
+                        .padding(16)
+                        .task(id: store.deliveryRevision) {
+                            try? await Task.sleep(for: .seconds(5))
+                            if !Task.isCancelled { showDeliveryToast = false }
+                        }
+                        .onTapGesture { showDeliveryToast = false }
+                }
+            }
             .navigationTitle("Avatar gallery")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -334,7 +349,7 @@ struct HeadshotEditor: View {
                     }
                 }
             }
-            if !selectionStatus.isEmpty { Text(selectionStatus).font(.footnote).foregroundStyle(.secondary) }
+            if !selectionStatus.isEmpty { HeadshotToast(message: selectionStatus) }
         }
     }
 
@@ -417,11 +432,31 @@ struct HeadshotEditor: View {
             } else if store.busy {
                 ProgressView().accessibilityLabel("Working")
             }
-            if !store.status.isEmpty {
-                Text(store.status).font(.footnote).foregroundStyle(.secondary)
+            if !store.status.isEmpty, !store.generating, !store.status.hasPrefix("Your four headshots are ready.") {
+                HeadshotToast(message: store.status)
             }
         }
+        .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.white, in: RoundedRectangle(cornerRadius: 16))
+    }
+}
+
+private struct HeadshotToast: View {
+    let message: String
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Text("🍞").font(.title2).accessibilityHidden(true)
+            Text(message).font(.footnote.weight(.semibold))
+                .foregroundStyle(Color(red: 0.09, green: 0.16, blue: 0.27))
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(12)
+        .background(Color(red: 1, green: 0.98, blue: 0.93), in: RoundedRectangle(cornerRadius: 15))
+        .overlay(RoundedRectangle(cornerRadius: 15).strokeBorder(Color(red: 0.15, green: 0.22, blue: 0.34), lineWidth: 2))
+        .shadow(color: Color(red: 0.65, green: 0.72, blue: 0.81), radius: 0, x: 0, y: 3)
+        .accessibilityAddTraits(.updatesFrequently)
     }
 }
 

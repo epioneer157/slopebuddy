@@ -141,7 +141,6 @@ function NativeBuddies({native,active}) {
     h(LiveSessionList,{rooms:buddy.roster?.liveSessions||[],
       eligible:room=>room.resort===(native?.session?.match?.key||native?.session?.match?.name)&&!buddy.sharing,
       onJoin:active?id=>nativeCommand('joinLiveSession',id):null}),
-    buddy.sessionStatus&&h('p',{role:'status'},buddy.sessionStatus),
     buddy.pendingCode&&h('section',{className:'panel buddy-invitations'},h('h3',null,'Invitation'),
       buddy.inviter?h(React.Fragment,null,h('p',null,buddy.inviter+' invited you to SlopeBuddy.'),
         h('button',{onClick:()=>nativeCommand('accept')},'Accept'),
@@ -166,8 +165,7 @@ function ActiveRunBuddies({native,onClose}) {
       onJoin:room=>nativeCommand('joinLiveSession',room)}),
     buddy.sharing&&h(React.Fragment,null,h(BuddySafetyControls,{buddy}),
       h('button',{className:'full',onClick:()=>nativeCommand('sharing','no')},'Stop sharing my location')),
-    !rooms.length&&h('p',null,'Invited live sessions will appear here.'),
-    buddy.sessionStatus&&h('p',{role:'status'},buddy.sessionStatus));
+    !rooms.length&&h('p',null,'Invited live sessions will appear here.'));
 }
 
 function BuddyQR({code}) {
@@ -205,10 +203,10 @@ function BuddyMessageDialog({title,onClose,children}) {
   const dialog=React.useRef(null);
   const titleID=React.useId();
   React.useLayoutEffect(()=>{dialog.current.showModal()},[]);
-  return h('dialog',{className:'buddy-picker buddy-message-dialog',ref:dialog,'aria-labelledby':titleID,
+  return h('dialog',{className:'buddy-picker buddy-message-dialog toast-dialog',ref:dialog,'aria-labelledby':titleID,
     onClose,onCancel:onClose?undefined:event=>event.preventDefault()},
     onClose&&h(CloseButton,{className:'buddy-picker-close',label:'Close message',onClick:()=>dialog.current.close()}),
-    h('h2',{id:titleID},title),children);
+    h('div',{className:'toast-dialog-heading'},h(ToastMascot),h('h2',{id:titleID},title)),children);
 }
 
 function BuddyReceipt({buddy}) {
@@ -222,7 +220,7 @@ function BuddyReceipt({buddy}) {
 function BuddyFoundPrompt({member,buddy,onClose}) {
   const current=buddy.roster.skiers.find(skier=>skier.id===member.id&&skier.incident===member.incident);
   if(current?.foundBy)return h(BuddyMessageDialog,{title:'Found You',onClose},
-    h('p',null,'Alert acknowledged by '+current.foundBy+'.'));
+    h(FeedbackCard,{text:'Alert acknowledged by '+current.foundBy+'.'}));
   return h(BuddyMessageDialog,{title:'Found You',onClose},
     h('p',null,'Send '+member.name+' a message that you found them and help is on the way.'),
     h('button',{className:'hot full',disabled:!current||buddy.busy,
@@ -297,8 +295,7 @@ function NativeProfile({native}) {
         h(BuddyAvatar,{name:name||' ',photo:profile.photo||profile.facebookPhoto}),
         h('button',{type:'button',className:'profile-camera',onClick:()=>setPhotoSources(true)},icon('camera'),'Change Picture')),
       h('label',{className:'buddy-native-field'},'My name',h('input',{value:name,required:true,maxLength:40,onChange:e=>setName(e.target.value)})),
-      h('button',{type:'submit',className:'hot full',disabled:!name.trim()},'Save profile'),
-      profile.status&&h('p',{role:'status'},profile.status)),
+      h('button',{type:'submit',className:'hot full',disabled:!name.trim()},'Save profile')),
     h('button',{type:'button',className:'full',onClick:()=>nativeCommand('profileHeadshots')},'Avatar gallery'),
     photoSources&&h(BuddyMessageDialog,{title:'Change profile photo',onClose:closeSources},
       h('div',{className:'buddy-picker-actions'},

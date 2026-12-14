@@ -60,6 +60,7 @@ struct PrototypeView: UIViewRepresentable {
         private var showingInvitation = false
         private var qrCode: String?
         private var profileStatus = ""
+        private var appNotice = ""
         private var scanName = ""
         private var qrStatus = ""
         private let photoURL = URL.applicationSupportDirectory.appending(path: "SlopeBuddy-Profile.jpg")
@@ -173,6 +174,7 @@ struct PrototypeView: UIViewRepresentable {
                 session: recorder.session.map(Day.init),
                 history: recorder.history.map(Day.init),
                 historyStatus: recorder.historyStatus,
+                notice: appNotice,
                 continuableSession: recorder.continuableSession.map(Day.init),
                 startResort: recorder.startResort,
                 profile: NativeProfileData(name: profileName, photo: localPhoto, facebookPhoto: facebookPhoto, status: profileStatus),
@@ -214,13 +216,15 @@ struct PrototypeView: UIViewRepresentable {
                     else if !invitees.isEmpty { connectLiveSession(UUID(), invitees: invitees) }
                 } else if recorder.startResort == nil {
                     showResortRequired()
+                } else if id != nil {
+                    appNotice = recorder.recordingStatus
                 }
             case "refreshResort": recorder.refreshResortIfAuthorized()
             case "configureLocalResort": configureLocalResort()
             case "joinLiveSession":
                 if let room = UUID(uuidString: text) { connectLiveSession(room, invitees: nil) }
             case "deleteSavedSession":
-                if let id = UUID(uuidString: text) { confirmSessionDeletion(id) }
+                if let id = UUID(uuidString: text) { recorder.deleteSession(id) }
             case "profileSave":
                 saveProfile(name: text, facebook: body["facebookPhoto"] as? String ?? "",
                             useFacebook: body["useFacebook"] as? Bool ?? false)
@@ -286,23 +290,6 @@ struct PrototypeView: UIViewRepresentable {
             default: break
             }
             scheduleSnapshot()
-        }
-
-        private func confirmSessionDeletion(_ id: UUID) {
-            guard let day = recorder.history.first(where: { $0.id == id }),
-                  recorder.session?.id != id,
-                  let presenter = webView?.window?.rootViewController,
-                  presenter.presentedViewController == nil else { return }
-            let date = (day.endedAt ?? day.startedAt).formatted(date: .abbreviated, time: .shortened)
-            let name = day.resort?.name ?? "Ski session"
-            let alert = UIAlertController(title: "Delete session?",
-                message: "\(name) · \(date)\n\nThis permanently removes the session, its runs, and its GPS track from this iPhone.",
-                preferredStyle: .alert)
-            alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-            alert.addAction(UIAlertAction(title: "Delete Session", style: .destructive) { [weak self] _ in
-                self?.recorder.deleteSession(id)
-            })
-            presenter.present(alert, animated: true)
         }
 
         private func makeQR(_ text: String) {
@@ -443,15 +430,8 @@ struct PrototypeView: UIViewRepresentable {
         private func captureMarshallLandmark(_ point: Recorder.MarshallLandmark) {
             recorder.onMarshallAlignmentResult = { [weak self] message in
                 self?.recorder.onMarshallAlignmentResult = nil
-                Task { @MainActor [weak self] in
-                    // Allow the setup alert to dismiss before showing the capture result.
-                    try? await Task.sleep(for: .milliseconds(400))
-                    guard let presenter = self?.webView?.window?.rootViewController,
-                          presenter.presentedViewController == nil else { return }
-                    let result = UIAlertController(title: "Driveway alignment", message: message, preferredStyle: .alert)
-                    result.addAction(UIAlertAction(title: "OK", style: .default))
-                    presenter.present(result, animated: true)
-                }
+                self?.appNotice = message
+                self?.scheduleSnapshot()
             }
             recorder.setMarshallLandmark(point)
         }
@@ -688,6 +668,7 @@ private struct Snapshot: Encodable {
     let session: Day?
     let history: [Day]
     let historyStatus: String
+    let notice: String
     let continuableSession: Day?
     let startResort: Resort?
     let profile: NativeProfileData

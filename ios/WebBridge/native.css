@@ -84,7 +84,7 @@ html:has(.panorama-expanded) { overflow:hidden; }
 .session-run-details > span { white-space:normal; }
 .session-run-details button { font:inherit;font-weight:700;color:#092942;background:transparent;padding:5px 0;text-align:left; }
 .session-run-details[data-selected="true"] { background:#d1eafa; }
-.run-grid-header { color:#264861;font-weight:700; }
+.run-grid-header { color:#264861;font-weight:750;background:#e6eff8; }
 .native-buddies { padding-bottom:64px; }
 .buddy-add-circle {
   position:fixed; z-index:4; bottom:calc(70px + env(safe-area-inset-bottom));
@@ -99,8 +99,8 @@ html:has(.panorama-expanded) { overflow:hidden; }
 .buddy-avatar { display:grid;place-items:center;border-radius:50%;background:#d9dfe3;color:#263747;object-fit:cover;width:42px;height:42px;flex:0 0 42px; }
 .native-profile-card { background:#fff; }
 .profile-avatar-editor {
-  display:grid;justify-items:center;gap:2px;margin:-12px -12px 16px;padding-top:24px;
-  border-radius:13px 13px 0 0;background:linear-gradient(var(--orange) 100px,transparent 100px);
+  display:grid;justify-items:center;gap:2px;margin:-12px -12px 16px;padding-top:22px;
+  border-radius:14px 14px 0 0;background:linear-gradient(#e5eef9 105px,transparent 105px);
 }
 .profile-avatar-editor .buddy-avatar {
   width:152px;height:152px;border:5px solid #fff;font-size:3rem;font-weight:700;
@@ -114,7 +114,7 @@ html:has(.panorama-expanded) { overflow:hidden; }
 .buddy-add-sheet[open] { margin:auto auto 0;border-radius:18px 18px 0 0;bottom:0;top:auto;width:min(100%,500px);animation:buddy-slide .2s ease-out; }
 @keyframes buddy-slide { from {transform:translateY(100%)} to {transform:translateY(0)} }
 
-.delete-saved-session { margin-top:16px;min-height:44px;background:none;color:#aa2631;border:1px solid currentColor; }
+.delete-saved-session { margin-top:10px;min-height:44px;padding-inline:2px;background:transparent;color:#a32431;font-size:.8rem;text-decoration:underline; }
 
 .native-buddies .buddy-group .buddy-remove {
   position: relative;
@@ -142,7 +142,7 @@ html:has(.panorama-expanded) { overflow:hidden; }
 .buddy-checklist input { width: 20px; height: 20px; accent-color: var(--orange); flex: none; }
 .buddy-checklist .buddy-avatar { width: 32px; height: 32px; flex-basis: 32px; }
 .live-session-list { margin: 10px 0 14px; }
-.live-session-row { justify-content: space-between; padding: 8px 0; border-top: 1px solid #8dabbe55; }
+.live-session-row { justify-content: space-between; padding: 8px; margin-bottom:6px; border: 1px solid var(--card-border); border-radius:10px; background:var(--card); }
 .live-session-row small { display: block; margin-top: 3px; }
 .live-session-row button { flex-shrink: 0; font-size: .84rem; }
 .runs-tabs { display: flex; gap: 6px; margin: 0 0 14px; }
@@ -168,10 +168,11 @@ html:has(.panorama-expanded) { overflow:hidden; }
     justify-content: flex-start;
     gap: 8px;
     border-top: 0;
-    border-right: 1px solid #3481af;
+    border-right: 1px solid var(--card-border);
   }
   .native-shell .nav button { flex: none; min-height: 66px; font-size: .88rem; }
-  .native-shell .nav button[aria-current="page"] { background: #174b68; }
+  .native-shell .nav button[aria-current="page"] { background: #fff3e6; }
+  .native-shell .feedback-stack { bottom: 22px; }
   .native-shell.app-shell main { padding: 0 clamp(20px, 4vw, 56px) 40px; }
   .native-shell .welcome { display: grid; grid-template-columns: 1fr 1fr; align-items: stretch; min-height: 100dvh; }
   .native-shell .welcome-artwork img { height: 100%; min-height: 460px; object-fit: cover; }
