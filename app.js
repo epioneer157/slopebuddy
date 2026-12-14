@@ -222,6 +222,7 @@ function ResortRuns({resort,day,detected=false,buddies,nativeMap,historyPlayback
     return h('section',{className:'sugar-demo'},
       !embedded&&!nativeMap?.findBuddies&&title('Trail Map & Runs',resort.name),
       !embedded&&day&&h('p',{className:'history-detail-date'},historyDate(day)),
+    !embedded&&day&&h(RunMetrics,metricsForSession(day)),
       h(SugarPanorama,{resort:beech?'beech':'sugar',segments,fix:nativeMap?.sessionId?nativeMap.coordinate:null,
         sourceId:day?.id||nativeMap?.sessionId||selected||'overview',buddies:nativeMap?.buddies,
         revision:nativeMap?.mapRevision,example:!!nativeMap?.example&&!historyPlayback,historyPlayback,allowSample:!day&&!nativeMap?.sessionId&&!nativeMap?.findBuddies}),
@@ -263,6 +264,7 @@ function ResortRuns({resort,day,detected=false,buddies,nativeMap,historyPlayback
   return h('section',{className:'sugar-demo'},
     !embedded&&!nativeMap?.findBuddies&&title('Trail Map & Runs',resort.name+(detected?'':' · '+runs.length+' simulated runs')),
     !embedded&&day&&h('p',{className:'history-detail-date'},historyDate(day)),
+    !embedded&&day&&h(RunMetrics,metricsForSession(day)),
     !aligned&&h('div',{className:'map-toggle',role:'group','aria-label':'Map view'},
       ...[['official','Official Trail Map'],['terrain','Terrain Map']].filter(([key])=>key!=='official'||(resort.official&&!officialUnavailable)).map(([key,label])=>
         h('button',{key,onClick:()=>setView(key),'aria-pressed':view===key},label))),
@@ -384,6 +386,23 @@ function ResortLocationControls({lookup}) {
     messages[result.status]&&h('p',{className:'resort-location-status',role:'status'},messages[result.status]));
 }
 
+const sessionKey=day=>day.id||day.endedAt;
+
+function RunMetrics({days,runs,ft,mi}) {
+  return h('div',{className:'stats season-stats',role:'group','aria-label':'Ski metrics'},
+    tile('Ski days',days,'calendar'),tile('Runs',runs,'flag'),
+    tile('Vertical',Number.isFinite(ft)?Math.round(ft).toLocaleString()+' ft':'—','mountain'),
+    tile('Distance',Number.isFinite(mi)?mi.toFixed(2)+' mi':'—','route'));
+}
+
+function metricsForSession(day) {
+  if(day.example){
+    const runs=skiResorts[day.resort]?.runs||[];
+    return {days:1,runs:runs.length,mi:runs.reduce((distance,run)=>distance+(parseFloat(run.distance)||0),0)};
+  }
+  return {days:1,runs:day.runs?.length||0,ft:day.ft,mi:day.mi};
+}
+
 function historyDate(day) {
   if(!day.endedAt)return day.date||'Date unavailable';
   const timeZone=day.resort?'America/New_York':undefined;
@@ -438,7 +457,7 @@ if(a.type==='end'){
   finish(d);d.speed=0;n.active=false;n.auto=false;n.paused=false;
   const endedAt=Date.now();
   n.history.unshift({...copy(d),endedAt,date:new Date(endedAt).toLocaleString()});
-  n.tab='Summary';note('Session saved');
+  n.tab='RunsDay';n.selected=sessionKey(n.history[0]);note('Session saved');
 }
 if(a.type==='set'){n[a.key]=a.value;if(a.key==='phase')n.auto=false}
 if(a.type==='buddyParty')n.d.buddyPartyId=a.id;
@@ -642,6 +661,7 @@ function SessionRuns({day,native,active=false}) {
   const headers=['Runs','Distance','Top Speed','Average Speed','Vertical','Time'];
   return h('section',{className:'sugar-demo'},
     title(resort?.name||(day.movementMode?'Marshall Hills':day.match?.name)||'Ski Session',active?'In progress':historyDate(day)),
+    h(RunMetrics,metricsForSession(day)),
     day.movementMode?h(MarshallResortMap,{track:day.track,focused:selected,native,active}):
     hasPanorama&&covered!==false?h(SugarPanorama,{resort:day.resort,segments,focusedSegments:focused,sourceId:day.id||day.resort,
       buddiesControl:active,onBuddies:()=>setShowBuddies(true),onTrackCoverage:setCovered,
@@ -719,7 +739,8 @@ function SkiApp({profileId,changeProfile}){
     if(nativeUI){
       if(action.type==='end'||action.type==='start'||(action.type==='set'&&action.key==='paused')){
         window.slopeNative(action.type==='set'?'pause':action.type,undefined,action.type==='start'?{resumeId:action.resumeId,invitees:action.invitees,room:action.room}:undefined);
-        const tab=action.type==='end'?'Summary':action.tab;
+        // Open the saved detail only after the recorder confirms which session ended.
+        const tab=action.type==='end'?null:action.tab;
         if(tab){
           current.current={...current.current,tab,selected:null};
           setState(current.current);
@@ -748,11 +769,15 @@ function SkiApp({profileId,changeProfile}){
     window.slopeReceive=value=>{
       const previous=current.current;
       const data=value.session||value.history[0]||fresh();
-      const removed=previous.tab==='RunsDay'&&previous.history.some(day=>day.id===previous.selected)&&!value.history.some(day=>day.id===previous.selected);
-      const tab=value.buddy?.openInvitation?'Buddies':previous.active&&!value.session&&value.status?.startsWith('Session ended')?'Summary':removed?'Runs':previous.tab;
-      if(value.buddy?.openInvitation)window.slopeNative('handleInvitation');
+      const finished=previous.active&&!value.session?value.history.find(day=>sessionKey(day)===sessionKey(previous.d)):null;
+      const removed=previous.tab==='RunsDay'&&previous.history.some(day=>sessionKey(day)===previous.selected)&&
+        !value.history.some(day=>sessionKey(day)===previous.selected);
+      const invitation=value.buddy?.openInvitation;
+      if(invitation)window.slopeNative('handleInvitation');
+      const tab=invitation?'Buddies':finished?'RunsDay':removed?'Runs':previous.tab;
       current.current={...previous,active:!!value.session,paused:value.paused,owner:'Phone',
-        d:data,p:data,tab,history:value.history,selected:removed?null:previous.selected};
+        d:data,p:data,tab,history:value.history,selected:finished?sessionKey(finished):removed?null:previous.selected};
+      if(finished&&!invitation)window.scrollTo(0,0);
       setNative(value);
       setState(current.current);
     };
@@ -859,7 +884,6 @@ function SkiApp({profileId,changeProfile}){
 const welcome=s.open&&!s.active&&s.tab==='Session';
 const savedDays=s.history.filter(day=>!native?.session?.id||day.id!==native.session.id);
 const historyDays=[...savedDays,...sampleSkiDays.filter(day=>['sugar','beech'].includes(day.resort)).map(day=>({...day,example:true}))];
-const sessionKey=day=>day.id||day.endedAt;
 const invitations=parties.filter(party=>party.members.some(member=>member.id===profileId&&member.status==='pending'));
 const joinedParty=parties.find(party=>party.members.some(member=>member.id===profileId&&member.status==='accepted'));
 const buddyGroup=ownParty?.members.length?ownParty:joinedParty||ownParty;
@@ -868,13 +892,6 @@ if(s.tab==='Simulator')v=h('div',null,h('h2',null,'Developer Tools'),h('div',{cl
   v=nativeUI?h(NativeBuddies,{native,active:s.active}):
     h(BuddiesScreen,{profileId,ownParty,joinedParty,active:s.active,invitations,buddies,
     onReply:respond,onEdit:editBuddies,onFind:()=>{set('tab','Runs');window.scrollTo(0,0)}});
-}else if(s.tab==='Summary'){
-  v=h('div',null,title('Session Summary',d.endedAt?historyDate(d):d.date),stats(d),
-    d.endedAt&&b('View session in Runs',()=>{
-      dispatch({type:'history',session:sessionKey(d)});
-      window.scrollTo(0,0);
-    },'hot full'),
-    b('Back to Home',()=>set('tab','Session'),'full'));
 }else if(s.tab==='RunsDay'||(s.tab==='Runs'&&s.active&&!runsHistory)){
   const active=s.tab==='Runs'||(s.selected==='active'&&s.active);
   const day=active?native?.session||s.d:historyDays.find(entry=>sessionKey(entry)===s.selected);
@@ -889,10 +906,7 @@ if(s.tab==='Simulator')v=h('div',null,h('h2',null,'Developer Tools'),h('div',{cl
   }),{runs:0,mi:0,ft:0});
   const days=new Set(savedDays.filter(day=>day.mode!=='demo'&&day.endedAt).map(day=>toSkiDate(day.endedAt)));
   v=h('div',null,title('Runs'),
-    h('div',{className:'stats season-stats'},
-      tile('Ski days',days.size,'calendar'),tile('Runs',total.runs,'flag'),
-      tile('Vertical',Math.round(total.ft).toLocaleString()+' ft','mountain'),
-      tile('Distance',total.mi.toFixed(2)+' mi','route')),
+    h(RunMetrics,{days:days.size,...total}),
     native?.marshall?.watching&&h('p',{className:'resort-location-status',role:'status'},native.marshall.status),
     native?.historyStatus==='Session deleted.'&&h('p',{className:'resort-location-status',role:'status'},native.historyStatus),
     h('h3',null,'Sessions'),
