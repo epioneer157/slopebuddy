@@ -34,7 +34,7 @@ jobs:
           cleanup() {
             git restore -- worker.mjs friends.mjs
             npx --yes wrangler@4.173.1 deploy
-            npx --yes wrangler@4.173.1 secret delete HEADSHOT_DIAGNOSTIC_TOKEN --force || true
+            printf "y\n" | npx --yes wrangler@4.173.1 secret delete HEADSHOT_DIAGNOSTIC_TOKEN || true
             rm -f "$RUNNER_TEMP/headshot-secrets.json"
           }
           trap cleanup EXIT
@@ -51,8 +51,8 @@ jobs:
           worker.write_text(w)
           friends = Path("friends.mjs")
           w = friends.read_text().replace('    const action=new URL(request.url).pathname.split("/")[2];','''    if (new URL(request.url).pathname === "/headshot-connection-probe") {
-                if (!this.env.HEADSHOT_DIAGNOSTIC_TOKEN || request.headers.get("Authorization") !== "Bearer " + this.env.HEADSHOT_DIAGNOSTIC_TOKEN) return fail(404);
-                const secret = this.env.OPENAI_API_KEY?.trim();
+                if (!this.headshots.env.HEADSHOT_DIAGNOSTIC_TOKEN || request.headers.get("Authorization") !== "Bearer " + this.headshots.env.HEADSHOT_DIAGNOSTIC_TOKEN) return fail(404);
+                const secret = this.headshots.env.OPENAI_API_KEY?.trim();
                 if (!secret) return json({keyConfigured:false});
                 const headers = {Authorization:"Bearer "+secret,"Content-Type":"application/json"};
                 const model = "gpt-image-2.6-flare";
