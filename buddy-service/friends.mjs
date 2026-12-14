@@ -74,9 +74,15 @@ export class SkiFriends {
     const id=me.id;
     if(action==="status")return json(this.snapshot(me));
     if(action.startsWith("headshot"))return this.headshots.handle(action,id,body);
-    if(action==="session-start"||action==="session-join"||action==="session-end"){
+    if(action==="resort-presence"){
+      const status=this.sessions.setResort(id,body.resort ?? null);
+      return status===200?json(this.snapshot(me)):fail(status);
+    }
+    if(["session-start","session-join","session-end","session-invite","session-remove"].includes(action)){
       const status=action==="session-start"?this.sessions.start(id,body):
         action==="session-join"?this.sessions.join(id,body):
+        action==="session-invite"?this.sessions.invite(id,body):
+        action==="session-remove"?this.sessions.remove(id,body):
         this.sessions.end(id,body.group);
       return status===200?json(this.snapshot(me)):fail(status);
     }
@@ -215,7 +221,7 @@ export class SkiFriends {
         .filter(member=>this.canJoin(member.id,host))
         .map(({id,name,time,latitude,longitude,accuracy,speed,elevation,safety,incident,foundBy})=>
           ({id,name,status:"accepted",safety:safety||"ok",incident,foundBy,location:{time,latitude,longitude,accuracy,speed,elevation}})):[];
-    return {name:me.name,facebookPhoto:this.rows("SELECT url FROM profile_photos WHERE id=?",id)[0]?.url,groups,skiers,liveSessions:this.sessions.listFor(id),safety:host&&own?this.rows("SELECT status FROM ski_safety WHERE id=? AND host=?",id,host)[0]?.status||"ok":"ok",receipt,members:[
+    return {selfID:id,nearby:this.sessions.nearby(id),name:me.name,facebookPhoto:this.rows("SELECT url FROM profile_photos WHERE id=?",id)[0]?.url,groups,skiers,liveSessions:this.sessions.listFor(id),safety:host&&own?this.rows("SELECT status FROM ski_safety WHERE id=? AND host=?",id,host)[0]?.status||"ok":"ok",receipt,members:[
       ...list.map(({id,name,facebookPhoto,avatar})=>({id,name,facebookPhoto,avatar,status:"accepted",location:null})),
       ...this.rows("SELECT id,name,'invited' AS status FROM invites WHERE sender=? AND expires>?",id,now())
     ]};

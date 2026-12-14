@@ -3,6 +3,7 @@ const validID = value => typeof value === "string" && uuid.test(value);
 const now = () => Date.now() / 1000;
 const liveDuration = 16 * 3600;
 const locationAge = 90;
+const resortPresenceAge = 90;
 
 export class BuddySessions {
   constructor(storage) {
@@ -10,6 +11,7 @@ export class BuddySessions {
     this.sql = storage.sql;
     this.sql.exec("CREATE TABLE IF NOT EXISTS buddy_sessions(id TEXT PRIMARY KEY, owner TEXT NOT NULL, resort TEXT NOT NULL, name TEXT NOT NULL, started REAL NOT NULL, ended REAL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS buddy_session_members(session TEXT, id TEXT, accepted INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(session,id))");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS resort_presence(id TEXT PRIMARY KEY, resort TEXT NOT NULL, time REAL NOT NULL)");
     this.sql.exec("CREATE INDEX IF NOT EXISTS buddy_session_members_id ON buddy_session_members(id)");
   }
 
@@ -32,6 +34,23 @@ export class BuddySessions {
     ).length > 0;
   }
 
+  setResort(id, resort) {
+    if (resort === null) {
+      this.sql.exec("DELETE FROM resort_presence WHERE id=?", id);
+    } else if (typeof resort === "string" && resort.length > 0 && resort.length <= 150) {
+      this.sql.exec("INSERT OR REPLACE INTO resort_presence VALUES (?,?,?)", id, resort, now());
+    } else return 400;
+    this.sql.exec("DELETE FROM resort_presence WHERE time<=?", now()-resortPresenceAge);
+    return 200;
+  }
+
+  nearby(id) {
+    return this.rows(`SELECT other.id FROM resort_presence mine JOIN resort_presence other ON mine.resort=other.resort
+      JOIN friends f ON (f.a=mine.id AND f.b=other.id) OR (f.b=mine.id AND f.a=other.id)
+      WHERE mine.id=? AND mine.time>? AND other.time>?`, id, now()-resortPresenceAge, now()-resortPresenceAge)
+      .map(person => person.id);
+  }
+
   listFor(id) {
     return this.rows(`SELECT s.id,s.resort,s.name,p.name AS host,m.accepted,s.owner
       FROM buddy_sessions s JOIN profiles p ON p.id=s.owner
@@ -40,7 +59,15 @@ export class BuddySessions {
       ORDER BY s.started DESC`, id, now()-liveDuration, id, id)
       .filter(room => room.owner === id || this.areFriends(id, room.owner))
       .map(({id: room,resort,name,host,accepted,owner}) => ({
-        id: room, resort, name, host, joined: owner === id || Boolean(accepted),
+        id: room, resort, name, host, owner, mine: owner === id,
+        participants: [
+          {id: owner, name: host, joined: true},
+          ...this.rows(`SELECT m.id,p.name,m.accepted FROM buddy_session_members m
+            JOIN profiles p ON p.id=m.id WHERE m.session=? ORDER BY p.name`, room)
+            .filter(person => this.areFriends(owner, person.id))
+            .map(person => ({id: person.id, name: person.name, joined: Boolean(person.accepted)})),
+        ],
+        joined: owner === id || Boolean(accepted),
         sharing: this.rows(`SELECT p.id,p.name FROM active_groups a JOIN locations l ON l.id=a.id
           JOIN profiles p ON p.id=a.id WHERE a.host=? AND l.time>? ORDER BY p.name`,room,now()-locationAge)
           .filter(person => this.canJoin(person.id,room)).map(person => person.name),
@@ -57,6 +84,34 @@ export class BuddySessions {
       for (const recipient of recipients) this.sql.exec("INSERT INTO buddy_session_members VALUES (?,?,0)",group,recipient);
       return 200;
     });
+  }
+
+  invite(id, {group, recipients}) {
+    if (!validID(group) || !this.allowedRecipients(id, recipients)) return 400;
+    if (this.active(group)?.owner !== id) return 403;
+    return this.storage.transactionSync(() => {
+      const count = this.rows("SELECT COUNT(*) AS total FROM buddy_session_members WHERE session=?", group)[0].total;
+      const existing = new Set(this.rows("SELECT id FROM buddy_session_members WHERE session=?", group).map(person => person.id));
+      const added = recipients.filter(person => !existing.has(person));
+      if (count + added.length > 50) return 400;
+      for (const recipient of added) this.sql.exec("INSERT INTO buddy_session_members VALUES (?,?,0)", group, recipient);
+      return 200;
+    });
+  }
+
+  remove(id, {group, id: recipient}) {
+    if (!validID(group) || !validID(recipient)) return 400;
+    const room = this.active(group);
+    if (!room || recipient === room.owner || (recipient !== id && room.owner !== id)) return 403;
+    this.storage.transactionSync(() => {
+      this.sql.exec("DELETE FROM buddy_session_members WHERE session=? AND id=?", group, recipient);
+      if (this.rows("SELECT 1 FROM active_groups WHERE host=? AND id=?", group, recipient).length) {
+        this.sql.exec("DELETE FROM locations WHERE id=?", recipient);
+        this.sql.exec("DELETE FROM location_metrics WHERE id=?", recipient);
+        this.sql.exec("DELETE FROM active_groups WHERE host=? AND id=?", group, recipient);
+      }
+    });
+    return 200;
   }
 
   join(id, {group, resort}) {

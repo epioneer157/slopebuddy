@@ -154,3 +154,16 @@ html.standalone-expanded { overflow:hidden; }
 #map-people i { width:11px;height:11px; border-radius:50%;background:var(--person); }
 #map-people form { display:inline; }
 .map-buddies[hidden] { display:none; }
+
+.map-buddies[aria-pressed="true"] { background:#b64308; }
+.map-person-tag {
+  position:absolute; z-index:3; width:44px; height:44px; padding:0; border:0;
+  transform:translate(-50%,-50%); background:transparent; border-radius:50%;
+}
+.map-person-tag span {
+  position:absolute; left:50%; bottom:calc(50% + 12px);
+  transform:translateX(calc(-50% + var(--tag-shift, 0px)));
+  max-width:140px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  padding:3px 7px; border-radius:5px; background:#000; color:#fff; font:750 13px/1.3 system-ui,sans-serif;
+}
+.map-person-tag:not(button) { pointer-events:none; }

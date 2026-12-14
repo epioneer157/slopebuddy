@@ -24,6 +24,8 @@ class SugarSessionTrack {
     this.pointCount = 0;
     this.drawableCount = 0;
     this.buddies=[];
+    this.labels=new Map();
+    this.map=map;
     this.showBuddies=false;
     this.demoStart=null;
     this.focusedSegments=null;
@@ -98,8 +100,10 @@ class SugarSessionTrack {
     if(!example)this.demoStart=null;
     this.example=example;
     this.position=example?this.demoPosition:this.point(message.location);
-    this.buddies=(message.buddies||[]).map(({name,longitude,latitude,safety})=>({
-      name,point:this.point([longitude,latitude]),safety,
+    this.ownName=message.ownName||'You';
+    this.ownStatus=message.ownStatus;
+    this.buddies=(message.buddies||[]).map(({id,name,longitude,latitude,safety,actionable})=>({
+      id,name,point:this.point([longitude,latitude]),safety,actionable,
     })).filter(buddy=>buddy.point);
     this.describe();
     if(sugarSessionView&&message.additions.some(segment=>segment.points.length>1)){
@@ -146,13 +150,14 @@ class SugarSessionTrack {
   }
 
   pins(now=performance.now()) {
-    const position=this.position?[{name:this.example?'You':'',point:this.position,own:true}]:[];
+    const position=this.position?[{id:'self',name:this.example?'You':this.ownName,point:this.position,
+      own:true,safety:this.ownStatus,actionable:!this.example}]:[];
     if(!this.example)return [...position,...(this.showBuddies?this.buddies:[])];
     const course=this.demoCourse, start=this.demoStart;
     const elapsed=Math.max(0,now-start)/1000;
     const run=(lead,duration)=>Math.min(1,((elapsed+lead)%(duration+2.5))/duration);
-    return [...position,{name:'Alex',point:this.onCourse(run(6,25),course)},
-      {name:'Sam',point:this.onCourse(run(1,30),course)}].filter(pin=>pin.point);
+    return [...position,{id:'alex',name:'Alex',point:this.onCourse(run(6,25),course)},
+      {id:'sam',name:'Sam',point:this.onCourse(run(1,30),course)}].filter(pin=>pin.point);
   }
 
   draw(camera, width, height, now=performance.now()) {
@@ -207,10 +212,12 @@ class SugarSessionTrack {
     }
     ctx.globalAlpha=1;
 
-    for(const [index,{name,point,own,safety}] of this.pins(now).entries()){
+    const drawnLabels=new Set();
+    for(const [index,pin] of this.pins(now).entries()){
+      const {id,point,own,safety}=pin;
       const [x,y]=project(point);
       const phase=(now/1550+index*.22)%1;
-      const color=own?'#0875d0':safety==='emergency'?'#d91932':safety==='hurt'?'#e35900':'#14834a';
+      const color=safety==='emergency'?'#d91932':safety==='hurt'?'#e35900':own?'#0875d0':'#14834a';
       ctx.beginPath();
       ctx.arc(x,y,11+12*phase,0,2*Math.PI);
       ctx.globalAlpha=.38*(1-phase);
@@ -224,15 +231,39 @@ class SugarSessionTrack {
       ctx.strokeStyle='#fff';
       ctx.lineWidth=3;
       ctx.stroke();
-      if(name){
-        ctx.font='750 13px system-ui,sans-serif';
-        ctx.textBaseline='middle';
-        ctx.strokeStyle='#fff';
-        ctx.lineWidth=3.5;
-        ctx.strokeText(name,x+12,y);
-        ctx.fillStyle='#102d43';
-        ctx.fillText(name,x+12,y);
+      if((this.showBuddies||this.example)&&x>=0&&x<=width&&y>=0&&y<=height){
+        this.placeLabel(pin,x,y,width);
+        drawnLabels.add(id);
       }
     }
+    for(const [id,node] of this.labels){
+      if(!drawnLabels.has(id)){
+        node.remove();
+        this.labels.delete(id);
+      }
+    }
+  }
+
+  placeLabel(pin,x,y,width) {
+    const tag=pin.actionable?'BUTTON':'DIV';
+    let node=this.labels.get(pin.id);
+    if(node?.tagName!==tag){
+      node?.remove();
+      node=document.createElement(tag);
+      node.className='map-person-tag';
+      if(pin.actionable){
+        node.type='button';
+        node.addEventListener('click',()=>{
+          window.parent.postMessage({type:pin.own?'slope-map-own':'slope-map-buddy',id:pin.id},mapTargetOrigin);
+        });
+      }
+      node.append(document.createElement('span'));
+      this.map.append(node);
+      this.labels.set(pin.id,node);
+    }
+    if(node.firstChild.textContent!==pin.name)node.firstChild.textContent=pin.name;
+    node.style.left=x+'px';
+    node.style.top=y+'px';
+    node.style.setProperty('--tag-shift',Math.max(0,Math.min(width-140,x-70))+70-x+'px');
   }
 }

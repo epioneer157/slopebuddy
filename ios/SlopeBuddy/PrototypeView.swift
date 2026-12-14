@@ -75,6 +75,8 @@ struct PrototypeView: UIViewRepresentable {
         private let marshallModelURL = URL.applicationSupportDirectory.appending(path: "Marshall-Hills.usdz")
         private var marshallModelStatus = ""
         private var activeRoom: UUID?
+        private var connectingRoom = false
+        private var lastResortRefresh: Date = .distantPast
         private var sharing: Bool {
             guard let session = recorder.session, let room = session.buddySession,
                   buddies.selectedGroup == room.uuidString.lowercased() else { return false }
@@ -152,7 +154,14 @@ struct PrototypeView: UIViewRepresentable {
                 recorder.recoverWatchSessionsAutomatically()
                 refreshBuddyLocation()
             }
-            buddies.setForeground(active) { [weak self] in self?.refreshBuddyLocation() }
+            buddies.setForeground(active, resort: { [weak self] in self?.recorder.startResort?.id }) { [weak self] in
+                guard let self else { return }
+                self.refreshBuddyLocation()
+                if Date.now.timeIntervalSince(self.lastResortRefresh) >= 25 {
+                    self.lastResortRefresh = .now
+                    self.recorder.refreshResortIfAuthorized()
+                }
+            }
         }
 
         private func scheduleSnapshot() {
@@ -190,7 +199,7 @@ struct PrototypeView: UIViewRepresentable {
                     activity: buddies.activity, error: buddies.error, sharing: sharing,
                     sharedLocationTime: buddies.sharedLocationTime,
                     openInvitation: showingInvitation, qrCode: qrCode, qrStatus: qrStatus,
-                    sessionStatus: buddies.sessionStatus),
+                    sessionStatus: buddies.sessionStatus, sessionBusy: buddies.sessionBusy || connectingRoom),
                 officialMapDate: maps.result(for: .sugar)?.date, officialMapFailed: maps.failed == "sugar"
             )
             guard let bytes = try? encoder.encode(value), let json = String(data: bytes, encoding: .utf8) else { return }
@@ -223,6 +232,31 @@ struct PrototypeView: UIViewRepresentable {
             case "configureLocalResort": configureLocalResort()
             case "joinLiveSession":
                 if let room = UUID(uuidString: text) { connectLiveSession(room, invitees: nil) }
+            case "sendSessionInvites":
+                let requested = body["invitees"] as? [String] ?? []
+                let nearby = Set(buddies.roster?.nearby ?? [])
+                let invitees = Array(Set(requested).intersection(nearby)).sorted()
+                guard !invitees.isEmpty, recorder.session != nil,
+                      recorder.session?.resort?.id == recorder.startResort?.id else { return }
+                if let activeRoom {
+                    guard buddies.roster?.liveSessions?.contains(where: {
+                        $0.id == activeRoom.uuidString.lowercased() && $0.mine == true
+                    }) == true else { return }
+                    Task { await buddies.inviteToRoom(activeRoom, recipients: invitees) }
+                } else {
+                    connectLiveSession(UUID(), invitees: invitees)
+                }
+            case "acceptSessionInvite":
+                guard let room = UUID(uuidString: text), activeRoom == nil, !connectingRoom,
+                      let resort = recorder.startResort,
+                      buddies.roster?.liveSessions?.contains(where: { $0.id == text && $0.resort == resort.id && !$0.joined }) == true else { return }
+                if recorder.session != nil || recorder.start() {
+                    connectLiveSession(room, invitees: nil, openBuddies: true)
+                }
+            case "removeSessionInvite":
+                if let id = body["id"] as? String {
+                    Task { await buddies.removeFromRoom(text, id: id) }
+                }
             case "deleteSavedSession":
                 if let id = UUID(uuidString: text) { recorder.deleteSession(id) }
             case "profileSave":
@@ -312,9 +346,12 @@ struct PrototypeView: UIViewRepresentable {
             presenter.present(alert, animated: true)
         }
 
-        private func connectLiveSession(_ room: UUID, invitees: [String]?) {
-            guard activeRoom == nil, let session = recorder.session, let resort = session.resort else { return }
+        private func connectLiveSession(_ room: UUID, invitees: [String]?, openBuddies: Bool = false) {
+            guard activeRoom == nil, !connectingRoom, let session = recorder.session, let resort = session.resort else { return }
+            connectingRoom = true
+            scheduleSnapshot()
             Task {
+                defer { connectingRoom = false; scheduleSnapshot() }
                 guard await buddies.allowSharing(in: room, resort: resort, invitees: invitees) else { return }
                 guard recorder.session?.id == session.id, activeRoom == nil else {
                     if invitees != nil { buddies.endRoom(room) }
@@ -324,6 +361,7 @@ struct PrototypeView: UIViewRepresentable {
                 recorder.attachBuddySession(room)
                 buddies.select(room.uuidString.lowercased())
                 setSharing(true)
+                if openBuddies { webView?.evaluateJavaScript("window.slopeOpenBuddies?.()") }
                 scheduleSnapshot()
             }
         }
@@ -720,6 +758,7 @@ private struct BuddyState: Encodable {
     let qrCode: String?
     let qrStatus: String
     let sessionStatus: String
+    let sessionBusy: Bool
 }
 
 private struct Point: Encodable {

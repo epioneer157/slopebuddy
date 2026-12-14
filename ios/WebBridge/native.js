@@ -96,17 +96,32 @@ function AddBuddySheet({buddy,name,onClose}) {
 
 function NativeBuddies({native,active}) {
   const [adding,setAdding]=React.useState(false);
-  const [removing,setRemoving]=React.useState(null);
+  const [queued,setQueued]=React.useState([]);
   const [joinName,setJoinName]=React.useState('');
   const [avatars,setAvatars]=React.useState(()=>{
     try{return JSON.parse(localStorage.getItem('slope.buddyAvatars'))||{}}catch{return {}}
   });
   const buddy=native?.buddy||{};
   const name=native?.profile?.name||buddy.roster?.name||'';
+  const nearby=new Set(buddy.roster?.nearby||[]);
+  const resort=native?.startResort?.key||native?.startResort?.name;
+  const activeResort=native?.session?.match?.key||native?.session?.match?.name;
+  const rooms=buddy.roster?.liveSessions||[];
+  const room=rooms.find(item=>item.id===buddy.selectedGroup)||
+    (active&&rooms.find(item=>item.mine&&item.resort===activeResort));
+  const canInvite=active&&resort&&resort===activeResort&&(!room||room.mine);
+  const participants=room?.participants||[];
+  const sessionMembers=new Map(participants.map(person=>[person.id,person]));
   const members=[...(buddy.roster?.members||[])].sort((left,right)=>
+    Number(nearby.has(right.id))-Number(nearby.has(left.id))||
+    Number(sessionMembers.get(right.id)?.joined||false)-Number(sessionMembers.get(left.id)?.joined||false)||
     Number(right.status==='accepted')-Number(left.status==='accepted')||left.name.localeCompare(right.name));
   const accepted=members.filter(member=>member.status==='accepted');
   const photo=member=>member.avatar||member.facebookPhoto||null;
+  const invitees=canInvite?accepted.filter(person=>queued.includes(person.id)&&nearby.has(person.id)&&!sessionMembers.has(person.id)):[];
+  React.useEffect(()=>{
+    setQueued(previous=>previous.filter(id=>canInvite&&!sessionMembers.has(id)));
+  },[canInvite,room]);
   React.useEffect(()=>{
     if(!buddy.roster)return;
     setAvatars(previous=>{
@@ -119,7 +134,7 @@ function NativeBuddies({native,active}) {
   React.useEffect(()=>{
     try{localStorage.setItem('slope.buddyAvatars',JSON.stringify(avatars))}catch{}
   },[avatars]);
-  const changed=!adding&&!removing&&accepted.find(member=>{
+  const changed=!adding&&accepted.find(member=>{
     const saved=avatars[member.id],latest=photo(member);
     return saved&&saved.photo!==latest&&saved.ignored!==latest;
   });
@@ -131,16 +146,36 @@ function NativeBuddies({native,active}) {
   return h('div',{className:'native-buddies'},
     title('Buddies'),
     h('button',{type:'button',className:'buddy-add-circle','aria-label':'Add buddies',onClick:()=>{nativeCommand('dismissQR');setAdding(true)}},icon('plus')),
-    members.length?h('ul',{className:'buddy-group buddy-cards'},...members.map(member=>h('li',{key:member.id,className:'panel buddy-card'},
-      h('div',{className:'buddy-identity-row'},h(BuddyAvatar,{name:member.name,photo:avatars[member.id]?avatars[member.id].photo:photo(member)}),
-        h('div',null,h('b',null,member.name),member.status!=='accepted'&&h('span',{className:'buddy-status invited'},'Invited'))),
-      removing===member.id?h('div',{className:'buddy-reply-actions'},
-        h('button',{onClick:()=>{nativeCommand('remove',member.id);setRemoving(null)}},'Confirm'),
-        h('button',{onClick:()=>setRemoving(null)},'Cancel')):
-        h(CloseButton,{className:'buddy-remove',onClick:()=>setRemoving(member.id),label:'Remove '+member.name})))):h('p',null,'No buddies yet.'),
-    h(LiveSessionList,{rooms:buddy.roster?.liveSessions||[],
-      eligible:room=>room.resort===(native?.session?.match?.key||native?.session?.match?.name)&&!buddy.sharing,
-      onJoin:active?id=>nativeCommand('joinLiveSession',id):null}),
+    (invitees.length>0||room)&&h('section',{className:'panel buddy-invite-panel','aria-label':'Invite'},
+      h('div',{className:'buddy-panel-heading'},h('h3',null,'Invite'),
+        canInvite&&h('button',{type:'button',className:'hot',disabled:!invitees.length||buddy.sessionBusy,
+          onClick:()=>nativeCommand('sendSessionInvites',undefined,{invitees:invitees.map(person=>person.id)})},'Invite')),
+      h('ul',{className:'buddy-invite-list'},
+        ...invitees.map(person=>h('li',{key:person.id},h('b',null,person.name),
+          h(CloseButton,{label:'Remove '+person.name+' from the invite',onClick:()=>setQueued(current=>current.filter(id=>id!==person.id))}))),
+        ...participants.map(person=>h('li',{key:person.id},h('b',null,person.name),
+          h('small',null,person.id===room.owner?'Host':person.joined?'In session':'Invited'),
+          person.id!==room.owner&&(room.mine||person.id===buddy.roster?.selfID)&&
+            h(CloseButton,{label:'Remove '+person.name+' from the session',onClick:()=>nativeCommand('removeSessionInvite',room.id,{id:person.id})}))))),
+    ...rooms.filter(item=>!item.joined).map(item=>h('section',{className:'panel buddy-invite-panel',key:item.id},
+      h('h3',null,'Session invitation'),h('p',null,item.host+' invited you to ski at '+item.name+'.'),
+      h('div',{className:'buddy-reply-actions'},
+        h('button',{className:'hot',disabled:!!room||resort!==item.resort||buddy.sessionBusy,
+          onClick:()=>nativeCommand('acceptSessionInvite',item.id)},'Accept'),
+        h('button',{onClick:()=>nativeCommand('removeSessionInvite',item.id,{id:buddy.roster.selfID})},'Decline')))),
+    members.length?h('ul',{className:'buddy-group buddy-cards'},...members.map(member=>{
+      const here=nearby.has(member.id), participant=sessionMembers.get(member.id);
+      return h('li',{key:member.id,className:'panel buddy-card'+(participant?.joined?' in-session':'')},
+        h('div',{className:'buddy-identity-row'},
+          h('span',{className:'buddy-avatar-wrap'},h(BuddyAvatar,{name:member.name,photo:avatars[member.id]?avatars[member.id].photo:photo(member)}),
+            here&&h('span',{className:'buddy-resort-dot',role:'img','aria-label':'At this resort'})),
+          h('div',null,h('b',null,member.name),
+            participant?.joined?h('span',{className:'buddy-status'},'In session'):
+              (participant||member.status!=='accepted')&&h('span',{className:'buddy-status invited'},'Invited'))),
+        canInvite&&here&&member.status==='accepted'&&!participant&&
+          h('button',{type:'button',className:'hot',disabled:queued.includes(member.id),
+            onClick:()=>setQueued(previous=>[...previous,member.id])},queued.includes(member.id)?'Selected':'Invite'));
+    })):h('p',null,'No buddies yet.'),
     buddy.pendingCode&&h('section',{className:'panel buddy-invitations'},h('h3',null,'Invitation'),
       buddy.inviter?h(React.Fragment,null,h('p',null,buddy.inviter+' invited you to SlopeBuddy.'),
         h('button',{onClick:()=>nativeCommand('accept')},'Accept'),
@@ -156,21 +191,60 @@ function NativeBuddies({native,active}) {
     adding&&h(AddBuddySheet,{buddy,name,onClose:()=>{nativeCommand('dismissQR');setAdding(false)}}));
 }
 
-function ActiveRunBuddies({native,showYardHelp=false,onClose}) {
+function BuddyInviteToast({native}) {
   const buddy=native?.buddy||{};
-  const rooms=buddy.roster?.liveSessions||[];
-  const resort=native?.session?.match;
-  const visibleBuddies=buddy.sharing?(buddy.roster?.skiers||[]).filter(member=>liveBuddyFix(member.location)):[];
-  return h(BuddyMessageDialog,{title:'Session buddies',onClose},
-    visibleBuddies.length>0&&h('ul',{className:'buddy-group buddy-cards'},
-      ...visibleBuddies.map(member=>h('li',{key:member.id,className:'panel buddy-card'},
-        h(BuddyAvatar,{name:member.name,photo:member.avatar}),h('strong',null,member.name)))),
-    showYardHelp&&h('p',null,'Align both driveway endpoints to place live buddies on the illustrated map.'),
-    h(LiveSessionList,{rooms,eligible:room=>!buddy.sharing&&room.resort===(resort?.key||resort?.name),
-      onJoin:room=>nativeCommand('joinLiveSession',room)}),
-    buddy.sharing&&h(React.Fragment,null,h(BuddySafetyControls,{buddy}),
-      h('button',{className:'full',onClick:()=>nativeCommand('sharing','no')},'Stop sharing my location')),
-    !rooms.length&&h('p',null,'Invited live sessions will appear here.'));
+  const [dismissed,setDismissed]=React.useState([]);
+  const resort=native?.startResort?.key||native?.startResort?.name;
+  const room=buddy.roster?.liveSessions?.find(item=>!item.joined&&!dismissed.includes(item.id));
+  if(!room)return null;
+  return h('div',{className:'feedback-stack session-invite-toast',key:room.id},
+    h('div',{className:'feedback-card'},
+      h(ToastMascot),h('p',{role:'status'},room.host+' invited you to a session at '+room.name+'.'),
+      h('button',{type:'button',className:'hot',disabled:buddy.sessionBusy,onClick:()=>{
+        if(resort===room.resort&&!buddy.selectedGroup)nativeCommand('acceptSessionInvite',room.id);
+        else window.slopeOpenBuddies?.();
+        setDismissed(previous=>[...previous,room.id]);
+      }},resort===room.resort&&!buddy.selectedGroup?'Accept':'View'),
+      h(CloseButton,{label:'Dismiss invitation message',className:'feedback-close',
+        onClick:()=>setDismissed(previous=>[...previous,room.id])})));
+}
+
+function ActiveRunBuddies({native,onClose}) {
+  return h(BuddyMessageDialog,{title:'My Status',onClose},
+    h(BuddySafetyControls,{buddy:native?.buddy||{},heading:false}));
+}
+
+function liveMapPeople(native) {
+  const buddy=native?.buddy;
+  const own=native?.location;
+  return [
+    ...(liveBuddyFix(own)&&own.accuracy<=45?[{id:'self',own:true,location:own,
+      name:native?.profile?.name||buddy?.roster?.name||'You',safety:buddy?.roster?.safety}]:[]),
+    ...(buddy?.sharing?(buddy.roster?.skiers||[]).filter(person=>liveBuddyFix(person.location)):[]),
+  ].filter(person=>Number.isFinite(person.location.latitude)&&Number.isFinite(person.location.longitude));
+}
+
+function LiveTerrainRuns({native,day,runs,focusRun,onOwn,onBuddy}) {
+  const [showBuddies,setShowBuddies]=React.useState(false);
+  const people=liveMapPeople(native);
+  const coordinate=people.find(person=>person.own)?.location;
+  const features=[...runs.flatMap(run=>run.segments.flat()),...people.map(person=>person.location)];
+  return h('figure',{className:'trail-map'},
+    h(MapViewer,{label:'Terrain Map',rotatable:true,aspect:1.5,
+      controls:h(MapBuddyToggle,{enabled:showBuddies,onClick:()=>setShowBuddies(value=>!value)})},
+      h(NativeTerrainImage,{match:day.match,coordinate,runs,features,focusRun,people:showBuddies?people:null,onOwn,onBuddy})),
+    h(NativeTerrainCredit,{}));
+}
+
+function MapBuddyToggle({enabled,onClick}) {
+  return h('button',{type:'button',className:'map-buddy-toggle','aria-label':'Buddies','aria-pressed':enabled,onClick},icon('buddies'));
+}
+
+function MapBuddyPin({person,x,y,onClick}) {
+  const status=person.safety==='hurt'||person.safety==='emergency'?person.safety:person.own?'own':'ok';
+  const props={className:'map-buddy-pin '+status,style:{left:x+'%',top:y+'%'}};
+  const tag=h('span',null,person.name);
+  return onClick?h('button',{...props,type:'button',onClick},tag):h('div',props,tag);
 }
 
 function BuddyQR({code}) {
@@ -185,13 +259,13 @@ function BuddyQR({code}) {
 
 const buddySafetyLabels={ok:'I’m okay',hurt:'I’m hurt',emergency:'Emergency'};
 
-function BuddySafetyControls({buddy}) {
+function BuddySafetyControls({buddy,heading=true}) {
   const [selected,setSelected]=React.useState(null);
   const status=buddy.roster?.safety||'ok';
   const hasSharedFix=liveBuddyFix({time:buddy.sharedLocationTime});
   const unavailable=!hasSharedFix||!buddy.selectedGroup;
   return h('div',{className:'buddy-safety-controls'},
-    h('h3',null,'My Status'),
+    heading&&h('h3',null,'My Status'),
     h('div',{className:'buddy-safety-options',role:'group','aria-label':'My status'},
       ...Object.entries(buddySafetyLabels).map(([key,label])=>h('button',{key,
         className:'buddy-safety-option '+key,'aria-pressed':status===key,disabled:unavailable||buddy.busy,
@@ -223,7 +297,7 @@ function BuddyReceipt({buddy}) {
 }
 
 function BuddyFoundPrompt({member,buddy,onClose}) {
-  const current=buddy.roster.skiers.find(skier=>skier.id===member.id&&skier.incident===member.incident);
+  const current=buddy.roster?.skiers?.find(skier=>skier.id===member.id&&skier.incident===member.incident);
   if(current?.foundBy)return h(BuddyMessageDialog,{title:'Found You',onClose},
     h(FeedbackCard,{text:'Alert acknowledged by '+current.foundBy+'.'}));
   return h(BuddyMessageDialog,{title:'Found You',onClose},
@@ -301,11 +375,10 @@ function NativeProfile({native}) {
         h('button',{type:'button',className:'profile-camera',onClick:()=>setPhotoSources(true)},icon('camera'),'Change Picture')),
       h('label',{className:'buddy-native-field'},'My name',h('input',{value:name,required:true,maxLength:40,onChange:e=>setName(e.target.value)})),
       h('button',{type:'submit',className:'hot full',disabled:!name.trim()},'Save profile')),
-    h('button',{type:'button',className:'full',onClick:()=>nativeCommand('profileHeadshots')},'Avatar gallery'),
     photoSources&&h(BuddyMessageDialog,{title:'Change profile photo',onClose:closeSources},
       h('div',{className:'buddy-picker-actions'},
         h('button',{type:'button',onClick:()=>{closeSources();nativeCommand('profilePickPhoto')}},'Choose from Photos'),
-        h('button',{type:'button',onClick:()=>{closeSources();nativeCommand('profileHeadshots')}},'Avatar gallery'),
+        h('button',{type:'button',onClick:()=>{closeSources();nativeCommand('profileHeadshots')}},'Cartoon headshots'),
         h('button',{type:'button',onClick:()=>{closeSources();nativeCommand('profileFacebook')}},'Use Facebook photo'))));
 }
 
@@ -654,7 +727,7 @@ function useTerrainTiles(tileURLs) {
   return tileURLs!==''&&loaded===tileURLs;
 }
 
-function NativeTerrainImage({match,coordinate,buddies=[],buddy,runs=[],features=[],art,alignment,focusRun=null}) {
+function NativeTerrainImage({match,coordinate,buddies=[],buddy,runs=[],features=[],art,alignment,focusRun=null,people=null,onOwn,onBuddy}) {
   const [found,setFound]=React.useState(null);
   const [size,setSize]=React.useState({width:360,height:240});
   const surface=React.useRef(null);
@@ -680,7 +753,12 @@ function NativeTerrainImage({match,coordinate,buddies=[],buddy,runs=[],features=
       tileMap.images.map((tile,index)=>h('img',{key:tile.url+':'+index,src:tile.url,alt:'',draggable:false,style:tile.style})),
     h('svg',{viewBox:'0 0 400 266.667','aria-hidden':true},
       ...nativeRunTracks(runs,project,1,focusRun),
-      own&&insideTerrain(own)&&h('circle',{cx:own.x,cy:own.y,r:5,fill:'#076fc6',stroke:'#fff',strokeWidth:2})),
+      !people&&own&&insideTerrain(own)&&h('circle',{cx:own.x,cy:own.y,r:5,fill:'#076fc6',stroke:'#fff',strokeWidth:2})),
+    ...((people||[]).flatMap(person=>{
+      const point=project(person.location);
+      return point&&insideTerrain(point)?[h(MapBuddyPin,{key:person.id,person,x:point.x/4,y:point.y/266.667*100,
+        onClick:person.own?onOwn:person.incident&&!person.foundBy?()=>onBuddy(person):undefined})]:[];
+    })),
     ...markers.map(member=>h(BuddyPin,{key:member.id,member,ownLocation:coordinate,
       onFound:setFound,busy:buddy?.busy})),
     found&&h(BuddyFoundPrompt,{member:found,buddy,onClose:()=>setFound(null)}));

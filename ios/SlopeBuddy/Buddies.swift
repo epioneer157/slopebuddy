@@ -41,6 +41,15 @@ final class BuddyService: ObservableObject {
     }
 
     struct LiveSession: Codable {
+        struct Participant: Codable {
+            let id: String
+            let name: String
+            let joined: Bool
+        }
+
+        let owner: String?
+        let mine: Bool?
+        let participants: [Participant]?
         let id: String
         let resort: String
         let name: String
@@ -55,6 +64,8 @@ final class BuddyService: ObservableObject {
     }
 
     struct Roster: Codable {
+        let selfID: String?
+        let nearby: [String]?
         let name: String
         let facebookPhoto: String?
         let members: [BuddyMember]
@@ -101,6 +112,7 @@ final class BuddyService: ObservableObject {
     @Published private(set) var sharedLocationTime: Date?
     @Published private(set) var selectedGroup: String?
     @Published private(set) var sessionStatus = ""
+    @Published private(set) var sessionBusy = false
     private var roomsToEnd = Set(UserDefaults.standard.stringArray(forKey: "slope.friends.roomsToEnd") ?? [])
     private var token: String?
     private var poll: Task<Void, Never>?
@@ -110,6 +122,8 @@ final class BuddyService: ObservableObject {
     private var presenceReady = false
     private var needsClear: Double?
     private var visible = false
+    private var lastResort: String?
+    private var resortSentAt: Date = .distantPast
     private var seen: String? = UserDefaults.standard.string(forKey: "slope.friends.seen")
     private var signature: String?
 
@@ -146,7 +160,7 @@ final class BuddyService: ObservableObject {
         hasIdentity = true
     }
 
-    func setForeground(_ active: Bool, refreshLocation: @escaping @MainActor () -> Void) {
+    func setForeground(_ active: Bool, resort: @escaping @MainActor () -> String?, refreshLocation: @escaping @MainActor () -> Void) {
         poll?.cancel()
         poll = nil
         guard active, configured else { return }
@@ -155,12 +169,26 @@ final class BuddyService: ObservableObject {
                 if let self, self.hasIdentity {
                     if let stop = self.needsClear { await self.clearPresence(stop) }
                     await self.closeQueuedRooms()
-                    await self.refresh()
+                    let resortID = resort()
+                    if !Task.isCancelled, resortID != self.lastResort ||
+                        (resortID != nil && Date.now.timeIntervalSince(self.resortSentAt) >= 25) {
+                        await self.publishResort(resortID)
+                    } else if !Task.isCancelled {
+                        await self.refresh()
+                    }
                     if !Task.isCancelled { refreshLocation() }
                 }
                 try? await Task.sleep(for: .seconds(5))
             }
         }
+    }
+
+    private func publishResort(_ resort: String?) async {
+        guard let result: Roster = try? await request("resort-presence", payload: Payload(resort: resort)),
+              !Task.isCancelled else { return }
+        lastResort = resort
+        resortSentAt = .now
+        if !sessionBusy { apply(result) }
     }
 
     func markRead(_ visible: Bool) {
@@ -217,7 +245,7 @@ final class BuddyService: ObservableObject {
     }
 
     private func refresh() async {
-        if let newRoster: Roster = try? await request("status"), !Task.isCancelled { apply(newRoster) }
+        if let newRoster: Roster = try? await request("status"), !Task.isCancelled, !sessionBusy { apply(newRoster) }
     }
 
     func headshotGallery(name: String) async throws -> HeadshotGallery {
@@ -367,16 +395,46 @@ final class BuddyService: ObservableObject {
     }
 
     func allowSharing(in group: UUID, resort: Resort, invitees: [String]?) async -> Bool {
+        guard !sessionBusy else { return false }
+        sessionBusy = true
+        sessionStatus = ""
+        defer { sessionBusy = false }
         let id = group.uuidString.lowercased()
         do {
             let action = invitees == nil ? "session-join" : "session-start"
             let result: Roster = try await request(action,
                 payload: Payload(name: resort.name, group: id, resort: resort.id, recipients: invitees))
             apply(result)
+            sessionStatus = invitees == nil ? "Joined your buddies’ session." : "Session invitations sent."
             return true
         } catch {
             sessionStatus = "Couldn’t join live sharing. Your location is private."
             return false
+        }
+    }
+
+    func inviteToRoom(_ group: UUID, recipients: [String]) async {
+        guard !sessionBusy else { return }
+        sessionBusy = true
+        defer { sessionBusy = false }
+        sessionStatus = ""
+        do {
+            let result: Roster = try await request("session-invite",
+                payload: Payload(group: group.uuidString.lowercased(), recipients: recipients))
+            apply(result)
+            sessionStatus = "Session invitations sent."
+        } catch {
+            sessionStatus = "Couldn’t send the invitations. Try again."
+        }
+    }
+
+    func removeFromRoom(_ group: String, id: String) async {
+        sessionStatus = ""
+        do {
+            let result: Roster = try await request("session-remove", payload: Payload(id: id, group: group))
+            apply(result)
+        } catch {
+            sessionStatus = "Couldn’t update the invitation. Try again."
         }
     }
 
@@ -441,7 +499,7 @@ final class BuddyService: ObservableObject {
         presenceReady = false
         needsClear = stop
         if let roster {
-            self.roster = Roster(name: roster.name, facebookPhoto: roster.facebookPhoto, members: roster.members, groups: roster.groups, skiers: [], safety: nil, receipt: roster.receipt, liveSessions: roster.liveSessions)
+            self.roster = Roster(selfID: roster.selfID, nearby: roster.nearby, name: roster.name, facebookPhoto: roster.facebookPhoto, members: roster.members, groups: roster.groups, skiers: [], safety: nil, receipt: roster.receipt, liveSessions: roster.liveSessions)
         }
         Task { await clearPresence(stop) }
     }

@@ -86,12 +86,12 @@ async function verifyPurchase(env, id, account, sandbox, proof) {
   return matchesPurchase(transaction, id, account, sandbox);
 }
 
-const portraitPrompt = "Create a friendly illustrated head-and-shoulders ski profile avatar from the single person in the reference selfie. Preserve their recognizable facial features, hair and skin tone. Use a centered composition for a circular crop. Show the face clearly. One portrait per image. No text, borders, logos, grids, or additional people.";
+const portraitPrompt = "Turn the person in the selfie into a stylized 3D animated cartoon character for their ski profile. Make the style unmistakably cartoon: a slightly oversized head, big expressive eyes, simplified rounded facial features, sculpted hair, smooth matte materials, and soft studio lighting. Keep the person's recognizable likeness, age, skin tone, hairstyle, facial hair, and any glasses. Do not make a photograph or a realistic painted portrait. Center one head-and-shoulders character with room for a circular crop. No text, borders, logos, grids, or other people.";
 const portraitStyles = [
-  "Orange ski jacket with a navy collar, snowy pine trees behind them.",
-  "Navy ski jacket and a softly lit blue alpine ridge.",
-  "Forest green ski jacket with a warm peach-sky mountain backdrop.",
-  "Burgundy ski jacket with a pale winter landscape.",
+  "Orange ski jacket with a navy collar, a cheerful grin, and snowy pine trees behind them.",
+  "Navy ski jacket, a playful raised eyebrow, and a softly lit blue alpine ridge.",
+  "Forest green ski jacket, a bright open smile, and a warm peach-sky mountain backdrop.",
+  "Burgundy ski jacket, a relaxed closed-mouth smile, and a pale winter landscape.",
 ];
 
 async function generateHeadshots(env, source) {

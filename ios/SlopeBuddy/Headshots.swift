@@ -160,7 +160,7 @@ final class HeadshotStore: ObservableObject {
             images = gallery.images
         } catch {
             serviceAvailable = false
-            status = "Couldn’t open your headshot gallery. Try again."
+            status = "Couldn’t load your saved headshots. Try again."
         }
     }
 
@@ -228,7 +228,6 @@ final class HeadshotStore: ObservableObject {
             await transaction.finish()
             purchase = nil
             needsDelivery = false
-            clearSelfie()
             if let delivered, !delivered.isEmpty {
                 images = delivered + images.filter { !delivered.contains($0) }
                 status = "Your four headshots are ready. Tap a portrait to use it."
@@ -277,7 +276,7 @@ struct HeadshotEditor: View {
             ScrollViewReader { scroll in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) {
-                        if originalPhoto != nil || !store.images.isEmpty { gallery.id("avatar-gallery") }
+                        if originalPhoto != nil || !store.images.isEmpty { portraits.id("avatar-options") }
                         purchasePanel
                     }
                     .padding(20)
@@ -286,7 +285,7 @@ struct HeadshotEditor: View {
                 }
                 .onChange(of: store.deliveryRevision) {
                     if !store.images.isEmpty {
-                        scroll.scrollTo("avatar-gallery", anchor: .top)
+                        scroll.scrollTo("avatar-options", anchor: .top)
                         showDeliveryToast = true
                     }
                 }
@@ -303,7 +302,7 @@ struct HeadshotEditor: View {
                         .onTapGesture { showDeliveryToast = false }
                 }
             }
-            .navigationTitle("Avatar gallery")
+            .navigationTitle("Cartoon headshots")
             .navigationBarTitleDisplayMode(.inline)
             .toolbarColorScheme(.light, for: .navigationBar)
             .toolbar {
@@ -324,9 +323,9 @@ struct HeadshotEditor: View {
     private static let ink = Color(red: 0.03, green: 0.19, blue: 0.32)
     private static let muted = Color(red: 0.26, green: 0.35, blue: 0.45)
 
-    private var gallery: some View {
+    private var portraits: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Your pictures").font(.title3.bold()).foregroundStyle(Self.ink).accessibilityAddTraits(.isHeader)
+            Text("Choose your avatar").font(.title3.bold()).foregroundStyle(Self.ink).accessibilityAddTraits(.isHeader)
             if let originalPhoto {
                 Button {
                     selectAvatar(originalPhoto, id: nil)
@@ -341,7 +340,6 @@ struct HeadshotEditor: View {
                 .buttonStyle(HeadshotButtonStyle(primary: false))
             }
             if !store.images.isEmpty {
-                Text("Saved headshots").font(.headline).foregroundStyle(Self.ink)
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
                     ForEach(Array(store.images.enumerated()), id: \.element) { index, id in
                         SavedHeadshotTile(store: store, id: id, number: index + 1) { image in
@@ -376,11 +374,11 @@ struct HeadshotEditor: View {
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Your mountain look").font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                    Text("Four ski headshots from one selfie.").font(.subheadline)
+                    Text("Four animated-style ski avatars from one selfie.").font(.subheadline)
                 }
                 .foregroundStyle(Self.ink)
             }
-            Text("Choose a selfie to send to OpenAI. All four headshots stay in your private gallery. Buddies only see the one you set as your avatar.")
+            Text("Choose a selfie to send to OpenAI. Your headshots are saved here. Buddies only see the one you use as your avatar.")
                 .font(.subheadline).foregroundStyle(Self.muted)
             if let selfie = store.selfie {
                 HStack {
@@ -420,7 +418,7 @@ struct HeadshotEditor: View {
                     .buttonStyle(HeadshotButtonStyle(primary: true))
                     .disabled(store.busy)
             } else if let price = store.price {
-                Button("Generate 4 for \(price)") { confirmGeneration = true }
+                Button(store.images.isEmpty ? "Generate 4 for \(price)" : "Buy 4 more for \(price)") { confirmGeneration = true }
                     .buttonStyle(HeadshotButtonStyle(primary: true))
                     .disabled(store.busy || store.selfie == nil)
             } else if !store.busy && !name.isEmpty {

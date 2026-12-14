@@ -248,9 +248,6 @@
   buddyButton.addEventListener('click',()=>{
     track.showBuddies=!track.showBuddies;
     buddyButton.setAttribute('aria-pressed',String(track.showBuddies));
-    if(track.showBuddies&&!track.buddies.length){
-      window.parent.postMessage({type:'slope-map-buddies'},mapTargetOrigin);
-    }
     queueDraw();
   });
   function setInteractive(enabled){

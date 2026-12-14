@@ -191,16 +191,46 @@ html:has(.panorama-expanded) { overflow:hidden; }
 
 .buddy-cards { list-style:none; display:grid; gap:8px; padding:0; margin:0; }
 .buddy-group .buddy-card { margin:0; padding:10px 12px; border:1px solid var(--card-border); }
-.marshall-buddy-button {
-  position:absolute; bottom:12px; right:12px; z-index:3;
-  display:flex; align-items:center; gap:7px; min-height:44px;
+.map-buddy-toggle {
+  position:absolute; z-index:4; bottom:12px; right:12px; width:53px; height:53px;
+  padding:0; min-height:0; background:#e85f14; color:#fff; border:2px solid #fff; border-radius:50%;
+  display:grid; place-items:center; box-shadow:0 2px 7px #0b233570;
 }
-.map-dialog .marshall-buddy-button {
+.map-buddy-toggle svg { width:31px; height:31px; }
+.map-buddy-toggle[aria-pressed="true"] { background:#b64308; }
+.map-dialog .map-buddy-toggle {
   bottom:max(12px, env(safe-area-inset-bottom)); right:max(12px, env(safe-area-inset-right));
 }
-.marshall-buddy-button svg { width:21px; height:21px; }
-.marshall-buddy-marker circle { fill:var(--pin); }
-.marshall-buddy-marker text {
-  fill:#123456; stroke:#fff; stroke-width:4; stroke-linejoin:round;
-  paint-order:stroke; font-size:21px; font-weight:800;
+.marshall-resort-map.coordinates-only { aspect-ratio:640/400; background:#dcebf3; }
+.map-buddy-pin {
+  position:absolute; z-index:2; width:44px; height:44px; min-height:0; padding:0;
+  transform:translate(-50%,-50%); background:transparent; border:0; border-radius:50%; box-shadow:none;
 }
+.map-buddy-pin.own { --pin:#0875d0; }
+.map-buddy-pin::before {
+  content:''; position:absolute; inset:13px; border:3px solid #fff; border-radius:50%;
+  background:var(--pin); box-sizing:border-box;
+}
+.map-buddy-pin span {
+  position:absolute; left:50%; bottom:calc(50% + 12px); transform:translateX(-50%);
+  max-width:140px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  padding:3px 7px; border-radius:5px; background:#000; color:#fff; font:750 13px/1.3 system-ui,sans-serif;
+}
+.map-buddy-pin:is(:focus-visible,:hover) { z-index:3; }
+.map-buddy-pin:not(button) { pointer-events:none; }
+.buddy-avatar-wrap { position:relative; display:inline-flex; flex:none; }
+.buddy-resort-dot {
+  position:absolute; width:13px; height:13px; top:0; right:0; border:2px solid #fff;
+  border-radius:50%; background:#14834a;
+}
+.buddy-group .buddy-card.in-session { background:#dcf1e4; border-color:#83bf9d; }
+.buddy-card button.hot, .buddy-panel-heading button.hot { width:auto; margin:0; }
+.buddy-panel-heading, .buddy-invite-list li {
+  display:flex; justify-content:space-between; align-items:center; gap:8px;
+}
+.buddy-invite-list { display:grid; gap:8px; list-style:none; margin:10px 0 0; padding:0; }
+.buddy-invite-list li { min-height:44px; }
+.buddy-invite-list small { margin-left:auto; }
+.buddy-invite-list .close-button { width:36px; height:36px; min-height:36px; }
+.buddy-invite-list .close-button svg { width:14px; height:14px; }
+.native-shell .session-invite-toast { top:calc(env(safe-area-inset-top) + 12px); bottom:auto; }
