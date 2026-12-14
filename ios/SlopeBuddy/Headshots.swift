@@ -147,6 +147,11 @@ final class HeadshotStore: ObservableObject {
         return image
     }
 
+    func deleteAvatar(_ id: String) async throws {
+        try await buddies.deleteHeadshot(id: id)
+        images.removeAll { $0 == id }
+    }
+
     private func refreshGallery() async {
         guard !name.isEmpty else {
             status = "Save your profile name before creating a headshot pack."
@@ -264,20 +269,38 @@ struct HeadshotEditor: View {
     let name: String
     let originalPhoto: UIImage?
     let activeHeadshotID: String?
+    let removeAvatar: (String?) -> Bool
     let useAvatar: (UIImage, String?) -> Bool
+
+    private enum AvatarToDelete {
+        case original
+        case purchased(String)
+
+        var isPurchased: Bool {
+            if case .purchased = self { return true }
+            return false
+        }
+    }
 
     @Environment(\.dismiss) private var dismiss
     @State private var picker: PhotosPickerItem?
     @State private var selectionStatus = ""
     @State private var confirmGeneration = false
     @State private var showDeliveryToast = false
+    @State private var pendingDeletion: AvatarToDelete?
+    @State private var confirmDeletion = false
+    @State private var deleting = false
+    @State private var deletedOriginal = false
+    @State private var deletedActive = false
 
     var body: some View {
         NavigationStack {
             ScrollViewReader { scroll in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) {
-                        if originalPhoto != nil || !store.images.isEmpty { portraits.id("avatar-options") }
+                        if (originalPhoto != nil && !deletedOriginal) || !store.images.isEmpty || !selectionStatus.isEmpty {
+                            portraits.id("avatar-options")
+                        }
                         purchasePanel
                     }
                     .padding(20)
@@ -309,6 +332,16 @@ struct HeadshotEditor: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() }.tint(Self.ink) }
             }
+            .alert("Delete avatar?", isPresented: $confirmDeletion, presenting: pendingDeletion) { target in
+                Button("Cancel", role: .cancel) { pendingDeletion = nil }
+                Button("Delete", role: .destructive) {
+                    pendingDeletion = nil
+                    Task { await deleteAvatar(target) }
+                }
+            } message: { target in
+                Text(target.isPurchased ? "You purchased this avatar. Deleting it is permanent. Are you sure?" :
+                    "This removes the original photo from SlopeBuddy. Are you sure?")
+            }
             .task { await store.open(name: name) }
             .onChange(of: picker) { _, item in
                 guard let item else { return }
@@ -327,18 +360,21 @@ struct HeadshotEditor: View {
     private var portraits: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Choose your avatar").font(.title3.bold()).foregroundStyle(Self.ink).accessibilityAddTraits(.isHeader)
-            if let originalPhoto {
-                Button {
-                    selectAvatar(originalPhoto, id: nil)
-                } label: {
-                    HStack {
-                        Image(uiImage: originalPhoto).resizable().scaledToFill()
-                            .frame(width: 48, height: 48).clipShape(Circle()).accessibilityHidden(true)
-                        Text(activeHeadshotID == nil ? "Original photo · Current avatar" : "Use original photo")
-                        Spacer()
+            if let originalPhoto, !deletedOriginal {
+                HStack(spacing: 8) {
+                    Button {
+                        selectAvatar(originalPhoto, id: nil)
+                    } label: {
+                        HStack {
+                            Image(uiImage: originalPhoto).resizable().scaledToFill()
+                                .frame(width: 48, height: 48).clipShape(Circle()).accessibilityHidden(true)
+                            Text(activeHeadshotID == nil || deletedActive ? "Original photo · Current avatar" : "Use original photo")
+                            Spacer()
+                        }
                     }
+                    .buttonStyle(HeadshotButtonStyle(primary: false))
+                    deleteButton(.original, label: "Delete original photo")
                 }
-                .buttonStyle(HeadshotButtonStyle(primary: false))
             }
             if !store.images.isEmpty {
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
@@ -346,7 +382,10 @@ struct HeadshotEditor: View {
                         SavedHeadshotTile(store: store, id: id, number: index + 1) { image in
                             selectAvatar(image, id: id)
                         }
-                        .accessibilityAddTraits(activeHeadshotID == id ? .isSelected : [])
+                        .accessibilityAddTraits(activeHeadshotID == id && !deletedActive ? .isSelected : [])
+                        .overlay(alignment: .topTrailing) {
+                            deleteButton(.purchased(id), label: "Delete purchased avatar \(index + 1)")
+                        }
                     }
                 }
             }
@@ -354,7 +393,46 @@ struct HeadshotEditor: View {
         }
     }
 
+    private func deleteButton(_ target: AvatarToDelete, label: String) -> some View {
+        Button {
+            pendingDeletion = target
+            confirmDeletion = true
+        } label: {
+            Image(systemName: "trash")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(Self.ink)
+                .frame(width: 44, height: 44)
+                .background(.white, in: Circle())
+        }
+        .buttonStyle(.plain)
+        .disabled(deleting)
+        .accessibilityLabel(label)
+    }
+
+    private func deleteAvatar(_ target: AvatarToDelete) async {
+        guard !deleting else { return }
+        deleting = true
+        defer { deleting = false }
+        do {
+            switch target {
+            case .original:
+                guard removeAvatar(nil) else { throw CocoaError(.fileWriteUnknown) }
+                deletedOriginal = true
+            case .purchased(let id):
+                try await store.deleteAvatar(id)
+                if id == activeHeadshotID {
+                    deletedActive = true
+                    guard removeAvatar(id) else { throw CocoaError(.fileWriteUnknown) }
+                }
+            }
+            selectionStatus = ""
+        } catch {
+            selectionStatus = "Couldn’t finish deleting the avatar."
+        }
+    }
+
     private func selectAvatar(_ image: UIImage, id: String?) {
+        guard !deleting else { return }
         if useAvatar(image, id) { dismiss() }
         else { selectionStatus = "Couldn’t save your avatar. Tap it to try again." }
     }

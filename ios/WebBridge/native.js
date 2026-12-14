@@ -121,7 +121,14 @@ function NativeBuddies({native,active}) {
     Number(nearby.has(right.id))-Number(nearby.has(left.id))||
     Number(right.status==='accepted')-Number(left.status==='accepted')||left.name.localeCompare(right.name));
   const accepted=members.filter(member=>member.status==='accepted');
-  const outsideSession=members.filter(member=>!sessionMembers.get(member.id)?.joined);
+  const invitationCards=rooms.filter(item=>!item.joined).map(item=>{
+    const name=item.inviter||item.host;
+    const matches=members.filter(member=>member.name===name);
+    const member=item.inviterID?members.find(candidate=>candidate.id===item.inviterID):matches.length===1?matches[0]:null;
+    return {item,name,member};
+  });
+  const inviters=new Set(invitationCards.map(card=>card.member?.id).filter(Boolean));
+  const outsideSession=members.filter(member=>!sessionMembers.get(member.id)?.joined&&!inviters.has(member.id));
   const photo=member=>member.avatar||member.facebookPhoto||null;
   const avatar=member=>avatars[member.id]?avatars[member.id].photo:photo(member);
   const now=Date.now();
@@ -152,7 +159,7 @@ function NativeBuddies({native,active}) {
   }
   function buddyBadge(name,source,id) {
     return h('span',{className:'buddy-avatar-wrap'},h(BuddyAvatar,{name,photo:source}),
-      nearby.has(id)&&h('span',{className:'buddy-resort-dot','aria-hidden':true}));
+      nearby.has(id)&&h('span',{className:'buddy-resort-dot','aria-label':'Online',role:'img'}));
   }
   React.useEffect(()=>{
     if(!buddy.roster)return;
@@ -189,12 +196,15 @@ function NativeBuddies({native,active}) {
           own&&h(CloseButton,{label:'Leave buddy session',disabled:!room||buddy.sessionBusy,
             onClick:()=>nativeCommand('leaveBuddySession',room.id)}));
       }))),
-    ...rooms.filter(item=>!item.joined).map(item=>h('section',{className:'panel buddy-invite-panel',key:item.id},
-      h('h3',null,'Session invitation'),h('p',null,(item.inviter||item.host)+' invited you to ski at '+item.name+'.'),
-      h('div',{className:'buddy-reply-actions'},
-        h('button',{className:'hot',disabled:!!room||resort!==item.resort||buddy.sessionBusy,
-          onClick:()=>nativeCommand('acceptSessionInvite',item.id)},'Accept'),
-        h('button',{onClick:()=>nativeCommand('removeSessionInvite',item.id,{id:buddy.roster.selfID})},'Decline')))),
+    ...invitationCards.map(({item,name,member})=>h('section',{className:'panel buddy-invite-panel','aria-label':'Session invitation',key:item.id},
+      h('h3',null,'Session invitation'),
+      h('div',{className:'buddy-inviter'},
+        buddyBadge(name,member&&avatar(member),item.inviterID||member?.id),
+        h('div',null,h('b',null,name),h('p',null,'Invited you to ski at '+item.name+'.'))),
+      h('div',{className:'buddy-reply-actions buddy-invitation-actions'},
+        h('button',{className:'hot',disabled:resort!==item.resort||buddy.sessionBusy,
+          onClick:()=>nativeCommand('acceptSessionInvite',item.id)},'Accept Invite'),
+        h('button',{disabled:buddy.sessionBusy,onClick:()=>nativeCommand('removeSessionInvite',item.id,{id:buddy.roster.selfID})},'Decline')))),
     outsideSession.length?h('ul',{className:'buddy-group buddy-cards'},...outsideSession.map(member=>{
       const here=nearby.has(member.id), participant=sessionMembers.get(member.id);
       const pending=!!participant&&!participant.joined;
@@ -203,14 +213,14 @@ function NativeBuddies({native,active}) {
       return h('li',{key:member.id,className:'panel buddy-card'},
         h('div',{className:'buddy-identity-row'},
           buddyBadge(member.name,avatar(member),member.id),
-          h('div',null,h('b',null,member.name),here&&h('span',{className:'buddy-status buddy-online'},'Online'))),
+          h('div',null,h('b',null,member.name))),
         h('div',{className:'buddy-card-actions'},
           (pending||member.status!=='accepted')&&h('strong',{className:'buddy-invited-label'},'Invited'),
           working&&h('span',{role:'status'},'Sending…'),
           !working&&canInvite&&member.status==='accepted'&&((here&&!pending)||retry)&&
             h('button',{type:'button',className:'hot',disabled:!!sending||buddy.sessionBusy,
               onClick:()=>sendInvite(member,retry)},retry?'Re-Invite':'Invite')));
-    })):!room&&!members.length&&h('p',null,'No buddies yet.'),
+    })):!room&&!members.length&&!invitationCards.length&&h('p',null,'No buddies yet.'),
     buddy.pendingCode&&h('section',{className:'panel buddy-invitations'},h('h3',null,'Invitation'),
       buddy.inviter?h(React.Fragment,null,h('p',null,buddy.inviter+' invited you to SlopeBuddy.'),
         h('button',{onClick:()=>nativeCommand('accept')},'Accept'),
@@ -226,22 +236,22 @@ function NativeBuddies({native,active}) {
     adding&&h(AddBuddySheet,{buddy,name,onClose:()=>{nativeCommand('dismissQR');setAdding(false)}}));
 }
 
-function BuddyInviteToast({native}) {
+function BuddyInviteToast({native,onBuddies}) {
   const buddy=native?.buddy||{};
   const [dismissed,setDismissed]=React.useState([]);
   const resort=native?.startResort?.key||native?.startResort?.name;
   const keyFor=item=>item.id+':'+(item.invitedAt||0);
   const room=buddy.roster?.liveSessions?.find(item=>!item.joined&&!dismissed.includes(keyFor(item)));
-  if(!room)return null;
+  if(!room||onBuddies)return null;
   const key=keyFor(room);
   return h('div',{className:'feedback-stack session-invite-toast',key},
     h('div',{className:'feedback-card'},
       h(ToastMascot),h('p',{role:'status'},(room.inviter||room.host)+' invited you to a session at '+room.name+'.'),
       h('button',{type:'button',className:'hot',disabled:buddy.sessionBusy,onClick:()=>{
-        if(resort===room.resort&&!buddy.selectedGroup)nativeCommand('acceptSessionInvite',room.id);
+        if(resort===room.resort)nativeCommand('acceptSessionInvite',room.id);
         else window.slopeOpenBuddies?.();
         setDismissed(previous=>[...previous,key]);
-      }},resort===room.resort&&!buddy.selectedGroup?'Accept':'View'),
+      }},resort===room.resort?'Accept Invite':'View'),
       h(CloseButton,{label:'Dismiss invitation message',className:'feedback-close',
         onClick:()=>setDismissed(previous=>[...previous,key])})));
 }

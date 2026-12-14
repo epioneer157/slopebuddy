@@ -56,6 +56,7 @@ final class BuddyService: ObservableObject {
         let name: String
         let host: String
         let inviter: String?
+        let inviterID: String?
         let invitedAt: Date?
         let joined: Bool
         let sharing: [String]
@@ -100,6 +101,7 @@ final class BuddyService: ObservableObject {
         var proof: String? = nil
         var resort: String? = nil
         var recipients: [String]? = nil
+        var previousGroup: String? = nil
     }
 
     @Published private(set) var roster: Roster?
@@ -258,6 +260,12 @@ final class BuddyService: ObservableObject {
         return try await request("headshots")
     }
 
+    func deleteHeadshot(id: String) async throws {
+        struct Deletion: Decodable { let deleted: Bool }
+        let result: Deletion = try await request("headshot-delete", payload: Payload(id: id))
+        guard result.deleted else { throw URLError(.badServerResponse) }
+    }
+
     func headshotImage(id: String) async throws -> Data {
         struct ImageResponse: Decodable { let image: String }
         let result: ImageResponse = try await request("headshot-image", payload: Payload(id: id))
@@ -399,7 +407,7 @@ final class BuddyService: ObservableObject {
         selectedGroup = group
     }
 
-    func allowSharing(in group: UUID, resort: Resort, invitees: [String]?) async -> Bool {
+    func allowSharing(in group: UUID, resort: Resort, invitees: [String]?, replacing previousRoom: UUID? = nil) async -> Bool {
         guard !sessionBusy else { return false }
         sessionBusy = true
         sessionStatus = ""
@@ -408,12 +416,21 @@ final class BuddyService: ObservableObject {
         do {
             let action = invitees == nil ? "session-join" : "session-start"
             let result: Roster = try await request(action,
-                payload: Payload(name: resort.name, group: id, resort: resort.id, recipients: invitees))
+                payload: Payload(name: resort.name, group: id, resort: resort.id, recipients: invitees,
+                                 previousGroup: previousRoom?.uuidString.lowercased()))
             apply(result)
             sessionStatus = invitees == nil ? "Joined your buddies’ session." : "Session invitations sent."
             return true
         } catch {
-            sessionStatus = "Couldn’t join live sharing. Your location is private."
+            if let previousRoom, let result: Roster = try? await request("status"),
+               result.liveSessions?.contains(where: { $0.id == id && $0.joined }) == true,
+               result.liveSessions?.contains(where: { $0.id == previousRoom.uuidString.lowercased() && $0.joined }) == false {
+                apply(result)
+                sessionStatus = "Joined your buddies’ session."
+                return true
+            }
+            sessionStatus = previousRoom == nil ? "Couldn’t join live sharing. Your location is private." :
+                "Couldn’t switch buddy sessions. Try the invitation again."
             return false
         }
     }

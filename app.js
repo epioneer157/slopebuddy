@@ -1116,7 +1116,7 @@ return h('div',{className:(welcome?'welcome-shell':'app-shell'+(recording?' reco
     buddy:native?.buddy?.sessionStatus,message:buddyMessage||
       (native?.status?.startsWith('Session ended after')?native.status:null)||native?.notice||
       (/saved to Keychain|Could not save the pin/.test(native?.marshall?.status)?native.marshall.status:null)}),
-  nativeUI&&h(BuddyInviteToast,{native}),
+  nativeUI&&h(BuddyInviteToast,{native,onBuddies:s.tab==='Buddies'}),
   deleteDay&&h(DeleteSessionPrompt,{day:deleteDay,onClose:()=>setDeleteDay(null),onDelete:()=>{
     nativeCommand('deleteSavedSession',deleteDay.id);setDeleteDay(null);
   }}),

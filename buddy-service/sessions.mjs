@@ -76,8 +76,8 @@ export class BuddySessions {
       LEFT JOIN profiles i ON i.id=m.inviter
       WHERE s.ended IS NULL AND s.started>? ORDER BY s.started DESC`, id, now()-liveDuration)
       .filter(room => room.accepted || this.areFriends(id, room.inviter))
-      .map(({id: room,resort,name,inviterName,invitedAt,accepted,owner}) => ({
-        id: room, resort, name, inviter: inviterName, host: inviterName, invitedAt, owner, mine: owner === id,
+      .map(({id: room,resort,name,inviter,inviterName,invitedAt,accepted,owner}) => ({
+        id: room, resort, name, inviter: inviterName, inviterID: inviter, host: inviterName, invitedAt, owner, mine: owner === id,
         participants: this.rows(`SELECT m.id,p.name,m.accepted,m.invited_at AS invitedAt FROM buddy_session_members m
           JOIN profiles p ON p.id=m.id WHERE m.session=? AND (? OR m.id=?) ORDER BY p.name`, room, accepted, id)
           .map(person => ({id: person.id, name: person.name, joined: Boolean(person.accepted), invitedAt: person.invitedAt})),
@@ -127,32 +127,37 @@ export class BuddySessions {
     return this.end(id, group);
   }
 
-  join(id, {group, resort}) {
-    if (!validID(group)) return 400;
-    const session = this.active(group);
-    const member = this.rows("SELECT accepted,inviter FROM buddy_session_members WHERE session=? AND id=?",group,id)[0];
-    if (!session || session.resort !== resort || !member ||
-        (!member.accepted && !this.areFriends(id,member.inviter))) return 403;
-    this.sql.exec("UPDATE buddy_session_members SET accepted=1 WHERE session=? AND id=?",group,id);
-    return 200;
+  join(id, {group, resort, previousGroup}) {
+    if (!validID(group) || (previousGroup != null && !validID(previousGroup))) return 400;
+    return this.storage.transactionSync(() => {
+      const session = this.active(group);
+      const member = this.rows("SELECT accepted,inviter FROM buddy_session_members WHERE session=? AND id=?",group,id)[0];
+      if (!session || session.resort !== resort || !member ||
+          (!member.accepted && !this.areFriends(id,member.inviter))) return 403;
+      this.sql.exec("UPDATE buddy_session_members SET accepted=1 WHERE session=? AND id=?",group,id);
+      if (previousGroup && previousGroup !== group) this.leave(id, previousGroup);
+      return 200;
+    });
   }
 
   end(id, group) {
     if (!validID(group)) return 400;
-    this.storage.transactionSync(() => {
-      if (!this.active(group)) return;
-      this.sql.exec("DELETE FROM buddy_session_members WHERE session=? AND id=?", group, id);
-      if (this.rows("SELECT 1 FROM active_groups WHERE host=? AND id=?", group, id).length) {
-        this.sql.exec("DELETE FROM locations WHERE id=?", id);
-        this.sql.exec("DELETE FROM location_metrics WHERE id=?", id);
-        this.sql.exec("DELETE FROM active_groups WHERE host=? AND id=?", group, id);
-        this.sql.exec("UPDATE ski_safety SET host=NULL WHERE host=? AND id=?",group,id);
-      }
-      if (!this.rows("SELECT 1 FROM buddy_session_members WHERE session=? AND accepted=1 LIMIT 1",group).length) {
-        this.sql.exec("UPDATE buddy_sessions SET ended=? WHERE id=?",now(),group);
-      }
-    });
+    this.storage.transactionSync(() => this.leave(id, group));
     return 200;
+  }
+
+  leave(id, group) {
+    if (!this.active(group)) return;
+    this.sql.exec("DELETE FROM buddy_session_members WHERE session=? AND id=?", group, id);
+    if (this.rows("SELECT 1 FROM active_groups WHERE host=? AND id=?", group, id).length) {
+      this.sql.exec("DELETE FROM locations WHERE id=?", id);
+      this.sql.exec("DELETE FROM location_metrics WHERE id=?", id);
+      this.sql.exec("DELETE FROM active_groups WHERE host=? AND id=?", group, id);
+      this.sql.exec("UPDATE ski_safety SET host=NULL WHERE host=? AND id=?",group,id);
+    }
+    if (!this.rows("SELECT 1 FROM buddy_session_members WHERE session=? AND accepted=1 LIMIT 1",group).length) {
+      this.sql.exec("UPDATE buddy_sessions SET ended=? WHERE id=?",now(),group);
+    }
   }
 
   allowedRecipients(id, recipients) {

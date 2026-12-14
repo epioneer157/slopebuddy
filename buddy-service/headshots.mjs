@@ -86,7 +86,7 @@ async function verifyPurchase(env, id, account, sandbox, proof) {
   return matchesPurchase(transaction, id, account, sandbox);
 }
 
-const portraitPrompt = "Turn the person in the selfie into a stylized 3D animated cartoon character for their ski profile. Make the style unmistakably cartoon: a slightly oversized head, big expressive eyes, simplified rounded facial features, sculpted hair, smooth matte materials, and soft studio lighting. Keep the person's recognizable likeness, age, skin tone, hairstyle, facial hair, and any glasses. Do not make a photograph or a realistic painted portrait. Center one head-and-shoulders character with room for a circular crop. No text, borders, logos, grids, or other people.";
+const portraitPrompt = "Create a playful, unmistakably exaggerated cartoon caricature of the person in the selfie as a ski avatar. Draw the head about twice its normal size relative to the shoulders. Pick the person's two or three most recognizable facial features—such as a prominent nose, eyebrows, cheekbones, chin, glasses, or grin—and exaggerate their shapes and proportions with bold, curving silhouettes. Use oversized expressive eyes, a strong expression, sculpted hair, and simplified matte shading like a character in a stylized animated film. Keep their recognizable likeness, age, and skin tone while departing decisively from anatomical realism. Avoid photorealism, photo filters, realistic facial proportions, and generic doll faces. Center one head-and-shoulders character with space for a circular crop. No text, borders, logos, grids, or other people.";
 const portraitStyles = [
   "Orange ski jacket with a navy collar, a cheerful grin, and snowy pine trees behind them.",
   "Navy ski jacket, a playful raised eyebrow, and a softly lit blue alpine ridge.",
@@ -183,6 +183,12 @@ export class Headshots {
           WHERE images.id = ? AND packs.owner = ? AND packs.completed = 1`, body.id, owner).toArray()[0];
         return row ? json({image: row.image}) : fail(404);
       }
+      case "headshot-delete":
+        if (typeof body.id !== "string" || !imageID.test(body.id)) return fail(400);
+        this.sql.exec(`DELETE FROM headshot_images WHERE id = ? AND purchase IN (
+          SELECT purchase FROM headshot_packs WHERE owner = ? AND completed = 1
+        )`, body.id, owner);
+        return json({deleted:true});
       case "headshot-redeem":
         return this.redeem(owner, body);
       default:

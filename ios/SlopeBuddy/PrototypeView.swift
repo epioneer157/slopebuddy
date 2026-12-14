@@ -260,11 +260,11 @@ struct PrototypeView: UIViewRepresentable {
                     connectLiveSession(UUID(), invitees: invitees)
                 }
             case "acceptSessionInvite":
-                guard let room = UUID(uuidString: text), activeRoom == nil, !connectingRoom,
+                guard let room = UUID(uuidString: text), room != activeRoom, !connectingRoom,
                       let resort = recorder.startResort,
                       buddies.roster?.liveSessions?.contains(where: { $0.id == text && $0.resort == resort.id && !$0.joined }) == true else { return }
                 if recorder.session != nil || recorder.start() {
-                    connectLiveSession(room, invitees: nil, openBuddies: true)
+                    connectLiveSession(room, invitees: nil, openBuddies: true, replacing: activeRoom)
                 }
             case "leaveBuddySession":
                 if let activeRoom, activeRoom.uuidString.lowercased() == text { finishLiveSharing() }
@@ -361,14 +361,14 @@ struct PrototypeView: UIViewRepresentable {
             presenter.present(alert, animated: true)
         }
 
-        private func connectLiveSession(_ room: UUID, invitees: [String]?, openBuddies: Bool = false) {
-            guard activeRoom == nil, !connectingRoom, let session = recorder.session, let resort = session.resort else { return }
+        private func connectLiveSession(_ room: UUID, invitees: [String]?, openBuddies: Bool = false, replacing previousRoom: UUID? = nil) {
+            guard activeRoom == previousRoom, !connectingRoom, let session = recorder.session, let resort = session.resort else { return }
             connectingRoom = true
             scheduleSnapshot()
             Task {
                 defer { connectingRoom = false; scheduleSnapshot() }
-                guard await buddies.allowSharing(in: room, resort: resort, invitees: invitees) else { return }
-                guard recorder.session?.id == session.id, activeRoom == nil else {
+                guard await buddies.allowSharing(in: room, resort: resort, invitees: invitees, replacing: previousRoom) else { return }
+                guard recorder.session?.id == session.id, activeRoom == previousRoom else {
                     buddies.endRoom(room)
                     return
                 }
@@ -382,7 +382,7 @@ struct PrototypeView: UIViewRepresentable {
         }
 
         private func restoreLiveSharing(using roster: BuddyService.Roster?) {
-            guard let room = activeRoom, let session = recorder.session, let roster,
+            guard !connectingRoom, let room = activeRoom, let session = recorder.session, let roster,
                   UserDefaults.standard.string(forKey: "slope.friends.sharingSession") == session.id.uuidString else { return }
             let key = room.uuidString.lowercased()
             guard roster.liveSessions?.contains(where: { $0.id == key && $0.joined }) == true else {
@@ -501,7 +501,8 @@ struct PrototypeView: UIViewRepresentable {
             let original = (try? Data(contentsOf: originalPhotoURL)) ??
                 (activeHeadshotID == nil ? (try? Data(contentsOf: photoURL)) : nil)
             let view = HeadshotEditor(store: headshots, name: profileName,
-                originalPhoto: original.flatMap { UIImage(data: $0) }, activeHeadshotID: activeHeadshotID) { [weak self] image, id in
+                originalPhoto: original.flatMap { UIImage(data: $0) }, activeHeadshotID: activeHeadshotID,
+                removeAvatar: { [weak self] id in self?.removeAvatar(id) ?? false }) { [weak self] image, id in
                     self?.storePhoto(image, headshotID: id) ?? false
                 }
             let controller = UIHostingController(rootView: view)
@@ -593,6 +594,33 @@ struct PrototypeView: UIViewRepresentable {
             }
             scheduleSnapshot()
             return true
+        }
+
+        private func removeAvatar(_ id: String?) -> Bool {
+            if let id {
+                guard id == activeHeadshotID else { return true }
+                if let data = try? Data(contentsOf: originalPhotoURL), let photo = UIImage(data: data) {
+                    return storePhoto(photo)
+                }
+            }
+            do {
+                if id == nil, FileManager.default.fileExists(atPath: originalPhotoURL.path) {
+                    try FileManager.default.removeItem(at: originalPhotoURL)
+                }
+                guard id != nil || activeHeadshotID == nil else { return true }
+                if FileManager.default.fileExists(atPath: photoURL.path) {
+                    try FileManager.default.removeItem(at: photoURL)
+                }
+                UserDefaults.standard.removeObject(forKey: Self.activeHeadshotKey)
+                UserDefaults.standard.set("", forKey: "slope.profile.facebookPhoto")
+                localPhoto = nil
+                sharedAvatar = ""
+                syncProfile()
+                scheduleSnapshot()
+                return true
+            } catch {
+                return false
+            }
         }
 
         private func scanBuddyQR(name: String) {
