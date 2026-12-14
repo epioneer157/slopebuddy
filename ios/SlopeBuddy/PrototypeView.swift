@@ -246,7 +246,9 @@ struct PrototypeView: UIViewRepresentable {
             case "sendSessionInvites":
                 let requested = body["invitees"] as? [String] ?? []
                 let nearby = Set(buddies.roster?.nearby ?? [])
-                let invitees = Array(Set(requested).intersection(nearby)).sorted()
+                let room = buddies.roster?.liveSessions?.first { $0.id == buddies.selectedGroup && $0.joined }
+                let pending = room?.participants?.filter { !$0.joined }.map(\.id) ?? []
+                let invitees = Array(Set(requested).intersection(nearby.union(pending))).sorted()
                 guard !invitees.isEmpty, recorder.session != nil,
                       recorder.session?.resort?.id == recorder.startResort?.id else { return }
                 if let activeRoom {

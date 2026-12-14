@@ -737,14 +737,13 @@ function MarshallResortMap({track=[],focused,native,active,onOwn,onBuddy}) {
   const pin=project&&location?project(location):null;
   const trails=track.filter(segment=>segment.length>1);
   const visible=active&&showBuddies;
-  const center=native?.session?.match;
-  const gpsOnly=visible&&!project;
-  // An unaligned illustration has no geographic scale. Plot relative GPS on a separate view.
+  const center=native?.marshall?.pin||native?.session?.match;
+  // Without driveway calibration, anchor relative GPS at the house end of the drawing.
   const gpsPoint=fix=>{
     const x=(fix.longitude-center.longitude)*111195*Math.cos(center.latitude*Math.PI/180);
     const y=(fix.latitude-center.latitude)*111195;
-    const scale=160/Math.max(25,center.radius);
-    return [320+x*scale,200-y*scale];
+    const scale=140/Math.max(25,center.radius);
+    return [476+x*scale,246-y*scale];
   };
   const markers=visible&&(project||center)?
     liveMapPeople(native).flatMap(person=>{
@@ -756,8 +755,8 @@ function MarshallResortMap({track=[],focused,native,active,onOwn,onBuddy}) {
   return h(React.Fragment,null,
     h(MapViewer,{label:'Marshall Hills trail map',rotatable:false,aspect:640/400,
       controls:active&&h(MapBuddyToggle,{enabled:showBuddies,onClick:()=>setShowBuddies(value=>!value)})},
-      h('div',{className:'marshall-resort-map'+(gpsOnly?' coordinates-only':'')},
-        !gpsOnly&&h('img',{src:'marshall-hills-map.webp',width:640,height:400,
+      h('div',{className:'marshall-resort-map'},
+        h('img',{src:'marshall-hills-map.webp',width:640,height:400,
           alt:'Marshall Hills trail map showing the house and driveway.'}),
         project&&h('svg',{viewBox:'0 0 640 400','aria-hidden':true},
           ...trails.map((segment,index)=>h('polyline',{key:index,points:segment.map(point=>project(point).join(',')).join(' '),

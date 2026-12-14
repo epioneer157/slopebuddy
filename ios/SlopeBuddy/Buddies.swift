@@ -45,6 +45,7 @@ final class BuddyService: ObservableObject {
             let id: String
             let name: String
             let joined: Bool
+            let invitedAt: Date?
         }
 
         let owner: String?
@@ -55,6 +56,7 @@ final class BuddyService: ObservableObject {
         let name: String
         let host: String
         let inviter: String?
+        let invitedAt: Date?
         let joined: Bool
         let sharing: [String]
     }
@@ -233,7 +235,9 @@ final class BuddyService: ObservableObject {
             select(nil)
         }
         signature = (roster.members.map { $0.id + ":" + $0.status } +
-            (roster.liveSessions ?? []).filter { !$0.joined }.map(\.id)).sorted().joined(separator: ",")
+            (roster.liveSessions ?? []).filter { !$0.joined }.map { room in
+                room.id + ":" + String(room.invitedAt?.timeIntervalSince1970 ?? 0)
+            }).sorted().joined(separator: ",")
         if visible { markRead(true) }
         else { activity = seen != nil && seen != signature }
     }

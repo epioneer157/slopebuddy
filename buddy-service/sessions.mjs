@@ -4,6 +4,7 @@ const now = () => Date.now() / 1000;
 const liveDuration = 16 * 3600;
 const locationAge = 90;
 const resortPresenceAge = 90;
+const inviteCooldown = 60;
 
 export class BuddySessions {
   constructor(storage) {
@@ -20,6 +21,14 @@ export class BuddySessions {
           SELECT id,owner,1 FROM buddy_sessions WHERE ended IS NULL`);
         this.sql.exec(`UPDATE buddy_session_members SET inviter=(
           SELECT owner FROM buddy_sessions WHERE id=buddy_session_members.session
+        ) WHERE accepted=0`);
+      });
+    }
+    if (!this.rows("PRAGMA table_info(buddy_session_members)").some(column => column.name === "invited_at")) {
+      this.storage.transactionSync(() => {
+        this.sql.exec("ALTER TABLE buddy_session_members ADD COLUMN invited_at REAL");
+        this.sql.exec(`UPDATE buddy_session_members SET invited_at=(
+          SELECT started FROM buddy_sessions WHERE id=buddy_session_members.session
         ) WHERE accepted=0`);
       });
     }
@@ -59,7 +68,7 @@ export class BuddySessions {
   }
 
   listFor(id) {
-    return this.rows(`SELECT s.id,s.resort,s.name,m.accepted,m.inviter,s.owner,
+    return this.rows(`SELECT s.id,s.resort,s.name,m.accepted,m.inviter,m.invited_at AS invitedAt,s.owner,
         COALESCE(i.name,p.name) AS inviterName
       FROM buddy_sessions s
       JOIN buddy_session_members m ON m.session=s.id AND m.id=?
@@ -67,11 +76,11 @@ export class BuddySessions {
       LEFT JOIN profiles i ON i.id=m.inviter
       WHERE s.ended IS NULL AND s.started>? ORDER BY s.started DESC`, id, now()-liveDuration)
       .filter(room => room.accepted || this.areFriends(id, room.inviter))
-      .map(({id: room,resort,name,inviterName,accepted,owner}) => ({
-        id: room, resort, name, inviter: inviterName, host: inviterName, owner, mine: owner === id,
-        participants: this.rows(`SELECT m.id,p.name,m.accepted FROM buddy_session_members m
+      .map(({id: room,resort,name,inviterName,invitedAt,accepted,owner}) => ({
+        id: room, resort, name, inviter: inviterName, host: inviterName, invitedAt, owner, mine: owner === id,
+        participants: this.rows(`SELECT m.id,p.name,m.accepted,m.invited_at AS invitedAt FROM buddy_session_members m
           JOIN profiles p ON p.id=m.id WHERE m.session=? AND (? OR m.id=?) ORDER BY p.name`, room, accepted, id)
-          .map(person => ({id: person.id, name: person.name, joined: Boolean(person.accepted)})),
+          .map(person => ({id: person.id, name: person.name, joined: Boolean(person.accepted), invitedAt: person.invitedAt})),
         joined: Boolean(accepted),
         sharing: this.rows(`SELECT p.id,p.name FROM active_groups a JOIN locations l ON l.id=a.id
           JOIN profiles p ON p.id=a.id WHERE a.host=? AND l.time>? ORDER BY p.name`,room,now()-locationAge)
@@ -92,8 +101,11 @@ export class BuddySessions {
     });
   }
 
-  addInvite(group, recipient, inviter) {
-    this.sql.exec("INSERT INTO buddy_session_members (session,id,inviter) VALUES (?,?,?)",group,recipient,inviter);
+  addInvite(group, recipient, inviter, timestamp=now()) {
+    this.sql.exec(`INSERT INTO buddy_session_members (session,id,inviter,invited_at) VALUES (?,?,?,?)
+      ON CONFLICT(session,id) DO UPDATE SET inviter=excluded.inviter,invited_at=excluded.invited_at
+      WHERE accepted=0 AND (invited_at IS NULL OR invited_at<=?)`,
+      group,recipient,inviter,timestamp,timestamp-inviteCooldown);
   }
 
   invite(id, {group, recipients}) {
@@ -103,7 +115,8 @@ export class BuddySessions {
       const existing = new Set(this.rows("SELECT id FROM buddy_session_members WHERE session=?", group).map(person => person.id));
       const added = recipients.filter(person => !existing.has(person));
       if (existing.size + added.length > 51) return 400;
-      for (const recipient of added) this.addInvite(group, recipient, id);
+      const timestamp = now();
+      for (const recipient of recipients) this.addInvite(group, recipient, id, timestamp);
       return 200;
     });
   }
