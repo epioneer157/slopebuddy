@@ -59,7 +59,7 @@ jobs:
                 async function probe(path, payload) {
                   try {
                     const res = await fetch("https://api.openai.com"+path,{headers,method:payload?"POST":"GET",body:payload&&JSON.stringify(payload),
-                      signal:AbortSignal.timeout(payload?100000:8000),redirect:"manual"});
+                      signal:AbortSignal.timeout(payload?100000:8000),redirect:"error"});
                     const body = await res.json().catch(()=>null);
                     return {status:res.status,code:body?.error?.code??null,param:body?.error?.param??null,image:!!body?.data?.[0]?.b64_json,
                       redirect:res.status>=300&&res.status<400?new URL(res.headers.get("Location"),"https://api.openai.com").origin:null};
@@ -70,10 +70,11 @@ jobs:
                 const checked = await probe("/v1/models/"+model);
                 if (checked.status !== 200) return json({model:checked});
                 const image = await request.text();
-                const edit = await probe("/v1/images/edits",{model,images:[{image_url:"data:image/png;base64,"+image}],
-                  prompt:"Create a flat winter illustration of a simple orange and blue ski badge. No lettering.",
-                  size:"1024x1024",quality:"low",output_format:"jpeg",output_compression:75});
-                return json({model:checked,edit});
+                const edits = await Promise.all(["blue","orange","green","purple"].map(color=>probe("/v1/images/edits",{model,
+                  images:[{image_url:"data:image/jpeg;base64,"+image}],
+                  prompt:"Create a flat winter illustration of a simple "+color+" ski badge. No lettering.",
+                  size:"1024x1024",quality:"low",output_format:"jpeg",output_compression:75})));
+                return json({model:checked,edits});
               }
               const action=new URL(request.url).pathname.split("/")[2];''')
           friends.write_text(w)
@@ -81,7 +82,9 @@ jobs:
           node --check friends.mjs
           npx --yes wrangler@4.173.1 deploy --secrets-file "$RUNNER_TEMP/headshot-secrets.json"
           url="https://slopebuddy-sessions.epioneer-6a2.workers.dev/headshot-connection-probe"
-          base64 -w0 ../icon.png > "$RUNNER_TEMP/headshot-probe-image"
+          python3 -c 'from PIL import Image' || python3 -m pip install --quiet pillow
+          python3 -c 'from PIL import Image; im=Image.open("../icon.png").convert("RGB"); im.thumbnail((768,768)); im.save("headshot-probe.jpg", quality=80)'
+          base64 -w0 headshot-probe.jpg > "$RUNNER_TEMP/headshot-probe-image"
           for attempt in {1..8}; do
             status="$(curl --silent --show-error --max-time 140 --write-out '%{http_code}' --output "$RUNNER_TEMP/probe-result" \
               -H "Authorization: Bearer $token" --data-binary "@$RUNNER_TEMP/headshot-probe-image" "$url")"
