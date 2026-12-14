@@ -15,6 +15,22 @@ struct Resort: Codable, Identifiable, Equatable {
     static let sugar = Resort(name: "Sugar Mountain Resort", latitude: 36.1299,
         longitude: -81.8634, radius: 1900, key: "sugar")
 
+    static func internalMarshallHills(_ pin: String) -> Resort? {
+        let fields = pin.split(separator: ",", omittingEmptySubsequences: false)
+        guard fields.count == 2,
+              let latitude = Double(fields[0].trimmingCharacters(in: .whitespacesAndNewlines)),
+              let longitude = Double(fields[1].trimmingCharacters(in: .whitespacesAndNewlines)),
+              (-90...90).contains(latitude), (-180...180).contains(longitude) else { return nil }
+        return Resort(name: "Marshall Hills", latitude: latitude, longitude: longitude, radius: 250, key: "marshall-hill")
+    }
+
+    func containsMarshallLocation(_ fix: SkiFix) -> Bool {
+        let distance = hypot((fix.latitude - latitude) * 111_195,
+                             (fix.longitude - longitude) * 111_195 * cos(latitude * .pi / 180))
+        // Wi-Fi-only iPads can use a less precise fix if its whole accuracy circle fits.
+        return fix.accuracy > 0 && distance <= radius && (fix.accuracy <= 65 || distance + fix.accuracy <= radius)
+    }
+
     private struct Catalog: Decodable { let areas: [Area] }
     private struct Area: Decodable {
         let resort: Resort

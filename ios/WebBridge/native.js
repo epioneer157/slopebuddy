@@ -26,7 +26,7 @@ function LiveSessionList({rooms,onJoin,eligible}) {
   if(!rooms.length)return null;
   return h('div',{className:'live-session-list'},h('h3',null,'Live buddy sessions'),
     ...rooms.map(room=>h('div',{className:'live-session-row',key:room.id},
-      h('div',null,h('b',null,room.host+' · '+room.name),
+      h('div',null,h('b',null,(room.inviter||room.host)+' · '+room.name),
         h('small',null,room.sharing.length?'Sharing now: '+room.sharing.join(', '):'Waiting for shared GPS')),
       room.joined?null:onJoin?h('button',{type:'button',disabled:!eligible(room),onClick:()=>onJoin(room.id)},'Join & share'):
         h('small',null,'Join from Start Session'))));
@@ -107,10 +107,12 @@ function NativeBuddies({native,active}) {
   const resort=native?.startResort?.key||native?.startResort?.name;
   const activeResort=native?.session?.match?.key||native?.session?.match?.name;
   const rooms=buddy.roster?.liveSessions||[];
-  const room=rooms.find(item=>item.id===buddy.selectedGroup)||
-    (active&&rooms.find(item=>item.mine&&item.resort===activeResort));
-  const canInvite=active&&resort&&resort===activeResort&&(!room||room.mine);
-  const participants=room?.participants||[];
+  const room=rooms.find(item=>item.id===buddy.selectedGroup&&item.joined);
+  const canInvite=active&&resort&&resort===activeResort;
+  const selfID=buddy.roster?.selfID;
+  const participants=[...(room?.participants||[])].sort((left,right)=>
+    Number(right.id===selfID)-Number(left.id===selfID)||
+    Number(right.joined)-Number(left.joined)||left.name.localeCompare(right.name));
   const sessionMembers=new Map(participants.map(person=>[person.id,person]));
   const members=[...(buddy.roster?.members||[])].sort((left,right)=>
     Number(nearby.has(right.id))-Number(nearby.has(left.id))||
@@ -146,19 +148,26 @@ function NativeBuddies({native,active}) {
   return h('div',{className:'native-buddies'},
     title('Buddies'),
     h('button',{type:'button',className:'buddy-add-circle','aria-label':'Add buddies',onClick:()=>{nativeCommand('dismissQR');setAdding(true)}},icon('plus')),
-    (invitees.length>0||room)&&h('section',{className:'panel buddy-invite-panel','aria-label':'Invite'},
+    room&&h('section',{className:'panel buddy-session-panel','aria-label':'Buddies in Session'},
+      h('h3',{className:'buddy-session-tag'},'Buddies in Session'),
+      h('ul',{className:'buddy-invite-list'},...participants.map(person=>{
+        const own=person.id===selfID;
+        const member=members.find(item=>item.id===person.id);
+        return h('li',{key:person.id,className:'buddy-session-member'},
+          h(BuddyAvatar,{name:person.name,photo:own?native?.profile?.photo:member&&photo(member)}),
+          h('b',null,person.name),h('small',null,own?'You':person.joined?'In session':'Invited'),
+          own&&h(CloseButton,{label:'Leave buddy session',disabled:buddy.sessionBusy,
+            onClick:()=>nativeCommand('leaveBuddySession',room.id)}));
+      }))),
+    invitees.length>0&&h('section',{className:'panel buddy-invite-panel','aria-label':'Invite'},
       h('div',{className:'buddy-panel-heading'},h('h3',null,'Invite'),
-        canInvite&&h('button',{type:'button',className:'hot',disabled:!invitees.length||buddy.sessionBusy,
+        h('button',{type:'button',className:'hot',disabled:buddy.sessionBusy,
           onClick:()=>nativeCommand('sendSessionInvites',undefined,{invitees:invitees.map(person=>person.id)})},'Invite')),
       h('ul',{className:'buddy-invite-list'},
         ...invitees.map(person=>h('li',{key:person.id},h('b',null,person.name),
-          h(CloseButton,{label:'Remove '+person.name+' from the invite',onClick:()=>setQueued(current=>current.filter(id=>id!==person.id))}))),
-        ...participants.map(person=>h('li',{key:person.id},h('b',null,person.name),
-          h('small',null,person.id===room.owner?'Host':person.joined?'In session':'Invited'),
-          person.id!==room.owner&&(room.mine||person.id===buddy.roster?.selfID)&&
-            h(CloseButton,{label:'Remove '+person.name+' from the session',onClick:()=>nativeCommand('removeSessionInvite',room.id,{id:person.id})}))))),
+          h(CloseButton,{label:'Remove '+person.name+' from the invite',onClick:()=>setQueued(current=>current.filter(id=>id!==person.id))}))))),
     ...rooms.filter(item=>!item.joined).map(item=>h('section',{className:'panel buddy-invite-panel',key:item.id},
-      h('h3',null,'Session invitation'),h('p',null,item.host+' invited you to ski at '+item.name+'.'),
+      h('h3',null,'Session invitation'),h('p',null,(item.inviter||item.host)+' invited you to ski at '+item.name+'.'),
       h('div',{className:'buddy-reply-actions'},
         h('button',{className:'hot',disabled:!!room||resort!==item.resort||buddy.sessionBusy,
           onClick:()=>nativeCommand('acceptSessionInvite',item.id)},'Accept'),
@@ -199,7 +208,7 @@ function BuddyInviteToast({native}) {
   if(!room)return null;
   return h('div',{className:'feedback-stack session-invite-toast',key:room.id},
     h('div',{className:'feedback-card'},
-      h(ToastMascot),h('p',{role:'status'},room.host+' invited you to a session at '+room.name+'.'),
+      h(ToastMascot),h('p',{role:'status'},(room.inviter||room.host)+' invited you to a session at '+room.name+'.'),
       h('button',{type:'button',className:'hot',disabled:buddy.sessionBusy,onClick:()=>{
         if(resort===room.resort&&!buddy.selectedGroup)nativeCommand('acceptSessionInvite',room.id);
         else window.slopeOpenBuddies?.();

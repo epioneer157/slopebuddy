@@ -40,11 +40,24 @@ for(let attempt=0;attempt<(watchInternal ? 60 : 18);attempt++){
   if(attempt+1<(watchInternal ? 60 : 18))await wait(8000);
 }
 if(build?.attributes.processingState!=="VALID")throw Error("Apple is still processing build "+buildNumber);
+if(process.argv.includes("--require-internal")){
+  if(build.attributes.buildAudienceType!=="INTERNAL_ONLY")throw Error("Build must be restricted to internal TestFlight.");
+  console.log("Verified internal-only audience for build "+buildNumber+".");
+}
 async function assign(group) {
   const path="betaGroups/"+group+"/relationships/builds";
   const current=requireOK(await request(path),"Read group");
   if(!current.data.some(entry=>entry.id===build.id)){
-    requireOK(await request(path,{data:[{type:"builds",id:build.id}]}),"Assign build");
+    const relationship="builds/"+build.id+"/relationships/betaGroups";
+    const payload={data:[{type:"betaGroups",id:group}]};
+    let assigned;
+    for(let attempt=0;attempt<6;attempt++){
+      assigned=await request(relationship,payload);
+      if(![404,409].includes(assigned.status))break;
+      if(requireOK(await request(path),"Read group").data.some(entry=>entry.id===build.id))return;
+      if(attempt<5)await wait(10000);
+    }
+    requireOK(assigned,"Assign build");
   }
   const verified=requireOK(await request(path),"Verify group");
   if(!verified.data.some(entry=>entry.id===build.id))throw Error("Group assignment was not confirmed");

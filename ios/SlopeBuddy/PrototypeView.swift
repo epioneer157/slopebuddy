@@ -56,6 +56,7 @@ struct PrototypeView: UIViewRepresentable {
         private var ready = false
         private var pendingUpdate = false
         private var foreground = false
+        private var openSessionOnResume = false
         private var openedInvitation: UUID?
         private var showingInvitation = false
         private var qrCode: String?
@@ -149,8 +150,14 @@ struct PrototypeView: UIViewRepresentable {
             guard foreground != active else { return }
             foreground = active
             if active {
+                openSessionOnResume = true
+                scheduleSnapshot()
                 recorder.resume()
-                recorder.refreshResortIfAuthorized()
+                if recorder.marshallPin != nil && recorder.authorization == .notDetermined {
+                    recorder.locate()
+                } else {
+                    recorder.refreshResortIfAuthorized()
+                }
                 recorder.recoverWatchSessionsAutomatically()
                 refreshBuddyLocation()
             }
@@ -180,6 +187,7 @@ struct PrototypeView: UIViewRepresentable {
             let encoder = JSONEncoder()
             encoder.dateEncodingStrategy = .millisecondsSince1970
             let value = Snapshot(
+                openSession: openSessionOnResume,
                 session: recorder.session.map(Day.init),
                 history: recorder.history.map(Day.init),
                 historyStatus: recorder.historyStatus,
@@ -187,7 +195,7 @@ struct PrototypeView: UIViewRepresentable {
                 continuableSession: recorder.continuableSession.map(Day.init),
                 startResort: recorder.startResort,
                 profile: NativeProfileData(name: profileName, photo: localPhoto, facebookPhoto: facebookPhoto, status: profileStatus),
-                marshall: MarshallTest(pin: recorder.marshallPin, watching: recorder.marshallWatching,
+                marshall: MarshallTest(enabled: recorder.marshallEnabled, pin: recorder.marshallPin, watching: recorder.marshallWatching,
                     detected: recorder.marshallDetected, status: recorder.marshallStatus, alignment: recorder.marshallAlignment,
                     modelReady: FileManager.default.fileExists(atPath: marshallModelURL.path),
                     modelStatus: marshallModelStatus),
@@ -203,6 +211,7 @@ struct PrototypeView: UIViewRepresentable {
                 officialMapDate: maps.result(for: .sugar)?.date, officialMapFailed: maps.failed == "sugar"
             )
             guard let bytes = try? encoder.encode(value), let json = String(data: bytes, encoding: .utf8) else { return }
+            openSessionOnResume = false
             webView.evaluateJavaScript("window.slopeReceive?.(\(json))")
         }
 
@@ -240,7 +249,7 @@ struct PrototypeView: UIViewRepresentable {
                       recorder.session?.resort?.id == recorder.startResort?.id else { return }
                 if let activeRoom {
                     guard buddies.roster?.liveSessions?.contains(where: {
-                        $0.id == activeRoom.uuidString.lowercased() && $0.mine == true
+                        $0.id == activeRoom.uuidString.lowercased() && $0.joined
                     }) == true else { return }
                     Task { await buddies.inviteToRoom(activeRoom, recipients: invitees) }
                 } else {
@@ -253,6 +262,8 @@ struct PrototypeView: UIViewRepresentable {
                 if recorder.session != nil || recorder.start() {
                     connectLiveSession(room, invitees: nil, openBuddies: true)
                 }
+            case "leaveBuddySession":
+                if let activeRoom, activeRoom.uuidString.lowercased() == text { finishLiveSharing() }
             case "removeSessionInvite":
                 if let id = body["id"] as? String {
                     Task { await buddies.removeFromRoom(text, id: id) }
@@ -447,12 +458,14 @@ struct PrototypeView: UIViewRepresentable {
         }
 
         private func configureLocalResort() {
-            guard recorder.session == nil, let presenter = webView?.window?.rootViewController,
+            guard recorder.marshallEnabled, recorder.session == nil, let presenter = webView?.window?.rootViewController,
                   presenter.presentedViewController == nil else { return }
-            let setup = UIAlertController(title: "Marshall Hills", message: "Set your private resort pin while you’re at home. It stays on this iPhone.", preferredStyle: .alert)
-            setup.addAction(UIAlertAction(title: "Use my current location", style: .default) { [weak self] _ in
-                self?.recorder.useCurrentLocationForMarshall()
-            })
+            let setup = UIAlertController(title: "Marshall Hills", message: "Set the two driveway points to align the Runs map on this device.", preferredStyle: .alert)
+            if recorder.marshallPin == nil {
+                setup.addAction(UIAlertAction(title: "Use my current location", style: .default) { [weak self] _ in
+                    self?.recorder.useCurrentLocationForMarshall()
+                })
+            }
             if recorder.marshallPin != nil {
                 setup.addAction(UIAlertAction(title: "Save GPS at driveway entrance", style: .default) { [weak self] _ in
                     self?.captureMarshallLandmark(.entrance)
@@ -705,6 +718,7 @@ struct PrototypeView: UIViewRepresentable {
 
 private struct Snapshot: Encodable {
     let sessionPanorama = true
+    let openSession: Bool
     let session: Day?
     let history: [Day]
     let historyStatus: String
@@ -731,6 +745,7 @@ private struct NativeProfileData: Encodable {
 }
 
 private struct MarshallTest: Encodable {
+    let enabled: Bool
     let pin: Resort?
     let watching: Bool
     let detected: Bool

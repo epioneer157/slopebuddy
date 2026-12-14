@@ -13,6 +13,16 @@ export class BuddySessions {
     this.sql.exec("CREATE TABLE IF NOT EXISTS buddy_session_members(session TEXT, id TEXT, accepted INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(session,id))");
     this.sql.exec("CREATE TABLE IF NOT EXISTS resort_presence(id TEXT PRIMARY KEY, resort TEXT NOT NULL, time REAL NOT NULL)");
     this.sql.exec("CREATE INDEX IF NOT EXISTS buddy_session_members_id ON buddy_session_members(id)");
+    if (!this.rows("PRAGMA table_info(buddy_session_members)").some(column => column.name === "inviter")) {
+      this.storage.transactionSync(() => {
+        this.sql.exec("ALTER TABLE buddy_session_members ADD COLUMN inviter TEXT");
+        this.sql.exec(`INSERT OR IGNORE INTO buddy_session_members (session,id,accepted)
+          SELECT id,owner,1 FROM buddy_sessions WHERE ended IS NULL`);
+        this.sql.exec(`UPDATE buddy_session_members SET inviter=(
+          SELECT owner FROM buddy_sessions WHERE id=buddy_session_members.session
+        ) WHERE accepted=0`);
+      });
+    }
   }
 
   rows(query, ...args) { return this.sql.exec(query, ...args).toArray(); }
@@ -26,12 +36,9 @@ export class BuddySessions {
   }
 
   canJoin(id, room) {
-    const session = this.active(room);
-    if (!session) return false;
-    if (session.owner === id) return true;
-    return this.areFriends(id, session.owner) && this.rows(
+    return Boolean(this.active(room) && this.rows(
       "SELECT 1 FROM buddy_session_members WHERE session=? AND id=? AND accepted=1", room, id
-    ).length > 0;
+    ).length);
   }
 
   setResort(id, resort) {
@@ -52,22 +59,20 @@ export class BuddySessions {
   }
 
   listFor(id) {
-    return this.rows(`SELECT s.id,s.resort,s.name,p.name AS host,m.accepted,s.owner
-      FROM buddy_sessions s JOIN profiles p ON p.id=s.owner
-      LEFT JOIN buddy_session_members m ON m.session=s.id AND m.id=?
-      WHERE s.ended IS NULL AND s.started>? AND (s.owner=? OR m.id=?)
-      ORDER BY s.started DESC`, id, now()-liveDuration, id, id)
-      .filter(room => room.owner === id || this.areFriends(id, room.owner))
-      .map(({id: room,resort,name,host,accepted,owner}) => ({
-        id: room, resort, name, host, owner, mine: owner === id,
-        participants: [
-          {id: owner, name: host, joined: true},
-          ...this.rows(`SELECT m.id,p.name,m.accepted FROM buddy_session_members m
-            JOIN profiles p ON p.id=m.id WHERE m.session=? ORDER BY p.name`, room)
-            .filter(person => (owner === id || accepted || person.id === id) && this.areFriends(owner, person.id))
-            .map(person => ({id: person.id, name: person.name, joined: Boolean(person.accepted)})),
-        ],
-        joined: owner === id || Boolean(accepted),
+    return this.rows(`SELECT s.id,s.resort,s.name,m.accepted,m.inviter,s.owner,
+        COALESCE(i.name,p.name) AS inviterName
+      FROM buddy_sessions s
+      JOIN buddy_session_members m ON m.session=s.id AND m.id=?
+      JOIN profiles p ON p.id=s.owner
+      LEFT JOIN profiles i ON i.id=m.inviter
+      WHERE s.ended IS NULL AND s.started>? ORDER BY s.started DESC`, id, now()-liveDuration)
+      .filter(room => room.accepted || this.areFriends(id, room.inviter))
+      .map(({id: room,resort,name,inviterName,accepted,owner}) => ({
+        id: room, resort, name, inviter: inviterName, host: inviterName, owner, mine: owner === id,
+        participants: this.rows(`SELECT m.id,p.name,m.accepted FROM buddy_session_members m
+          JOIN profiles p ON p.id=m.id WHERE m.session=? AND (? OR m.id=?) ORDER BY p.name`, room, accepted, id)
+          .map(person => ({id: person.id, name: person.name, joined: Boolean(person.accepted)})),
+        joined: Boolean(accepted),
         sharing: this.rows(`SELECT p.id,p.name FROM active_groups a JOIN locations l ON l.id=a.id
           JOIN profiles p ON p.id=a.id WHERE a.host=? AND l.time>? ORDER BY p.name`,room,now()-locationAge)
           .filter(person => this.canJoin(person.id,room)).map(person => person.name),
@@ -78,60 +83,61 @@ export class BuddySessions {
     if (!validID(group) || typeof resort !== "string" || !resort || resort.length > 150 ||
         typeof name !== "string" || !name || name.length > 150 || !this.allowedRecipients(id, recipients)) return 400;
     return this.storage.transactionSync(() => {
-      const current = this.rows("SELECT owner,ended FROM buddy_sessions WHERE id=?",group)[0];
-      if (current) return current.owner === id && !current.ended ? 200 : 409;
+      const current = this.rows("SELECT owner FROM buddy_sessions WHERE id=?",group)[0];
+      if (current) return current.owner === id && this.canJoin(id, group) ? 200 : 409;
       this.sql.exec("INSERT INTO buddy_sessions VALUES (?,?,?,?,?,NULL)",group,id,resort,name,now());
-      for (const recipient of recipients) this.sql.exec("INSERT INTO buddy_session_members VALUES (?,?,0)",group,recipient);
+      this.sql.exec("INSERT INTO buddy_session_members (session,id,accepted) VALUES (?,?,1)",group,id);
+      for (const recipient of recipients) this.addInvite(group, recipient, id);
       return 200;
     });
   }
 
+  addInvite(group, recipient, inviter) {
+    this.sql.exec("INSERT INTO buddy_session_members (session,id,inviter) VALUES (?,?,?)",group,recipient,inviter);
+  }
+
   invite(id, {group, recipients}) {
     if (!validID(group) || !this.allowedRecipients(id, recipients)) return 400;
-    if (this.active(group)?.owner !== id) return 403;
+    if (!this.canJoin(id, group)) return 403;
     return this.storage.transactionSync(() => {
-      const count = this.rows("SELECT COUNT(*) AS total FROM buddy_session_members WHERE session=?", group)[0].total;
       const existing = new Set(this.rows("SELECT id FROM buddy_session_members WHERE session=?", group).map(person => person.id));
       const added = recipients.filter(person => !existing.has(person));
-      if (count + added.length > 50) return 400;
-      for (const recipient of added) this.sql.exec("INSERT INTO buddy_session_members VALUES (?,?,0)", group, recipient);
+      if (existing.size + added.length > 51) return 400;
+      for (const recipient of added) this.addInvite(group, recipient, id);
       return 200;
     });
   }
 
   remove(id, {group, id: recipient}) {
     if (!validID(group) || !validID(recipient)) return 400;
-    const room = this.active(group);
-    if (!room || recipient === room.owner || (recipient !== id && room.owner !== id)) return 403;
-    this.storage.transactionSync(() => {
-      this.sql.exec("DELETE FROM buddy_session_members WHERE session=? AND id=?", group, recipient);
-      if (this.rows("SELECT 1 FROM active_groups WHERE host=? AND id=?", group, recipient).length) {
-        this.sql.exec("DELETE FROM locations WHERE id=?", recipient);
-        this.sql.exec("DELETE FROM location_metrics WHERE id=?", recipient);
-        this.sql.exec("DELETE FROM active_groups WHERE host=? AND id=?", group, recipient);
-      }
-    });
-    return 200;
+    if (recipient !== id) return 403;
+    return this.end(id, group);
   }
 
   join(id, {group, resort}) {
     if (!validID(group)) return 400;
     const session = this.active(group);
-    if (!session || session.resort !== resort || !this.areFriends(id,session.owner)) return 403;
-    const matched = this.rows("UPDATE buddy_session_members SET accepted=1 WHERE session=? AND id=? RETURNING id",group,id);
-    return matched.length ? 200 : 403;
+    const member = this.rows("SELECT accepted,inviter FROM buddy_session_members WHERE session=? AND id=?",group,id)[0];
+    if (!session || session.resort !== resort || !member ||
+        (!member.accepted && !this.areFriends(id,member.inviter))) return 403;
+    this.sql.exec("UPDATE buddy_session_members SET accepted=1 WHERE session=? AND id=?",group,id);
+    return 200;
   }
 
   end(id, group) {
     if (!validID(group)) return 400;
-    const room = this.active(group);
-    if (room && room.owner !== id) return this.remove(id, {group, id});
     this.storage.transactionSync(() => {
-      const ended = this.rows("UPDATE buddy_sessions SET ended=? WHERE id=? AND owner=? AND ended IS NULL RETURNING id",now(),group,id);
-      if (!ended.length) return;
-      this.sql.exec("DELETE FROM locations WHERE id IN (SELECT id FROM active_groups WHERE host=?)",group);
-      this.sql.exec("DELETE FROM location_metrics WHERE id IN (SELECT id FROM active_groups WHERE host=?)",group);
-      this.sql.exec("DELETE FROM active_groups WHERE host=?",group);
+      if (!this.active(group)) return;
+      this.sql.exec("DELETE FROM buddy_session_members WHERE session=? AND id=?", group, id);
+      if (this.rows("SELECT 1 FROM active_groups WHERE host=? AND id=?", group, id).length) {
+        this.sql.exec("DELETE FROM locations WHERE id=?", id);
+        this.sql.exec("DELETE FROM location_metrics WHERE id=?", id);
+        this.sql.exec("DELETE FROM active_groups WHERE host=? AND id=?", group, id);
+        this.sql.exec("UPDATE ski_safety SET host=NULL WHERE host=? AND id=?",group,id);
+      }
+      if (!this.rows("SELECT 1 FROM buddy_session_members WHERE session=? AND accepted=1 LIMIT 1",group).length) {
+        this.sql.exec("UPDATE buddy_sessions SET ended=? WHERE id=?",now(),group);
+      }
     });
     return 200;
   }

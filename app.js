@@ -43,9 +43,9 @@ function icon(name) {
   }, h('path',{d:iconPaths[name]}));
 }
 
-function CloseButton({label='Close',onClick,className='',autoFocus=false}) {
+function CloseButton({label='Close',onClick,className='',autoFocus=false,disabled=false}) {
   return h('button',{type:'button',className:'close-button '+className,
-    'aria-label':label,onClick,autoFocus},icon('close'));
+    'aria-label':label,onClick,autoFocus,disabled},icon('close'));
 }
 
 function brand(onClick) {
@@ -741,7 +741,7 @@ function SessionRuns({day,native,active=false}) {
   return h('section',{className:'sugar-demo'},
     title(resort?.name||(day.movementMode?'Marshall Hills':day.match?.name)||'Ski Session',active?'In progress':historyDate(day)),
     h(RunMetrics,metricsForSession(day)),
-    day.movementMode?h(MarshallResortMap,{track:day.track,focused:selected,native,active,
+    day.movementMode&&native?.marshall?.enabled!==false?h(MarshallResortMap,{track:day.track,focused:selected,native,active,
       onOwn:()=>setShowStatus(true),onBuddy:setFound}):
     hasPanorama&&covered!==false?h(SugarPanorama,{resort:day.resort,segments,focusedSegments:focused,sourceId:day.id||day.resort,
       buddiesControl:active,onOwn:()=>setShowStatus(true),onBuddy:setFound,onTrackCoverage:setCovered,
@@ -798,7 +798,7 @@ function SkiApp({profileId,changeProfile}){
   const [runsHistory,setRunsHistory]=React.useState(false);
   const logoTaps=React.useRef({count:0,last:0});
   function tapLogo() {
-    if(!nativeUI||native?.webPreview||s.active)return;
+    if(!nativeUI||native?.webPreview||native?.marshall?.enabled===false||s.active)return;
     const now=Date.now();
     const count=now-logoTaps.current.last<700?logoTaps.current.count+1:1;
     logoTaps.current={count:count===5?0:count,last:now};
@@ -859,9 +859,11 @@ function SkiApp({profileId,changeProfile}){
         !value.history.some(day=>sessionKey(day)===previous.selected);
       const invitation=value.buddy?.openInvitation;
       if(invitation)window.slopeNative('handleInvitation');
-      const tab=invitation?'Buddies':finished?'RunsDay':removed?'Runs':previous.tab;
+      const home=value.openSession&&!invitation;
+      const tab=invitation?'Buddies':home?'Session':finished?'RunsDay':removed?'Runs':previous.tab;
+      if(home){setPickBuddies(false);setContinueDay(null);setDeleteDay(null);window.scrollTo(0,0)}
       current.current={...previous,active:!!value.session,paused:value.paused,owner:'Phone',
-        d:data,p:data,tab,history:value.history,selected:finished?sessionKey(finished):removed?null:previous.selected};
+        d:data,p:data,tab,history:value.history,selected:home||removed?null:finished?sessionKey(finished):previous.selected};
       if(finished&&!invitation)window.scrollTo(0,0);
       setNative(value);
       setState(current.current);
