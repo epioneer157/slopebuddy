@@ -1,14 +1,18 @@
 name: SlopeBuddy TestFlight
 on:
   push:
-    branches: [main, watch-companion, watch-companion-testflight]
-    paths: ["ios/**", "app.js", "index.html", ".github/workflows/slopebuddy-testflight.yml"]
+    branches: [verify-marshall-hills]
+    paths: ["ios/**", "app.js", "styles.css", "index.html", ".github/workflows/slopebuddy-testflight.yml"]
   workflow_dispatch:
     inputs:
       upload:
         description: Archive and upload to TestFlight
         type: boolean
         default: true
+      marshall_hills:
+        description: Include Marshall Hills in an internal-only TestFlight build
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -53,6 +57,8 @@ jobs:
           BUDDY_URL: ${{ vars.SLOPEBUDDY_BUDDY_SERVICE_URL }}
           META_APP_ID: ${{ vars.SLOPEBUDDY_FACEBOOK_APP_ID }}
           META_CLIENT_TOKEN: ${{ vars.SLOPEBUDDY_FACEBOOK_CLIENT_TOKEN }}
+          MARSHALL_INTERNAL: ${{ inputs.marshall_hills || (github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[marshall-internal]')) }}
+          MARSHALL_PIN: ${{ secrets.SLOPEBUDDY_MARSHALL_PIN }}
         run: |
           set -euo pipefail
           : "${KEY_ID:?Configure ASC_KEY_ID}" "${ISSUER:?Configure ASC_ISSUER_ID}" "${KEY_P8:?Configure ASC_PRIVATE_KEY}" "${TEAM:?Configure APPLE_TEAM_ID}"
@@ -67,6 +73,25 @@ jobs:
           /usr/bin/plutil -insert method -string app-store-connect "$options"
           /usr/bin/plutil -insert destination -string upload "$options"
           /usr/bin/plutil -insert teamID -string "$TEAM" "$options"
+          if [[ "$MARSHALL_INTERNAL" == true ]]; then
+            : "${MARSHALL_PIN:?Configure the encrypted SLOPEBUDDY_MARSHALL_PIN}"
+            python3 - <<'PY'
+          import math
+          import os
+          from pathlib import Path
+
+          try:
+              lat, lon = map(float, os.environ["MARSHALL_PIN"].split(","))
+              if not (math.isfinite(lat) and math.isfinite(lon) and abs(lat) <= 90 and abs(lon) <= 180):
+                  raise ValueError()
+          except ValueError:
+              raise SystemExit("The encrypted Marshall Hills pin must be a latitude,longitude pair.")
+          Path("Web/internal-resort.txt").write_text(f"{lat},{lon}")
+          PY
+            /usr/bin/plutil -insert testFlightInternalTestingOnly -bool YES "$options"
+          else
+            rm -f Web/internal-resort.txt Web/marshall-hills-map.webp
+          fi
           : "${DIST_P12:?Missing distribution certificate}" "${APP_PROFILE:?Missing iPhone App Store profile}"
           signing="$RUNNER_TEMP/slopebuddy-signing"
           mkdir -m 700 "$signing"
@@ -101,6 +126,14 @@ jobs:
           test "$(plist_value "$app" CFBundleVersion)" = "$GITHUB_RUN_NUMBER"
           test "$(plist_value "$watch" CFBundleVersion)" = "$GITHUB_RUN_NUMBER"
           test "$(plist_value "$widget" CFBundleVersion)" = "$GITHUB_RUN_NUMBER"
+          if [[ "$MARSHALL_INTERNAL" == true ]]; then
+            test -s "$app/Web/internal-resort.txt"
+            test -s "$app/Web/marshall-hills-map.webp"
+            test "$(/usr/bin/plutil -extract testFlightInternalTestingOnly raw "$options")" = true
+          else
+            test ! -e "$app/Web/internal-resort.txt"
+            test ! -e "$app/Web/marshall-hills-map.webp"
+          fi
           codesign --verify --deep --strict "$app"
           echo "Verified embedded Watch app, WidgetKit extension, and watchOS 10.0 deployment target."
           xcodebuild -exportArchive -archivePath "$archive" -exportOptionsPlist "$options" -exportPath "$RUNNER_TEMP/export" "${auth[@]}"
@@ -110,4 +143,8 @@ jobs:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
-        run: node distribute-beta.mjs "$GITHUB_RUN_NUMBER" --watch-internal
+          MARSHALL_INTERNAL: ${{ inputs.marshall_hills || (github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[marshall-internal]')) }}
+        run: |
+          flags=(--watch-internal)
+          if [[ "$MARSHALL_INTERNAL" == true ]]; then flags+=(--require-internal); fi
+          node distribute-beta.mjs "$GITHUB_RUN_NUMBER" "${flags[@]}"

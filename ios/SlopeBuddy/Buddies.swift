@@ -54,6 +54,7 @@ final class BuddyService: ObservableObject {
         let resort: String
         let name: String
         let host: String
+        let inviter: String?
         let joined: Bool
         let sharing: [String]
     }

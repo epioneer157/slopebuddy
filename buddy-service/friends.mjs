@@ -54,7 +54,7 @@ export class SkiFriends {
     const path=new URL(request.url).pathname;
     if(path==="/health/sessions"&&request.method==="GET")
       return json({sessionSharing:true,savedSessionSharing:false,headshotDeliveryIDs:true,headshotTransport:"manual",
-        resortInvites:true,guestDeparture:true});
+        resortInvites:true,guestDeparture:true,equalSessionMembers:true});
     const action=path.split("/")[2];
     if(request.method!==(action==="status"||action==="headshots"?"GET":"POST"))return fail(405);
     let body={};

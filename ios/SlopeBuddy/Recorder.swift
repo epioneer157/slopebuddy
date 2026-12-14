@@ -30,6 +30,18 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
     @Published private(set) var historyStatus = ""
     private var deletedSessionIDs: Set<UUID> = []
     private static let marshallPinKey = "slopebuddy.marshall-hill.pin"
+    private let bundledMarshallPin: Resort? = {
+        guard let url = Bundle.main.url(forResource: "internal-resort", withExtension: "txt", subdirectory: "Web"),
+              let text = try? String(contentsOf: url, encoding: .utf8) else { return nil }
+        return Resort.internalMarshallHills(text)
+    }()
+    var marshallEnabled: Bool {
+        #if DEBUG
+        return true
+        #else
+        return bundledMarshallPin != nil
+        #endif
+    }
 
     private lazy var marshallManager: CLLocationManager = {
         let manager = CLLocationManager()
@@ -89,12 +101,13 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
             resort = stored.active?.resort
             paused = stored.active != nil && stored.paused == true
         }
-        if let data = UserDefaults.standard.data(forKey: Self.marshallPinKey) {
+        marshallPin = bundledMarshallPin
+        if marshallPin == nil, marshallEnabled, let data = UserDefaults.standard.data(forKey: Self.marshallPinKey) {
             if let saved = try? JSONDecoder().decode(Resort.self, from: data) {
                 marshallPin = Self.marshallHills(latitude: saved.latitude, longitude: saved.longitude)
             }
         }
-        if let data = UserDefaults.standard.data(forKey: Self.marshallAlignmentKey),
+        if marshallEnabled, let data = UserDefaults.standard.data(forKey: Self.marshallAlignmentKey),
            let alignment = try? JSONDecoder().decode(MarshallAlignment.self, from: data) {
             marshallAlignment = alignment
         }
@@ -191,7 +204,7 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
     }
 
     func useCurrentLocationForMarshall() {
-        guard session == nil else { return }
+        guard session == nil, bundledMarshallPin == nil, marshallEnabled else { return }
         if let fix = location, abs(fix.time.timeIntervalSinceNow) < 30, fix.accuracy <= 45 {
             saveMarshallPin(latitude: fix.latitude, longitude: fix.longitude)
             return
@@ -246,12 +259,11 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
     }
 
     private func isNearMarshall(_ fix: SkiFix, pin: Resort) -> Bool {
-        guard fix.accuracy <= 65 else { return false }
-        return CLLocation(latitude: fix.latitude, longitude: fix.longitude)
-            .distance(from: CLLocation(latitude: pin.latitude, longitude: pin.longitude)) <= pin.radius
+        pin.containsMarshallLocation(fix)
     }
 
     func saveMarshallPin(latitude: Double, longitude: Double) {
+        guard bundledMarshallPin == nil, marshallEnabled else { return }
         guard CLLocationCoordinate2DIsValid(.init(latitude: latitude, longitude: longitude)) else {
             marshallStatus = "Enter valid latitude and longitude coordinates."
             return
@@ -486,10 +498,12 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
 
     private func skiFix(_ item: CLLocation) -> SkiFix? {
         guard CLLocationCoordinate2DIsValid(item.coordinate), item.horizontalAccuracy > 0,
-              item.horizontalAccuracy <= 90, abs(item.timestamp.timeIntervalSinceNow) < 90 else { return nil }
-        return SkiFix(latitude: item.coordinate.latitude, longitude: item.coordinate.longitude,
+              abs(item.timestamp.timeIntervalSinceNow) < 90 else { return nil }
+        let fix = SkiFix(latitude: item.coordinate.latitude, longitude: item.coordinate.longitude,
             elevation: item.altitude, speed: max(0, item.speed), time: item.timestamp,
             accuracy: item.horizontalAccuracy, verticalAccuracy: item.verticalAccuracy)
+        guard fix.accuracy <= 90 || marshallPin?.containsMarshallLocation(fix) == true else { return nil }
+        return fix
     }
 
     func locationManager(_ manager: CLLocationManager, didFailWithError error: any Error) {

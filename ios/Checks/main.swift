@@ -80,6 +80,17 @@ precondition(motionRoundTrip.visibleRuns.isEmpty && motionRoundTrip.distance > 8
 precondition(motionRoundTrip.bestSpeed == 10, "Preserve movement speed")
 print("Validated flat-ground GPS movement, pause gaps and storage")
 
+let bundledResort = Resort.internalMarshallHills("36.131,-81.862")!
+let yardGPS = sample(0, 1580, speed: 0)
+let yardWiFi = SkiFix(latitude: yardGPS.latitude, longitude: yardGPS.longitude, elevation: yardGPS.elevation,
+                      speed: 0, time: yardGPS.time, accuracy: 145, verticalAccuracy: 8)
+let outOfBounds = sample(28, 1580, speed: 0)
+precondition(bundledResort.containsMarshallLocation(yardGPS))
+precondition(bundledResort.containsMarshallLocation(yardWiFi))
+precondition(!bundledResort.containsMarshallLocation(outOfBounds))
+precondition(Resort.internalMarshallHills("") == nil && Resort.internalMarshallHills("200,0") == nil)
+print("Validated bundled Marshall Hills detection for precise and in-bounds Wi-Fi fixes")
+
 private extension SkiFix {
     func at(_ second: Int) -> SkiFix {
         SkiFix(latitude: latitude, longitude: longitude, elevation: elevation, speed: speed,

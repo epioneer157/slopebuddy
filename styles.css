@@ -11,6 +11,7 @@
   --ink: #071b36;
   --blue: #066fc5;
   --orange: #ff6805;
+  --logo-orange: #ff8609;
   --navy: #042441;
   --light-tile: #f0f6fc;
   --orange-button: linear-gradient(165deg, #ff9c03, #ff5705 83%);
@@ -70,7 +71,7 @@ html:has(.welcome-shell) { background: var(--snow); }
   line-height: 1; letter-spacing: -.072em; white-space: nowrap; isolation: isolate;
   text-shadow: 0 2px 4px #0026488c;
 }
-.brand em { color: #ff8609; }
+.brand em { color: var(--logo-orange); }
 .brand svg { position: absolute; top: -.09em; left: 26%; width: 48%; height: .55em; filter: drop-shadow(0 2px 2px #00264845); }
 .welcome-artwork .brand {
   position: absolute; z-index: 1; top: max(10%, calc(env(safe-area-inset-top) + 7px));
