@@ -299,10 +299,11 @@ function NativeProfile({native}) {
       h('label',{className:'buddy-native-field'},'My name',h('input',{value:name,required:true,maxLength:40,onChange:e=>setName(e.target.value)})),
       h('button',{type:'submit',className:'hot full',disabled:!name.trim()},'Save profile'),
       profile.status&&h('p',{role:'status'},profile.status)),
+    h('button',{type:'button',className:'full',onClick:()=>nativeCommand('profileHeadshots')},'Avatar gallery'),
     photoSources&&h(BuddyMessageDialog,{title:'Change profile photo',onClose:closeSources},
       h('div',{className:'buddy-picker-actions'},
         h('button',{type:'button',onClick:()=>{closeSources();nativeCommand('profilePickPhoto')}},'Choose from Photos'),
-        h('button',{type:'button',onClick:()=>{closeSources();nativeCommand('profileHeadshots')}},'AI headshots'),
+        h('button',{type:'button',onClick:()=>{closeSources();nativeCommand('profileHeadshots')}},'Avatar gallery'),
         h('button',{type:'button',onClick:()=>{closeSources();nativeCommand('profileFacebook')}},'Use Facebook photo'))));
 }
 

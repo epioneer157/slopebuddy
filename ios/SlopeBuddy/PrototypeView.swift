@@ -63,6 +63,9 @@ struct PrototypeView: UIViewRepresentable {
         private var scanName = ""
         private var qrStatus = ""
         private let photoURL = URL.applicationSupportDirectory.appending(path: "SlopeBuddy-Profile.jpg")
+        private let originalPhotoURL = URL.applicationSupportDirectory.appending(path: "SlopeBuddy-OriginalAvatar.jpg")
+        private static let activeHeadshotKey = "slope.profile.activeHeadshotID"
+        private var activeHeadshotID: String? { UserDefaults.standard.string(forKey: Self.activeHeadshotKey) }
         private var profileName: String { UserDefaults.standard.string(forKey: "slope.profile.name") ?? buddies.roster?.name ?? "" }
         private var facebookPhoto: String { UserDefaults.standard.string(forKey: "slope.profile.facebookPhoto") ?? buddies.roster?.facebookPhoto ?? "" }
         private var localPhoto: String?
@@ -382,6 +385,7 @@ struct PrototypeView: UIViewRepresentable {
                 }
                 localPhoto = nil
                 sharedAvatar = ""
+                UserDefaults.standard.removeObject(forKey: Self.activeHeadshotKey)
             }
             UserDefaults.standard.set(name, forKey: "slope.profile.name")
             UserDefaults.standard.set(facebook, forKey: "slope.profile.facebookPhoto")
@@ -455,9 +459,12 @@ struct PrototypeView: UIViewRepresentable {
         private func showHeadshots() {
             guard let presenter = webView?.window?.rootViewController,
                   presenter.presentedViewController == nil else { return }
-            let view = HeadshotEditor(store: headshots, name: profileName) { [weak self] image in
-                self?.storePhoto(image) ?? false
-            }
+            let original = (try? Data(contentsOf: originalPhotoURL)) ??
+                (activeHeadshotID == nil ? (try? Data(contentsOf: photoURL)) : nil)
+            let view = HeadshotEditor(store: headshots, name: profileName,
+                originalPhoto: original.flatMap { UIImage(data: $0) }, activeHeadshotID: activeHeadshotID) { [weak self] image, id in
+                    self?.storePhoto(image, headshotID: id) ?? false
+                }
             presenter.present(UIHostingController(rootView: view), animated: true)
         }
 
@@ -516,7 +523,7 @@ struct PrototypeView: UIViewRepresentable {
         }
 
         @discardableResult
-        private func storePhoto(_ photo: UIImage) -> Bool {
+        private func storePhoto(_ photo: UIImage, headshotID: String? = nil) -> Bool {
             guard let jpeg = avatarJPEG(photo) else {
                 profileStatus = "Could not prepare the photo."
                 scheduleSnapshot()
@@ -524,7 +531,16 @@ struct PrototypeView: UIViewRepresentable {
             }
             do {
                 try FileManager.default.createDirectory(at: photoURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try jpeg.write(to: photoURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+                let protectedWrite: Data.WritingOptions = [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
+                if headshotID == nil {
+                    try jpeg.write(to: originalPhotoURL, options: protectedWrite)
+                } else if activeHeadshotID == nil, !FileManager.default.fileExists(atPath: originalPhotoURL.path),
+                          FileManager.default.fileExists(atPath: photoURL.path) {
+                    let previous = try Data(contentsOf: photoURL)
+                    try previous.write(to: originalPhotoURL, options: protectedWrite)
+                }
+                try jpeg.write(to: photoURL, options: protectedWrite)
+                UserDefaults.standard.set(headshotID, forKey: Self.activeHeadshotKey)
                 localPhoto = "data:image/jpeg;base64," + jpeg.base64EncodedString()
                 sharedAvatar = localPhoto ?? ""
                 UserDefaults.standard.set("", forKey: "slope.profile.facebookPhoto")

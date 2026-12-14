@@ -38,6 +38,9 @@ final class HeadshotStore: ObservableObject {
     @Published private(set) var needsDelivery = false
     @Published private(set) var pending = UserDefaults.standard.bool(forKey: HeadshotStore.pendingKey)
     @Published private(set) var status = ""
+    @Published private(set) var generating = false
+    @Published private(set) var deliveryRevision = 0
+    var hasSelfieConsent: Bool { UserDefaults.standard.bool(forKey: Self.consentKey) }
 
     init(buddies: BuddyService) {
         self.buddies = buddies
@@ -134,8 +137,8 @@ final class HeadshotStore: ObservableObject {
         guard !busy else { return }
         busy = true
         defer { busy = false }
+        if purchase == nil { await recoverPurchase() }
         if let purchase { await deliver(purchase) }
-        else { await recoverPurchase() }
     }
 
     func image(_ id: String) async throws -> UIImage {
@@ -182,7 +185,10 @@ final class HeadshotStore: ObservableObject {
     private func recoverPurchase() async {
         for await result in StoreKit.Transaction.unfinished {
             guard case .verified(let transaction) = result, matches(transaction) else { continue }
-            await deliver(result)
+            purchase = result
+            needsDelivery = true
+            setPending(false)
+            status = selfie == nil ? "Choose a selfie to finish your saved purchase." : "Your purchase is ready to finish."
             return
         }
         if pending { status = "Apple is waiting for purchase approval." }
@@ -210,19 +216,27 @@ final class HeadshotStore: ObservableObject {
         purchase = result
         needsDelivery = true
         setPending(false)
+        generating = true
+        defer { generating = false }
         status = "Creating four headshots. This may take a minute or two."
         do {
             let consent = UserDefaults.standard.bool(forKey: Self.consentKey)
             let photo = consent ? try? Data(contentsOf: draftURL) : nil
             let sandbox = transaction.environment == .sandbox
-            try await buddies.deliverHeadshots(transaction: transaction.id, sandbox: sandbox,
+            let delivered = try await buddies.deliverHeadshots(transaction: transaction.id, sandbox: sandbox,
                 photo: photo, proof: sandbox ? result.jwsRepresentation : nil)
             await transaction.finish()
             purchase = nil
             needsDelivery = false
             clearSelfie()
-            status = ""
-            await refreshGallery()
+            if let delivered, !delivered.isEmpty {
+                images = delivered + images.filter { !delivered.contains($0) }
+                status = "Your four headshots are ready. Tap a portrait to use it."
+            } else {
+                status = ""
+                await refreshGallery()
+            }
+            deliveryRevision += 1
         } catch let error as HeadshotServiceError where error.status == 422 {
             status = "Choose a selfie to finish this purchase."
         } catch let error as HeadshotServiceError where error.status == 409 {
@@ -248,34 +262,33 @@ final class HeadshotStore: ObservableObject {
 struct HeadshotEditor: View {
     @ObservedObject var store: HeadshotStore
     let name: String
-    let useAvatar: (UIImage) -> Bool
+    let originalPhoto: UIImage?
+    let activeHeadshotID: String?
+    let useAvatar: (UIImage, String?) -> Bool
 
     @Environment(\.dismiss) private var dismiss
     @State private var picker: PhotosPickerItem?
-    @State private var selected: UIImage?
-    @State private var selectionFailed = false
+    @State private var selectionStatus = ""
     @State private var confirmGeneration = false
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    purchasePanel
-                    if !store.images.isEmpty {
-                        Text("Saved headshots").font(.title3.bold()).accessibilityAddTraits(.isHeader)
-                        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                            ForEach(Array(store.images.enumerated()), id: \.element) { index, id in
-                                SavedHeadshotTile(store: store, id: id, number: index + 1) { selected = $0 }
-                            }
-                        }
+            ScrollViewReader { scroll in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 18) {
+                        if originalPhoto != nil || !store.images.isEmpty { gallery.id("avatar-gallery") }
+                        purchasePanel
                     }
+                    .padding(20)
+                    .frame(maxWidth: 680)
+                    .frame(maxWidth: .infinity)
                 }
-                .padding(20)
-                .frame(maxWidth: 680)
-                .frame(maxWidth: .infinity)
+                .onChange(of: store.deliveryRevision) {
+                    if !store.images.isEmpty { scroll.scrollTo("avatar-gallery", anchor: .top) }
+                }
             }
             .background(Color.white)
-            .navigationTitle("AI headshots")
+            .navigationTitle("Avatar gallery")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() }.tint(Self.ink) }
@@ -288,34 +301,52 @@ struct HeadshotEditor: View {
                     picker = nil
                 }
             }
-            .confirmationDialog("Use this headshot as your profile photo?",
-                                isPresented: Binding(get: { selected != nil }, set: { if !$0 { selected = nil } }),
-                                presenting: selected) { image in
-                Button("Use as profile photo") {
-                    if useAvatar(image) { dismiss() }
-                    else { selectionFailed = true }
-                }
-            }
-            .alert("Send this selfie to OpenAI?", isPresented: $confirmGeneration) {
-                Button("Send selfie and continue") {
-                    store.authorizeSelfie()
-                    Task {
-                        if store.needsDelivery { await store.retry() }
-                        else { await store.buy() }
-                    }
-                }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("OpenAI uses the selfie to generate your four SlopeBuddy headshots.")
-            }
-            .alert("Couldn’t save the profile photo", isPresented: $selectionFailed) {
-                Button("OK", role: .cancel) {}
-            }
         }
         .preferredColorScheme(.light)
     }
 
     private static let ink = Color(red: 0.03, green: 0.19, blue: 0.32)
+
+    private var gallery: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Your pictures").font(.title3.bold()).accessibilityAddTraits(.isHeader)
+            if let originalPhoto {
+                Button {
+                    selectAvatar(originalPhoto, id: nil)
+                } label: {
+                    HStack {
+                        Image(uiImage: originalPhoto).resizable().scaledToFill()
+                            .frame(width: 48, height: 48).clipShape(Circle()).accessibilityHidden(true)
+                        Text(activeHeadshotID == nil ? "Original photo · Current avatar" : "Use original photo")
+                        Spacer()
+                    }
+                }
+                .buttonStyle(HeadshotButtonStyle(primary: false))
+            }
+            if !store.images.isEmpty {
+                Text("Saved headshots").font(.headline)
+                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                    ForEach(Array(store.images.enumerated()), id: \.element) { index, id in
+                        SavedHeadshotTile(store: store, id: id, number: index + 1) { image in
+                            selectAvatar(image, id: id)
+                        }
+                        .accessibilityAddTraits(activeHeadshotID == id ? .isSelected : [])
+                    }
+                }
+            }
+            if !selectionStatus.isEmpty { Text(selectionStatus).font(.footnote).foregroundStyle(.secondary) }
+        }
+    }
+
+    private func selectAvatar(_ image: UIImage, id: String?) {
+        if useAvatar(image, id) { dismiss() }
+        else { selectionStatus = "Couldn’t save your avatar. Tap it to try again." }
+    }
+
+    private func finishPurchase() {
+        if store.hasSelfieConsent { Task { await store.retry() } }
+        else { confirmGeneration = true }
+    }
 
     private var purchasePanel: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -348,13 +379,29 @@ struct HeadshotEditor: View {
                     .buttonStyle(HeadshotButtonStyle(primary: false))
                     .disabled(store.busy || store.pending)
             }
-            if store.needsDelivery || store.pending {
-                Button(store.needsDelivery ? "Finish purchase" : "Check purchase") {
-                    if store.needsDelivery && store.selfie != nil { confirmGeneration = true }
-                    else { Task { await store.retry() } }
+            if confirmGeneration {
+                Text("Send this selfie to OpenAI to create your four headshots?")
+                    .font(.subheadline).foregroundStyle(Self.ink)
+                Button("Send selfie and continue") {
+                    confirmGeneration = false
+                    store.authorizeSelfie()
+                    Task {
+                        if store.needsDelivery { await store.retry() }
+                        else { await store.buy() }
+                    }
                 }
                 .buttonStyle(HeadshotButtonStyle(primary: true))
-                .disabled(store.busy)
+                .disabled(store.busy || store.selfie == nil)
+                Button("Cancel") { confirmGeneration = false }
+                    .buttonStyle(HeadshotButtonStyle(primary: false))
+            } else if store.needsDelivery {
+                Button("Finish purchase", action: finishPurchase)
+                    .buttonStyle(HeadshotButtonStyle(primary: true))
+                    .disabled(store.busy || store.selfie == nil)
+            } else if store.pending {
+                Button("Check purchase") { Task { await store.retry() } }
+                    .buttonStyle(HeadshotButtonStyle(primary: true))
+                    .disabled(store.busy)
             } else if let price = store.price {
                 Button("Generate 4 for \(price)") { confirmGeneration = true }
                     .buttonStyle(HeadshotButtonStyle(primary: true))
@@ -363,7 +410,13 @@ struct HeadshotEditor: View {
                 Button("Refresh") { Task { await store.open(name: name) } }
                     .buttonStyle(HeadshotButtonStyle(primary: false))
             }
-            if store.busy { ProgressView().accessibilityLabel("Working") }
+            if store.generating {
+                ProgressView("Creating your four headshots…")
+                    .tint(Color(red: 1, green: 0.41, blue: 0.02))
+                    .accessibilityAddTraits(.updatesFrequently)
+            } else if store.busy {
+                ProgressView().accessibilityLabel("Working")
+            }
             if !store.status.isEmpty {
                 Text(store.status).font(.footnote).foregroundStyle(.secondary)
             }
@@ -417,7 +470,7 @@ private struct SavedHeadshotTile: View {
         }
         .buttonStyle(.plain)
         .disabled(image == nil && !failed)
-        .accessibilityLabel(failed ? "Reload headshot \(number)" : "Use headshot \(number)")
+        .accessibilityLabel(failed ? "Reload headshot \(number)" : "Use headshot \(number) as avatar")
         .task { if image == nil { await load() } }
     }
 

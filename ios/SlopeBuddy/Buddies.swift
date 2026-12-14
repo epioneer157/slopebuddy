@@ -232,13 +232,17 @@ final class BuddyService: ObservableObject {
         return bytes
     }
 
-    func deliverHeadshots(transaction: UInt64, sandbox: Bool, photo: Data?, proof: String?) async throws {
-        struct Delivery: Decodable { let delivered: Bool }
+    func deliverHeadshots(transaction: UInt64, sandbox: Bool, photo: Data?, proof: String?) async throws -> [String]? {
+        struct Delivery: Decodable {
+            let delivered: Bool
+            let images: [String]?
+        }
         let result: Delivery = try await request("headshot-redeem",
             payload: Payload(id: String(transaction), sandbox: sandbox,
                              photo: photo?.base64EncodedString(), proof: proof),
             timeout: 150)
         guard result.delivered else { throw URLError(.badServerResponse) }
+        return result.images
     }
 
     func saveProfile(name: String, facebookPhoto: String, avatar: String) async throws {

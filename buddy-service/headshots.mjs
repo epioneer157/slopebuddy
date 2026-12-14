@@ -185,12 +185,18 @@ export class Headshots {
     }
   }
 
+  delivered(purchase) {
+    const images = this.sql.exec("SELECT id FROM headshot_images WHERE purchase=? ORDER BY position", purchase)
+      .toArray().map(row => row.id);
+    return json({delivered: true, images});
+  }
+
   async redeem(owner, {id, sandbox, photo, proof}) {
     if (typeof id !== "string" || !transactionID.test(id) || typeof sandbox !== "boolean") return fail(400);
     const purchase = (sandbox ? "sandbox:" : "production:") + id;
     const lookup = () => this.sql.exec("SELECT * FROM headshot_packs WHERE purchase = ?", purchase).toArray()[0];
     const current = lookup();
-    if (current?.owner === owner && current.completed) return json({delivered: true});
+    if (current?.owner === owner && current.completed) return this.delivered(purchase);
     if (current && current.owner !== owner) return fail(403);
     if (!enabled(this.env) || (sandbox && this.env.HEADSHOT_ALLOW_SANDBOX !== "true")) return fail(503);
     if (typeof photo !== "string" || photo.length > 650_000 || !jpeg.test(photo)) return fail(422);
@@ -213,7 +219,7 @@ export class Headshots {
       if (!acquired) {
         const existing = lookup();
         if (existing?.owner !== owner) return fail(403);
-        return existing.completed ? json({delivered: true}) : fail(409);
+        return existing.completed ? this.delivered(purchase) : fail(409);
       }
 
       const images = await generateHeadshots(this.env, photo);
@@ -225,7 +231,7 @@ export class Headshots {
         this.sql.exec("UPDATE headshot_packs SET completed = 1, lease = NULL, expires = 0 WHERE purchase = ?", purchase);
         return true;
       });
-      return delivered ? json({delivered: true}) : fail(409);
+      return delivered ? this.delivered(purchase) : fail(409);
     } catch (error) {
       if (error instanceof HeadshotError) return json({error: 502, reason: error.message}, 502);
       return fail(502);
