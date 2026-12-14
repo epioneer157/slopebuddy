@@ -58,19 +58,20 @@ function brand(onClick) {
     h('span',null,'Slope'),h('em',null,'Buddy'));
 }
 
-function ToastMascot() {
-  return h('svg',{className:'toast-mascot',viewBox:'0 0 52 52','aria-hidden':true},
-    h('path',{d:'M9 22v-4a17 11 0 0 1 34 0v5l-3 3v14a4 4 0 0 1-4 4H16a4 4 0 0 1-4-4V26z',
-      fill:'#e98343',stroke:'#242e56',strokeWidth:2.4,strokeLinejoin:'round'}),
-    h('path',{d:'M14 21c-2-6 4-11 12-11s14 5 12 11l-3 3v14H17V24z',fill:'#fff1ca'}),
-    h('circle',{cx:22,cy:27,r:1.4,fill:'#242e56'}),h('circle',{cx:30,cy:27,r:1.4,fill:'#242e56'}),
-    h('path',{d:'M23 32q3 4 6 0M6 31l-3-1m42-1 4-3M41 7l3-4',fill:'none',stroke:'#242e56',
-      strokeWidth:2,strokeLinecap:'round'}));
+function SnowballMascot() {
+  return h('svg',{className:'snowball-mascot',viewBox:'0 0 52 52','aria-hidden':true},
+    h('path',{d:'M26 6c6 0 10 2 13 7 6 3 8 8 7 14 1 5-3 11-8 14-5 5-13 6-19 3C11 43 5 37 6 30c-2-6 1-12 6-15 3-6 8-8 14-9z',
+      fill:'#d6efff',stroke:'#153c60',strokeWidth:2.4,strokeLinejoin:'round'}),
+    h('path',{d:'M26 8c6 0 10 3 12 7 5 2 7 7 5 12-1 7-8 12-16 12-9 0-16-5-18-12-1-5 2-9 5-11 2-5 6-7 12-8z',fill:'#fff'}),
+    h('circle',{cx:20,cy:25,r:2,fill:'#153c60'}),h('circle',{cx:32,cy:25,r:2,fill:'#153c60'}),
+    h('circle',{cx:16,cy:30,r:2.5,fill:'#ffc1ae'}),h('circle',{cx:36,cy:30,r:2.5,fill:'#ffc1ae'}),
+    h('path',{d:'M23 31q3 5 6 0M45 6v6m-3-3h6M3 39v5m-2-3h5',fill:'none',stroke:'#153c60',
+      strokeWidth:1.7,strokeLinecap:'round'}));
 }
 
 function FeedbackCard({text,onClose}) {
   return h('div',{className:'feedback-card',role:'status'},
-    h(ToastMascot),h('p',null,text),
+    h(SnowballMascot),h('p',null,text),
     onClose&&h(CloseButton,{label:'Dismiss message',className:'feedback-close',onClick:onClose}));
 }
 
@@ -462,10 +463,6 @@ function HistoryThumbnail({resort}) {
 
 function speedGauge(speed) {
   const arc='M25 121a110 110 0 0 1 220 0';
-  const skier=h('svg',{viewBox:'0 0 56 39',fill:'currentColor','aria-hidden':true},
-    h('circle',{cx:43,cy:5,r:4.2}),
-    h('path',{d:'M38 11c-4-3-9-5-13-3-4 2-8 5-9 7-1 2 1 4 3 2l7-5 4 1c-3 3-4 6-6 10l-6 6-6 3c-2 1-1 3 2 2l7-2c4-2 7-5 11-9l4 3-4 4-6 3c-2 1-1 3 2 2l8-3 6-5c2-2 1-4-1-6l-5-4 3-4 6 4c3 1 6 0 9-3 2-2 0-5-2-3l-4 2c-1 1-2 0-3 0l-5-4z'}),
-    h('rect',{x:1,y:36,width:54,height:2.5,rx:1.25}));
   return h('div',{className:'speed-gauge'},
     h('svg',{viewBox:'0 0 270 135','aria-hidden':true},
       h('defs',null,h('linearGradient',{id:'gauge-orange',x2:'1',y2:'1'},
@@ -473,7 +470,8 @@ function speedGauge(speed) {
       h('path',{d:arc,fill:'none',stroke:'#18537e',strokeWidth:17,strokeLinecap:'round'}),
       speed>0&&h('path',{d:arc,pathLength:100,fill:'none',stroke:'url(#gauge-orange)',strokeWidth:17,
         strokeLinecap:'round',strokeDasharray:Math.min(speed/50*100,100)+' 100'})),
-    h('div',{className:'speed-reading'},skier,h('strong',null,speed.toFixed(1)),h('small',null,'mph')));
+    h('img',{className:'speed-skier',src:'gauge-skier.webp',alt:'',width:360,height:240}),
+    h('div',{className:'speed-reading'},h('strong',null,speed.toFixed(1)),h('small',null,'mph')));
 }
 
 const fresh=()=>({runs:[],mi:0,ft:0,top:0,sec:0,down:0,speed:0,alt:5300,current:null,bad:0});
@@ -668,7 +666,7 @@ function SameDaySessionChoice({day,onClose,onChoose}) {
   React.useLayoutEffect(()=>{dialog.current.showModal()},[]);
   return h('dialog',{className:'buddy-picker toast-dialog resume-dialog',ref:dialog,onClose,'aria-labelledby':'continue-session-title'},
     h(CloseButton,{label:'Cancel',className:'buddy-picker-close',onClick:()=>dialog.current.close()}),
-    h('div',{className:'toast-dialog-heading'},h(ToastMascot),h('h2',{id:'continue-session-title'},'Continue today’s session?')),
+    h('div',{className:'toast-dialog-heading'},h(SnowballMascot),h('h2',{id:'continue-session-title'},'Continue today’s session?')),
     h('p',{className:'resume-date-panel'},range),
     h('div',{className:'buddy-picker-actions'},
       h('button',{className:'hot',onClick:()=>onChoose(day.id)},'Continue last session'),

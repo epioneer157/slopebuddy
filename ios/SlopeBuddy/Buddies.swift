@@ -47,6 +47,8 @@ final class BuddyService: ObservableObject {
             let joined: Bool
             let invitedAt: Date?
             let safety: String?
+            let incident: String?
+            let foundBy: String?
             let atResort: Bool?
             let avatar: String?
         }

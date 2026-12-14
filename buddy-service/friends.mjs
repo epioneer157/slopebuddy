@@ -57,7 +57,7 @@ export class SkiFriends {
     const path=new URL(request.url).pathname;
     if(path==="/health/sessions"&&request.method==="GET")
       return json({sessionSharing:true,savedSessionSharing:false,headshotDeliveryIDs:true,headshotTransport:"manual",
-        resortInvites:true,guestDeparture:true,equalSessionMembers:true,inviteCooldownSeconds:60,switchSessions:true,avatarDeletion:true,buddyVisibility:true,sessionProfiles:true});
+        resortInvites:true,guestDeparture:true,equalSessionMembers:true,inviteCooldownSeconds:60,switchSessions:true,avatarDeletion:true,buddyVisibility:true,sessionProfiles:true,sessionAssistance:true});
     const action=path.split("/")[2];
     if(request.method!==(action==="status"||action==="headshots"?"GET":"POST"))return fail(405);
     let body={};
@@ -184,7 +184,7 @@ export class SkiFriends {
       if(typeof body.id!=="string"||!uuid.test(body.id)||body.id===id||
          typeof body.incident!=="string"||!uuid.test(body.incident))return fail(400);
       const host=body.group||this.liveGroup(id);
-      if(!host||!this.canJoin(id,host)||this.liveGroup(body.id,ttl)!==host)return fail(409);
+      if(!host||!this.canJoin(id,host)||!this.canJoin(body.id,host))return fail(409);
       const updated=this.rows("UPDATE ski_safety SET found_by=?,found_at=? WHERE id=? AND host=? AND incident=? AND found_by IS NULL RETURNING id",me.name,now(),body.id,host,body.incident);
       return updated.length?json(this.snapshot(me)):fail(409);
     }

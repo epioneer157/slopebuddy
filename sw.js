@@ -1,4 +1,4 @@
-const CACHE = 'slope-v5.19-alpine';
+const CACHE = 'slope-v5.20-alpine';
 const MAP_CACHE = 'slope-resort-maps-v1';
 const RESORT_MAPS = new Set([
   'sugar-illustration.webp', 'beech-official.webp', 'beech-terrain.webp', 'hatley-terrain.webp',
@@ -8,7 +8,7 @@ const APP_FILES = [
   './sugar-runs.js?v=0.5.19', './resort-location.js?v=0.5.19',
   './buddies.js?v=0.5.19',
   './sugar-thumb.webp', './beech-thumb.webp', './hatley-thumb.webp',
-  './manifest.json', './icon.png', './ski-hero.webp', './alpine-header.webp', './trail-terrain.webp',
+  './manifest.json', './icon.png', './ski-hero.webp', './gauge-skier.webp', './alpine-header.webp', './trail-terrain.webp',
 ];
 
 function isResortMap(request) {

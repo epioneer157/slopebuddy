@@ -116,6 +116,12 @@ for(const viewer of [a,c]){
   assert(alerts.every(alert=>!Object.hasOwn(alert,"location")));
 }
 assert.deepEqual((await call("status",outsider)).safetyAlerts,[]);
+const hiddenIncident=(await call("status",a)).liveSessions.find(room=>room.id===group)
+  .participants.find(person=>person.id===friendID).incident;
+assert(hiddenIncident);
+await call("found",outsider,{group,id:friendID,incident:hiddenIncident},409);
+await call("found",c,{group,id:friendID,incident:hiddenIncident});
+assert.equal((await call("status",b)).receipt?.name,"Second test friend");
 await call("safety",b,{group,status:"emergency"});
 await call("presence",b,{generation:generation+4,active:true,group});
 await call("location",b,{generation:generation+4,location});

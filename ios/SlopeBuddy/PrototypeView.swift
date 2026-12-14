@@ -265,9 +265,17 @@ struct PrototypeView: UIViewRepresentable {
                     connectLiveSession(UUID(), invitees: invitees)
                 }
             case "acceptSessionInvite":
-                guard let room = UUID(uuidString: text), room != activeRoom, !connectingRoom,
-                      let resort = recorder.startResort,
-                      buddies.roster?.liveSessions?.contains(where: { $0.id == text && $0.resort == resort.id && !$0.joined }) == true else { return }
+                guard let room = UUID(uuidString: text), room != activeRoom, !connectingRoom else { return }
+                guard let invite = buddies.roster?.liveSessions?.first(where: { $0.id == text && !$0.joined }) else {
+                    appNotice = "This invitation is no longer available."
+                    scheduleSnapshot()
+                    return
+                }
+                guard recorder.startResort?.id == invite.resort,
+                      recorder.session?.resort?.id == nil || recorder.session?.resort?.id == invite.resort else {
+                    showInvitationResort(invite.name)
+                    return
+                }
                 if recorder.session != nil || recorder.start() {
                     connectLiveSession(room, invitees: nil, openBuddies: true, replacing: activeRoom)
                 }
@@ -363,6 +371,14 @@ struct PrototypeView: UIViewRepresentable {
                 ? "Allow Location in Settings so SlopeBuddy can verify the resort."
                 : "Move inside a ski resort and get a fresh GPS fix before starting a session."
             let alert = UIAlertController(title: "Ski resort required", message: message, preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "OK", style: .cancel))
+            alert.addAction(UIAlertAction(title: "Check location", style: .default) { [weak self] _ in self?.recorder.locate() })
+            presenter.present(alert, animated: true)
+        }
+
+        private func showInvitationResort(_ name: String) {
+            guard let presenter = webView?.window?.rootViewController, presenter.presentedViewController == nil else { return }
+            let alert = UIAlertController(title: "Join at \(name)", message: "SlopeBuddy needs to detect you at this resort before you can join the session.", preferredStyle: .alert)
             alert.addAction(UIAlertAction(title: "OK", style: .cancel))
             alert.addAction(UIAlertAction(title: "Check location", style: .default) { [weak self] _ in self?.recorder.locate() })
             presenter.present(alert, animated: true)

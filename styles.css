@@ -108,9 +108,10 @@ html:has(.welcome-shell) { background: var(--snow); }
 }
 .app-shell .app-header::before {
   content: ""; position: absolute; inset: 0 0 -12px; pointer-events: none;
-  background: linear-gradient(#002a5a38 35%, #087bc800 59%, #d9effb88 80%),
-    #105b94 url('alpine-header.webp') center 74% / 100% auto no-repeat;
-  mask-image: linear-gradient(#000 62%, #000b 78%, transparent);
+  background: linear-gradient(#002a5a38 20%, transparent 58%),
+    url('alpine-header.webp') center 59% / cover no-repeat;
+  mask-image: linear-gradient(to bottom, #000 34%, #000f 42%, #000e 50%, #000c 58%,
+    #0009 67%, #0006 75%, #0003 84%, #0001 92%, transparent 100%);
 }
 .app-header .brand { font-size: clamp(28px, 8vw, 40px); }
 .app-shell main { position: relative; padding: 0 15px calc(84px + env(safe-area-inset-bottom)); }
@@ -148,13 +149,13 @@ html:has(.welcome-shell) { background: var(--snow); }
 .status > svg { width: 28px; height: 28px; }
 .status small { display: block; margin: 3px 0 0 13px; color: #3b5570; font-size: .75rem; }
 .recording-dot { display: inline-block; width: 8px; height: 8px; margin-right: 6px; background: #148350; border-radius: 50%; }
-.speed-gauge { position: relative; width: min(82%, 300px); margin: 15px auto 10px; }
+.speed-gauge { position: relative; width: min(82%, 300px); margin: 20px auto 20px; }
 .speed-gauge > svg { width: 100%; height: auto; }
 .speed-reading {
-  position: absolute; inset: 31% 0 2%; display: grid; place-items: center; align-content: center;
+  position: absolute; inset: 55% 0 -8%; display: grid; place-items: center; align-content: center;
   line-height: .9; font-style: italic;
 }
-.speed-reading svg { width: clamp(34px, 10vw, 44px); height: auto; margin-bottom: 3px; }
+.speed-skier { position:absolute; left:50%; top:-7%; transform:translateX(-50%); width:48%; max-width:144px; height:auto; pointer-events:none; }
 .speed-reading strong { font-size: clamp(42px, 13.5vw, 68px); letter-spacing: -.065em; }
 .speed-reading small { font-size: 1rem; margin-top: 4px; font-weight: 750; }
 .dark .hot { min-height: 51px; font-size: 1.15rem; }
@@ -328,7 +329,7 @@ html:has(.buddy-picker[open]) { overflow: hidden; }
   border-radius: 17px; background: #fffaf0; color: #182944; box-shadow: 0 4px #a2b4cc, 0 8px 16px #1b385322;
 }
 .feedback-card p, .buddy-message-dialog .feedback-card p { flex: 1; margin: 0; font-size: .9rem; font-weight: 700; }
-.toast-mascot { flex: 0 0 45px; width: 45px; height: 45px; }
+.snowball-mascot { flex: 0 0 45px; width: 45px; height: 45px; }
 .feedback-close { flex: 0 0 44px; background: transparent; border: none; color: #263952; box-shadow: none; }
 .feedback-close svg { width: 16px; height: 16px; }
 .toast-dialog { border: 2px solid #263952; box-shadow: 0 5px #a2b4cc, 0 13px 34px #1b385344; }

@@ -528,7 +528,21 @@ private struct HeadshotToast: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Text("🍞").font(.title2).accessibilityHidden(true)
+            ZStack {
+                Circle().fill(LinearGradient(colors: [.white, Color(red: 0.83, green: 0.94, blue: 1)],
+                                             startPoint: .top, endPoint: .bottom))
+                Circle().strokeBorder(Color(red: 0.08, green: 0.24, blue: 0.38), lineWidth: 1.5)
+                VStack(spacing: 1) {
+                    HStack(spacing: 5) {
+                        Circle().frame(width: 3, height: 3)
+                        Circle().frame(width: 3, height: 3)
+                    }
+                    Text("◡").font(.system(size: 10, weight: .bold))
+                }
+                .foregroundStyle(Color(red: 0.08, green: 0.24, blue: 0.38))
+            }
+            .frame(width: 28, height: 28)
+            .accessibilityHidden(true)
             Text(message).font(.footnote.weight(.semibold))
                 .foregroundStyle(Color(red: 0.09, green: 0.16, blue: 0.27))
                 .frame(maxWidth: .infinity, alignment: .leading)

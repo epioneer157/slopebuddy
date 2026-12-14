@@ -311,5 +311,13 @@ html:has(.panorama-expanded) { overflow:hidden; }
 .buddy-card-status.emergency { color:#b71a2f; }
 .buddy-card-status svg { width:16px; height:16px; }
 .buddy-card-preview { display:grid; justify-items:center; gap:12px; margin:10px 0; }
-.buddy-card-preview .buddy-avatar { width:112px; height:112px; flex-basis:112px; font-size:2rem; }
+.buddy-card-preview .buddy-avatar { width:154px; height:154px; flex-basis:154px; font-size:2rem; }
 .buddy-card-preview .buddy-resort-dot { width:22px; height:22px; top:1px; right:1px; }
+
+
+.buddy-preview-status { display:inline-flex; align-items:center; gap:8px; font-weight:750; }
+.buddy-preview-status span { width:11px; height:11px; border-radius:50%; background:#1b9751; }
+.buddy-preview-status.hurt span { background:#ef7310; }
+.buddy-preview-status.emergency span { background:#d92238; }
+.buddy-session-actions, .buddy-preview-actions { flex-wrap:nowrap; }
+.buddy-preview-actions { display:flex; justify-content:center; margin:12px 0 2px; gap:8px; }
