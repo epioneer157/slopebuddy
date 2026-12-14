@@ -354,14 +354,14 @@ struct PrototypeView: UIViewRepresentable {
                 defer { connectingRoom = false; scheduleSnapshot() }
                 guard await buddies.allowSharing(in: room, resort: resort, invitees: invitees) else { return }
                 guard recorder.session?.id == session.id, activeRoom == nil else {
-                    if invitees != nil { buddies.endRoom(room) }
+                    buddies.endRoom(room)
                     return
                 }
                 activeRoom = room
                 recorder.attachBuddySession(room)
                 buddies.select(room.uuidString.lowercased())
                 setSharing(true)
-                if openBuddies { webView?.evaluateJavaScript("window.slopeOpenBuddies?.()") }
+                if openBuddies { showingInvitation = true }
                 scheduleSnapshot()
             }
         }
