@@ -210,8 +210,13 @@ function BuddyInviteToast({native}) {
 }
 
 function ActiveRunBuddies({native,onClose}) {
+  const buddy=native?.buddy||{};
   return h(BuddyMessageDialog,{title:'My Status',onClose},
-    h(BuddySafetyControls,{buddy:native?.buddy||{},heading:false}));
+    h(BuddySafetyControls,{buddy,heading:false}),
+    buddy.sharing&&h('button',{className:'full',onClick:()=>{
+      nativeCommand('sharing','no');
+      onClose();
+    }},'Stop sharing my location'));
 }
 
 function liveMapPeople(native) {

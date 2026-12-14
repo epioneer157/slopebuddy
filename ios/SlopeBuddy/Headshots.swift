@@ -228,6 +228,7 @@ final class HeadshotStore: ObservableObject {
             await transaction.finish()
             purchase = nil
             needsDelivery = false
+            clearSelfie()
             if let delivered, !delivered.isEmpty {
                 images = delivered + images.filter { !delivered.contains($0) }
                 status = "Your four headshots are ready. Tap a portrait to use it."

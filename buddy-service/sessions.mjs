@@ -64,7 +64,7 @@ export class BuddySessions {
           {id: owner, name: host, joined: true},
           ...this.rows(`SELECT m.id,p.name,m.accepted FROM buddy_session_members m
             JOIN profiles p ON p.id=m.id WHERE m.session=? ORDER BY p.name`, room)
-            .filter(person => this.areFriends(owner, person.id))
+            .filter(person => (owner === id || accepted || person.id === id) && this.areFriends(owner, person.id))
             .map(person => ({id: person.id, name: person.name, joined: Boolean(person.accepted)})),
         ],
         joined: owner === id || Boolean(accepted),
@@ -124,6 +124,8 @@ export class BuddySessions {
 
   end(id, group) {
     if (!validID(group)) return 400;
+    const room = this.active(group);
+    if (room && room.owner !== id) return this.remove(id, {group, id});
     this.storage.transactionSync(() => {
       const ended = this.rows("UPDATE buddy_sessions SET ended=? WHERE id=? AND owner=? AND ended IS NULL RETURNING id",now(),group,id);
       if (!ended.length) return;
