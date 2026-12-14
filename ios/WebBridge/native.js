@@ -96,6 +96,7 @@ function AddBuddySheet({buddy,name,onClose}) {
 
 function NativeBuddies({native,active}) {
   const [adding,setAdding]=React.useState(false);
+  const [previewID,setPreviewID]=React.useState(null);
   const [sending,setSending]=React.useState(null);
   const [,refreshCooldown]=React.useReducer(value=>value+1,0);
   const sawSessionBusy=React.useRef(false);
@@ -157,9 +158,9 @@ function NativeBuddies({native,active}) {
     setSending({id:member.id,retry,invitedAt:sessionMembers.get(member.id)?.invitedAt});
     nativeCommand('sendSessionInvites',undefined,{invitees:[member.id]});
   }
-  function buddyBadge(name,source,id) {
+  function buddyBadge(name,source,id,atResort=false) {
     return h('span',{className:'buddy-avatar-wrap'},h(BuddyAvatar,{name,photo:source}),
-      (id===selfID?!!resort:nearby.has(id))&&h('span',{className:'buddy-resort-dot','aria-label':'Online',role:'img'}));
+      (id===selfID?!!resort:atResort||nearby.has(id))&&h('span',{className:'buddy-resort-dot','aria-label':'Online',role:'img'}));
   }
   React.useEffect(()=>{
     if(!buddy.roster)return;
@@ -187,17 +188,25 @@ function NativeBuddies({native,active}) {
     h('button',{type:'button',className:'buddy-add-circle','aria-label':'Add buddies',onClick:()=>{nativeCommand('dismissQR');setAdding(true)}},icon('plus')),
     (room||sending)&&h('section',{className:'panel buddy-session-panel','aria-label':'Buddies in Session'},
       h('h3',{className:'buddy-session-tag'},'Buddies in Session'),
-      h('ul',{className:'buddy-invite-list'},...(room?sessionBuddies:[{id:selfID,name}]).map(person=>{
+      h('ul',{className:'buddy-invite-list buddy-group buddy-cards'},...(room?sessionBuddies:[{id:selfID,name}]).map(person=>{
         const own=person.id===selfID;
         const member=members.find(item=>item.id===person.id);
-        return h('li',{key:person.id||'self',className:'buddy-session-member'},
-          buddyBadge(person.name,own?native?.profile?.photo:member&&avatar(member),person.id),
-          h('b',null,person.name),
+        const image=own?native?.profile?.photo:person.avatar||(member&&avatar(member));
+        const status=own?buddy.roster?.safety:person.safety;
+        return h('li',{key:person.id||'self',className:'panel buddy-card buddy-session-member'},
+          h('button',{type:'button',className:'buddy-session-identity',onClick:()=>setPreviewID(person.id||'self'),
+            'aria-label':'View '+person.name+'’s avatar'},
+            buddyBadge(person.name,image,person.id,person.atResort),h('b',null,person.name)),
+          h(BuddyCardStatus,{status}),
           own&&h('div',{className:'buddy-session-actions'},
             room&&h(BuddyVisibilityButton,{buddy}),
             h(CloseButton,{label:'Leave buddy session',disabled:!room||buddy.sessionBusy,
               onClick:()=>nativeCommand('leaveBuddySession',room.id)})));
       }))),
+    previewID&&h(BuddyCardPreview,{person:sessionBuddies.find(person=>person.id===previewID)||
+      (previewID===selfID||previewID==='self'?{id:selfID,name}:null),selfID,online:nearby,resort,buddy,
+      photo:person=>person.id===selfID?native?.profile?.photo:person.avatar||photo(members.find(member=>member.id===person.id)||{}),
+      onClose:()=>setPreviewID(null)}),
     ...invitationCards.map(({item,name,member})=>h('section',{className:'panel buddy-invite-panel','aria-label':'Session invitation',key:item.id},
       h('h3',null,'Session invitation'),
       h('div',{className:'buddy-inviter'},
@@ -236,6 +245,22 @@ function NativeBuddies({native,active}) {
         h('button',{className:'hot',onClick:()=>reviewAvatar(true)},'Update avatar'),
         h('button',{onClick:()=>reviewAvatar(false)},'Keep current'))),
     adding&&h(AddBuddySheet,{buddy,name,onClose:()=>{nativeCommand('dismissQR');setAdding(false)}}));
+}
+
+function BuddyCardStatus({status}) {
+  if(status!=='hurt'&&status!=='emergency')return null;
+  return h('span',{className:'buddy-card-status '+status},icon('alert'),buddySafetyLabels[status]);
+}
+
+function BuddyCardPreview({person,selfID,online,resort,buddy,photo,onClose}) {
+  if(!person)return null;
+  const own=person.id===selfID;
+  const status=own?buddy.roster?.safety:person.safety;
+  return h(BuddyMessageDialog,{title:person.name,onClose},
+    h('div',{className:'buddy-card-preview'},
+      h('span',{className:'buddy-avatar-wrap'},h(BuddyAvatar,{name:person.name,photo:photo(person)}),
+        (own?!!resort:person.atResort||online.has(person.id))&&h('span',{className:'buddy-resort-dot',role:'img','aria-label':'Online'})),
+      status==='hurt'||status==='emergency'?h(BuddyCardStatus,{status}):h('p',null,'Okay')));
 }
 
 function BuddyInviteToast({native,onBuddies}) {
@@ -350,18 +375,21 @@ function BuddyMessageDialog({title,onClose,children}) {
     h('div',{className:'toast-dialog-heading'},h(ToastMascot),h('h2',{id:titleID},title)),children);
 }
 
+function FoundYouConfirmation({name,onOkay,busy,error}) {
+  return h(BuddyMessageDialog,{title:'Found You'},
+    h('p',null,name+' found you. Help is on the way.'),
+    h('button',{className:'hot full',disabled:busy,onClick:onOkay},'OK'),
+    error&&h('p',{role:'status'},error));
+}
+
 function BuddyReceipt({buddy}) {
   const {incident,name}=buddy.roster.receipt;
-  return h(BuddyMessageDialog,{title:'You’ve been found'},
-    h('p',null,name+' found you. Help is on the way.'),
-    h('button',{className:'hot full',disabled:buddy.busy,onClick:()=>nativeCommand('buddyDismiss',incident)},'OK'),
-    buddy.error&&h('p',{role:'status'},buddy.error));
+  return h(FoundYouConfirmation,{name,onOkay:()=>nativeCommand('buddyDismiss',incident),busy:buddy.busy,error:buddy.error});
 }
 
 function BuddyFoundPrompt({member,buddy,onClose}) {
   const current=buddy.roster?.skiers?.find(skier=>skier.id===member.id&&skier.incident===member.incident);
-  if(current?.foundBy)return h(BuddyMessageDialog,{title:'Found You',onClose},
-    h(FeedbackCard,{text:'Alert acknowledged by '+current.foundBy+'.'}));
+  if(current?.foundBy)return h(FoundYouConfirmation,{name:current.foundBy,onOkay:onClose});
   return h(BuddyMessageDialog,{title:'Found You',onClose},
     h('p',null,'Send '+member.name+' a message that you found them and help is on the way.'),
     h('button',{className:'hot full',disabled:!current||buddy.busy,

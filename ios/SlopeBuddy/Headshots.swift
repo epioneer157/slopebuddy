@@ -40,7 +40,8 @@ final class HeadshotStore: ObservableObject {
     @Published private(set) var status = ""
     @Published private(set) var generating = false
     @Published private(set) var deliveryRevision = 0
-    var hasSelfieConsent: Bool { UserDefaults.standard.bool(forKey: Self.consentKey) }
+    @Published private(set) var hasSelfieConsent = UserDefaults.standard.bool(forKey: HeadshotStore.consentKey)
+    @Published private(set) var purchasingPack = false
 
     init(buddies: BuddyService) {
         self.buddies = buddies
@@ -82,7 +83,7 @@ final class HeadshotStore: ObservableObject {
             }
             try FileManager.default.createDirectory(at: draftURL.deletingLastPathComponent(),
                                                     withIntermediateDirectories: true)
-            UserDefaults.standard.removeObject(forKey: Self.consentKey)
+            setSelfieConsent(false)
             try jpeg.write(to: draftURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
             var file = draftURL
             var values = URLResourceValues()
@@ -96,19 +97,24 @@ final class HeadshotStore: ObservableObject {
     }
 
     func clearSelfie() {
-        UserDefaults.standard.removeObject(forKey: Self.consentKey)
+        setSelfieConsent(false)
         try? FileManager.default.removeItem(at: draftURL)
         selfie = nil
     }
 
-    func authorizeSelfie() {
-        UserDefaults.standard.set(true, forKey: Self.consentKey)
+    func setSelfieConsent(_ allowed: Bool) {
+        hasSelfieConsent = allowed
+        UserDefaults.standard.set(allowed, forKey: Self.consentKey)
     }
 
     func buy() async {
-        guard !busy, !pending, selfie != nil, let product, let account else { return }
+        guard !busy, !pending, selfie != nil, hasSelfieConsent, let product, let account else { return }
         busy = true
-        defer { busy = false }
+        purchasingPack = true
+        defer {
+            purchasingPack = false
+            busy = false
+        }
         await recoverPurchase()
         guard !needsDelivery, selfie != nil else { return }
         status = ""
@@ -285,7 +291,6 @@ struct HeadshotEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State private var picker: PhotosPickerItem?
     @State private var selectionStatus = ""
-    @State private var confirmGeneration = false
     @State private var showDeliveryToast = false
     @State private var pendingDeletion: AvatarToDelete?
     @State private var confirmDeletion = false
@@ -437,9 +442,11 @@ struct HeadshotEditor: View {
         else { selectionStatus = "Couldn’t save your avatar. Tap it to try again." }
     }
 
-    private func finishPurchase() {
-        if store.hasSelfieConsent { Task { await store.retry() } }
-        else { confirmGeneration = true }
+    private var purchaseLabel: String {
+        if let price = store.price {
+            return store.images.isEmpty ? "Generate 4 for \(price)" : "Buy 4 more for \(price)"
+        }
+        return "Create avatars"
     }
 
     private var purchasePanel: some View {
@@ -473,44 +480,38 @@ struct HeadshotEditor: View {
                     .buttonStyle(HeadshotButtonStyle(primary: false))
                     .disabled(store.busy || store.pending)
             }
-            if confirmGeneration {
-                Text("Send this selfie to OpenAI to create your four headshots?")
-                    .font(.subheadline).foregroundStyle(Self.ink)
-                Button("Send selfie and continue") {
-                    confirmGeneration = false
-                    store.authorizeSelfie()
-                    Task {
-                        if store.needsDelivery { await store.retry() }
-                        else { await store.buy() }
+            if store.selfie != nil {
+                Toggle("I agree to send this selfie to OpenAI", isOn: Binding(
+                    get: { store.hasSelfieConsent }, set: { store.setSelfieConsent($0) }))
+                    .font(.subheadline)
+                    .tint(Color(red: 1, green: 0.41, blue: 0.02))
+                    .disabled(store.busy || store.pending)
+            }
+            if store.purchasingPack || store.generating {
+                Button {} label: {
+                    HStack(spacing: 10) {
+                        ProgressView().tint(.white).accessibilityHidden(true)
+                        Text(purchaseLabel)
                     }
                 }
-                .buttonStyle(HeadshotButtonStyle(primary: true))
-                .disabled(store.busy || store.selfie == nil)
-                Button("Cancel") { confirmGeneration = false }
-                    .buttonStyle(HeadshotButtonStyle(primary: false))
+                .buttonStyle(HeadshotButtonStyle(primary: true, showsProgress: true))
+                .disabled(true)
+                .accessibilityLabel(store.generating ? "Creating your four headshots" : "Processing your purchase")
             } else if store.needsDelivery {
-                Button("Finish purchase", action: finishPurchase)
+                Button("Finish purchase") { Task { await store.retry() } }
                     .buttonStyle(HeadshotButtonStyle(primary: true))
-                    .disabled(store.busy || store.selfie == nil)
+                    .disabled(store.busy || store.selfie == nil || !store.hasSelfieConsent)
             } else if store.pending {
                 Button("Check purchase") { Task { await store.retry() } }
                     .buttonStyle(HeadshotButtonStyle(primary: true))
                     .disabled(store.busy)
-            } else if let price = store.price {
-                Button(store.images.isEmpty ? "Generate 4 for \(price)" : "Buy 4 more for \(price)") { confirmGeneration = true }
+            } else if store.price != nil {
+                Button(purchaseLabel) { Task { await store.buy() } }
                     .buttonStyle(HeadshotButtonStyle(primary: true))
-                    .disabled(store.busy || store.selfie == nil)
+                    .disabled(store.busy || store.selfie == nil || !store.hasSelfieConsent)
             } else if !store.busy && !name.isEmpty {
                 Button("Refresh") { Task { await store.open(name: name) } }
                     .buttonStyle(HeadshotButtonStyle(primary: false))
-            }
-            if store.generating {
-                ProgressView("Creating your four headshots…")
-                    .foregroundStyle(Self.ink)
-                    .tint(Color(red: 1, green: 0.41, blue: 0.02))
-                    .accessibilityAddTraits(.updatesFrequently)
-            } else if store.busy {
-                ProgressView().accessibilityLabel("Working")
             }
             if !store.status.isEmpty, !store.generating, !store.status.hasPrefix("Your four headshots are ready.") {
                 HeadshotToast(message: store.status)
@@ -545,6 +546,7 @@ private struct HeadshotToast: View {
 
 private struct HeadshotButtonStyle: ButtonStyle {
     let primary: Bool
+    var showsProgress = false
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
@@ -560,7 +562,7 @@ private struct HeadshotButtonStyle: ButtonStyle {
             .frame(maxWidth: .infinity, minHeight: 46)
             .background(fill, in: shape)
             .overlay(shape.strokeBorder(edge, lineWidth: 1))
-            .opacity(isEnabled ? (configuration.isPressed ? 0.82 : 1) : 0.52)
+            .opacity(showsProgress ? 1 : isEnabled ? (configuration.isPressed ? 0.82 : 1) : 0.52)
     }
 }
 

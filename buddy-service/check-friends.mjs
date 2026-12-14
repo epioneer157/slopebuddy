@@ -108,6 +108,8 @@ assert(hidden.liveSessions.some(room=>room.id===group&&room.joined));
 assert(hidden.skiers.some(person=>person.id!==(hidden.selfID)));
 assert(!(await call("status",a)).skiers.some(person=>person.id===friendID));
 await call("safety",b,{group,status:"hurt"});
+assert.equal((await call("status",a)).liveSessions.find(room=>room.id===group)
+  .participants.find(person=>person.id===friendID).safety,"hurt");
 for(const viewer of [a,c]){
   const alerts=(await call("status",viewer)).safetyAlerts;
   assert(alerts.some(alert=>alert.id===friendID&&alert.status==="hurt"));
@@ -170,6 +172,7 @@ await call("session-remove",b,{group:lateGroup,id:secondBuddy},403);
 await call("session-join",b,{group:lateGroup,resort:yard});
 lateRoom=(await call("status",b)).liveSessions.find(room=>room.id===lateGroup);
 assert.equal(lateRoom.participants.find(person=>person.id===firstBuddy).joined,true);
+assert.equal(lateRoom.participants.find(person=>person.id===firstBuddy).atResort,true);
 assert(lateRoom.participants.some(person=>person.id===secondBuddy));
 const laterGeneration=generation+10;
 await call("presence",b,{generation:laterGeneration,active:true,group:lateGroup});

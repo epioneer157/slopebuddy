@@ -103,14 +103,14 @@ html:has(.welcome-shell) { background: var(--snow); }
 .welcome-start svg { width: 27px; height: 27px; }
 .app-shell { background: var(--frost); }
 .app-header {
-  position: relative; display: grid; place-content: center; min-height: calc(94px + env(safe-area-inset-top));
-  padding: calc(8px + env(safe-area-inset-top)) 18px 18px;
+  position: relative; display: grid; place-content: center; min-height: calc(126px + env(safe-area-inset-top));
+  padding: calc(10px + env(safe-area-inset-top)) 18px 39px;
 }
 .app-shell .app-header::before {
-  content: ""; position: absolute; inset: 0 0 -27px; pointer-events: none;
+  content: ""; position: absolute; inset: 0 0 -12px; pointer-events: none;
   background: linear-gradient(#002a5a38 35%, #087bc800 59%, #d9effb88 80%),
-    #105b94 url('alpine-header.webp') center 68% / 100% auto no-repeat;
-  mask-image: linear-gradient(#000 56%, #000a 72%, transparent);
+    #105b94 url('alpine-header.webp') center 74% / 100% auto no-repeat;
+  mask-image: linear-gradient(#000 62%, #000b 78%, transparent);
 }
 .app-header .brand { font-size: clamp(28px, 8vw, 40px); }
 .app-shell main { position: relative; padding: 0 15px calc(84px + env(safe-area-inset-bottom)); }

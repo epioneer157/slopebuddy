@@ -78,9 +78,15 @@ export class BuddySessions {
       .filter(room => room.accepted || this.areFriends(id, room.inviter))
       .map(({id: room,resort,name,inviter,inviterName,invitedAt,accepted,owner}) => ({
         id: room, resort, name, inviter: inviterName, inviterID: inviter, host: inviterName, invitedAt, owner, mine: owner === id,
-        participants: this.rows(`SELECT m.id,p.name,m.accepted,m.invited_at AS invitedAt FROM buddy_session_members m
-          JOIN profiles p ON p.id=m.id WHERE m.session=? AND (? OR m.id=?) ORDER BY p.name`, room, accepted, id)
-          .map(person => ({id: person.id, name: person.name, joined: Boolean(person.accepted), invitedAt: person.invitedAt})),
+        participants: this.rows(`SELECT m.id,p.name,m.accepted,m.invited_at AS invitedAt,
+            s.status AS safety,a.image AS avatar,
+            EXISTS(SELECT 1 FROM resort_presence r WHERE r.id=m.id AND r.resort=? AND r.time>?) AS atResort
+          FROM buddy_session_members m JOIN profiles p ON p.id=m.id
+          LEFT JOIN ski_safety s ON s.id=m.id AND s.host=m.session
+          LEFT JOIN profile_avatars a ON a.id=m.id AND m.accepted=1
+          WHERE m.session=? AND (? OR m.id=?) ORDER BY p.name`, resort, now()-resortPresenceAge, room, accepted, id)
+          .map(person => ({id: person.id, name: person.name, joined: Boolean(person.accepted), invitedAt: person.invitedAt,
+            atResort: Boolean(person.atResort), safety: person.safety||"ok", avatar: person.avatar})),
         joined: Boolean(accepted),
         sharing: this.rows(`SELECT p.id,p.name FROM active_groups a JOIN locations l ON l.id=a.id
           JOIN profiles p ON p.id=a.id WHERE a.host=? AND l.time>? ORDER BY p.name`,room,now()-locationAge)

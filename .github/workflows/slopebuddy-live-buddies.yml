@@ -39,12 +39,12 @@ jobs:
           : "${url:?Workers deployment did not report a workers.dev URL}"
           for attempt in {1..37}; do
             response="$(curl --silent --show-error --max-time 5 "$url/health/sessions" || true)"
-            if [[ "$response" == '{"sessionSharing":true,"savedSessionSharing":false,"headshotDeliveryIDs":true,"headshotTransport":"manual","resortInvites":true,"guestDeparture":true,"equalSessionMembers":true,"inviteCooldownSeconds":60,"switchSessions":true,"avatarDeletion":true,"buddyVisibility":true}' ]]; then
+            if [[ "$response" == '{"sessionSharing":true,"savedSessionSharing":false,"headshotDeliveryIDs":true,"headshotTransport":"manual","resortInvites":true,"guestDeparture":true,"equalSessionMembers":true,"inviteCooldownSeconds":60,"switchSessions":true,"avatarDeletion":true,"buddyVisibility":true,"sessionProfiles":true}' ]]; then
               break
             fi
             sleep 10
           done
-          [[ "$response" == '{"sessionSharing":true,"savedSessionSharing":false,"headshotDeliveryIDs":true,"headshotTransport":"manual","resortInvites":true,"guestDeparture":true,"equalSessionMembers":true,"inviteCooldownSeconds":60,"switchSessions":true,"avatarDeletion":true,"buddyVisibility":true}' ]] || { echo "Worker did not become ready"; exit 1; }
+          [[ "$response" == '{"sessionSharing":true,"savedSessionSharing":false,"headshotDeliveryIDs":true,"headshotTransport":"manual","resortInvites":true,"guestDeparture":true,"equalSessionMembers":true,"inviteCooldownSeconds":60,"switchSessions":true,"avatarDeletion":true,"buddyVisibility":true,"sessionProfiles":true}' ]] || { echo "Worker did not become ready"; exit 1; }
           node check-live.mjs "$url"
           node check-friends.mjs "$url"
           printf 'Live Buddies endpoint: %s\n' "$url" >> "$GITHUB_STEP_SUMMARY"
