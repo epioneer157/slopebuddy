@@ -321,3 +321,6 @@ html:has(.panorama-expanded) { overflow:hidden; }
 .buddy-preview-status.emergency span { background:#d92238; }
 .buddy-session-actions, .buddy-preview-actions { flex-wrap:nowrap; }
 .buddy-preview-actions { display:flex; justify-content:center; margin:12px 0 2px; gap:8px; }
+
+.native-buddies .buddy-group .buddy-card { min-height:76px; padding:12px 13px; }
+.native-buddies .buddy-card .buddy-avatar { width:48px; height:48px; flex-basis:48px; }
