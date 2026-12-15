@@ -1,4 +1,4 @@
-const PROTOTYPE_VERSION='0.8.5';
+const PROTOTYPE_VERSION='0.8.6';
 async function refreshPrototype(force){
  if(force&&!window.confirm('Clear downloaded app files and reload? Ski history and preferences will be kept.'))return;
  try{
@@ -643,8 +643,8 @@ function SugarPanorama({terrain=null,terrainName='',resort='sugar',segments=[],f
     const onMessage=event=>{
       if(event.source!==frame.current?.contentWindow||
         (fileOrigin?!['null','slopebuddy://app'].includes(event.origin):event.origin!==location.origin))return;
-      if(event.data?.type==='slope-map-failed')onTrackCoverage?.(false);
-      if(event.data?.type==='slope-map-track-coverage')onTrackCoverage?.(event.data.drawable);
+      if(event.data?.type==='slope-map-failed')onTrackCoverage?.(false,'failed');
+      if(event.data?.type==='slope-map-track-coverage')onTrackCoverage?.(event.data.drawable,'track');
       if(event.data?.type==='slope-map-close')collapse();
       if(event.data?.type==='slope-map-own')onOwn?.();
       if(event.data?.type==='slope-map-buddies'&&buddiesControl&&typeof event.data.enabled==='boolean')
@@ -814,15 +814,43 @@ function useBuddyMapVisibility() {
   return [showBuddies,change];
 }
 
+function resortMapIdentity(match){return match?.key||match?.name||''}
+function useResortMapChoices(match) {
+  const identity=resortMapIdentity(match);
+  const [catalog,setCatalog]=React.useState(null);
+  const [selection,setSelection]=React.useState(null);
+  React.useEffect(()=>{
+    if(!neighboringMapNames(match).length)return;
+    let cancelled=false;
+    loadResortIndex().then(data=>{if(!cancelled)setCatalog(data.areas)}).catch(()=>{});
+    return ()=>{cancelled=true};
+  },[identity]);
+  const choices=overlappingMapChoices(match,catalog||[]);
+  const preferenceKey='slope.map.resort.'+identity;
+  const preferred=selection?.identity===identity?selection.map:load(preferenceKey,null);
+  const displayed=choices.find(choice=>resortMapIdentity(choice)===preferred)||match;
+  function choose(choice){
+    const map=resortMapIdentity(choice);
+    setSelection({identity,map});
+    try{localStorage.setItem(preferenceKey,JSON.stringify(map))}catch{}
+  }
+  return {choices,displayed,choose};
+}
+
 function SessionRuns({day,native,active=false,buddyOnly=false}) {
   const [showBuddies,onBuddyVisibilityChange]=useBuddyMapVisibility();
   const [selected,setSelected]=React.useState(null);
-  const [covered,setCovered]=React.useState(null);
+  const [mapCoverage,setMapCoverage]=React.useState(null);
   const [showStatus,setShowStatus]=React.useState(false);
   const [found,setFound]=React.useState(null);
   const resort=skiResorts[day.resort];
-  const terrain=useTerrainModel(native?.terrainService,day.match);
-  const hasPanorama=!!terrain||['sugar','beech'].includes(day.resort);
+  const mapChoice=useResortMapChoices(day.match);
+  const mapMatch=mapChoice.displayed;
+  const displayedMap=resortMapIdentity(mapMatch)||day.resort;
+  const otherMap=!!mapMatch&&resortMapIdentity(mapMatch)!==resortMapIdentity(day.match);
+  const covered=mapCoverage?.map===displayedMap?mapCoverage.drawable:null;
+  const terrain=useTerrainModel(native?.terrainService,mapMatch);
+  const hasPanorama=!!terrain||['sugar','beech'].includes(displayedMap);
   if(!day.id&&resort&&!hasPanorama)return h(ResortRuns,{resort,day,historyPlayback:!active});
   const trackFor=run=>run.segments||(run.points?[run.points]:[]);
   const entries=day.example?
@@ -839,15 +867,22 @@ function SessionRuns({day,native,active=false,buddyOnly=false}) {
   return h('section',{className:'sugar-demo'},
     title(resort?.name||(day.movementMode?'Marshall Hills':day.match?.name)||'Ski Session',buddyOnly?'Buddy session':active?'In progress':historyDate(day)),
     !buddyOnly&&h(RunMetrics,metricsForSession(day)),
+    mapChoice.choices.length>1&&h('div',{className:'map-toggle resort-map-toggle',role:'group','aria-label':'Resort map'},
+      ...mapChoice.choices.map(choice=>h('button',{type:'button',key:resortMapIdentity(choice),
+        'aria-pressed':displayedMap===resortMapIdentity(choice),onClick:()=>{
+          if(displayedMap===resortMapIdentity(choice))return;
+          setMapCoverage(null);mapChoice.choose(choice);
+        }},resortMapLabel(choice.name)))),
     day.movementMode&&native?.marshall?.enabled!==false?h(MarshallResortMap,{track:day.track,focused:selected,native,active,showBuddies,onBuddyVisibilityChange,
       onOwn:()=>setShowStatus(true),onBuddy:setFound}):
-    hasPanorama&&covered!==false?h(SugarPanorama,{key:terrain?'generated':day.resort,terrain,terrainName:day.match?.name,resort:terrain?'generated':day.resort,segments,focusedSegments:focused,sourceId:day.id||day.resort,
-      buddiesControl:active,showBuddies,onBuddyVisibilityChange,onOwn:()=>setShowStatus(true),onBuddy:setFound,onTrackCoverage:setCovered,
+    hasPanorama&&covered!==false?h(SugarPanorama,{key:displayedMap+':'+(terrain?'generated':'bundled'),terrain,terrainName:mapMatch?.name,resort:terrain?'generated':displayedMap,segments,focusedSegments:focused,sourceId:day.id||day.resort,
+      buddiesControl:active,showBuddies,onBuddyVisibilityChange,onOwn:()=>setShowStatus(true),onBuddy:setFound,
+      onTrackCoverage:(drawable,reason)=>{if(!otherMap||reason==='failed')setMapCoverage({map:displayedMap,drawable})},
       ownName:native?.profile?.name||native?.buddy?.roster?.name||'You',
       ownStatus:native?.buddy?.roster?.safety,
       fix:active&&native&&liveMapPeople(native).some(person=>person.own)?native.location:null,revision:native?.mapRevision,
       buddies:active&&native?.buddy?.selectedGroup?native.buddy.roster?.skiers||[]:[]}):
-    active&&native&&day.match?h(LiveTerrainRuns,{native,day,runs:entries,focusRun:selected,showBuddies,onBuddyVisibilityChange,onOwn:()=>setShowStatus(true),onBuddy:setFound}):
+    native&&mapMatch&&(active||mapChoice.choices.length>1)?h(LiveTerrainRuns,{key:displayedMap,native,day,match:mapMatch,active,fitResortOnly:otherMap,runs:entries,focusRun:selected,showBuddies,onBuddyVisibilityChange,onOwn:()=>setShowStatus(true),onBuddy:setFound}):
     fallback?h(MarshallMovementMap,{track:segments,focused,flat:true,label:'Recorded GPS route'}):null,
     active&&showStatus&&h(ActiveRunBuddies,{native,onClose:()=>setShowStatus(false)}),
     active&&found&&h(BuddyFoundPrompt,{member:found,buddy:native.buddy,onClose:()=>setFound(null)}),

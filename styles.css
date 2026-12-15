@@ -224,6 +224,8 @@ select { min-height: 44px; border: 1px solid #a8cfe9; border-radius: 9px; backgr
   flex: 1; padding: 7px 5px; background: transparent; border-radius: 9px; font-size: .875rem;
 }
 .map-toggle button[aria-pressed="true"] { background: #07568f; color: #fff; box-shadow: 0 2px 4px #17497136; }
+.resort-map-toggle { margin: 0 0 10px; }
+.resort-map-toggle button { flex: 1 1 0; min-width: 0; white-space: normal; overflow-wrap: normal; line-height: 1.15; padding: 8px 5px; font-size: clamp(.72rem, 3.1vw, .94rem); }
 .sugar-terrain { background: #d4e8f2; }
 .terrain-window {
   display: grid; place-items: center; overflow: hidden; touch-action: pan-y;

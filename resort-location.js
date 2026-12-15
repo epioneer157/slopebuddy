@@ -28,7 +28,7 @@ function distanceToResort(area,coords) {
   return nearest;
 }
 
-async function findNearbyResorts(coords) {
+function loadResortIndex() {
   if(!resortIndex){
     resortIndex=fetch('resort-catalog.json?v=0.5.15')
       .then(response=>{
@@ -37,7 +37,33 @@ async function findNearbyResorts(coords) {
       })
       .catch(error=>{resortIndex=null;throw error});
   }
-  const {areas}=await resortIndex;
+  return resortIndex;
+}
+
+// Explicitly supported neighboring maps. These do not change resort detection or session ownership.
+const overlappingResortPairs=[
+  ['Snowbird','Alta Ski Area'],
+  ['Three Summits','Summit West'],
+  ['Sugar Bowl Resort','Donner Ski Ranch'],
+  ['Donner Ski Ranch','Boreal Mountain Resort'],
+];
+const resortMapLabel=name=>({'Alta Ski Area':'Alta','Sugar Bowl Resort':'Sugar Bowl','Boreal Mountain Resort':'Boreal'}[name]||name);
+function neighboringMapNames(match){
+  return overlappingResortPairs.flatMap(([a,b])=>match?.name===a?[b]:match?.name===b?[a]:[]);
+}
+function overlappingMapChoices(match,areas){
+  if(!match)return [];
+  const neighbors=neighboringMapNames(match);
+  return [match,...neighbors.flatMap(name=>{
+    const area=areas.find(area=>area[0]===name);
+    if(!area)return [];
+    const [nameOfResort,longitude,latitude,radius,key]=area;
+    return [{name:nameOfResort,longitude,latitude,radius,key}];
+  })];
+}
+
+async function findNearbyResorts(coords) {
+  const {areas}=await loadResortIndex();
   const tolerance=Math.min(1000,Math.max(160,coords.accuracy+90));
   const seen=new Set();
   return areas.map(area=>({area,distance:distanceToResort(area,coords)}))

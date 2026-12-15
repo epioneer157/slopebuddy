@@ -796,6 +796,10 @@ struct PrototypeView: UIViewRepresentable {
             var data: Data?
             if filename == "sugar-official.jpg" {
                 data = maps.result(for: .sugar)?.imageData
+            } else if url.path == "/resort-catalog.json",
+                      let catalog = Bundle.main.url(forResource: "resort-catalog", withExtension: "json") {
+                // The same bundled public catalog used by native resort detection.
+                data = try? Data(contentsOf: catalog)
             } else if let root = Bundle.main.resourceURL {
                 let isTopLevel = url.path == "/" + filename
                 let isPanoramaResource = url.path == "/map-study/" + filename

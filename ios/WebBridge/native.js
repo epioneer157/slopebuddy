@@ -357,14 +357,14 @@ function liveMapPeople(native) {
   ].filter(person=>Number.isFinite(person.location.latitude)&&Number.isFinite(person.location.longitude));
 }
 
-function LiveTerrainRuns({native,day,runs,focusRun,showBuddies,onBuddyVisibilityChange,onOwn,onBuddy}) {
-  const people=liveMapPeople(native);
+function LiveTerrainRuns({native,day,match=day.match,active=true,fitResortOnly=false,runs,focusRun,showBuddies,onBuddyVisibilityChange,onOwn,onBuddy}) {
+  const people=active?liveMapPeople(native):[];
   const coordinate=people.find(person=>person.own)?.location;
-  const features=[...runs.flatMap(run=>run.segments.flat()),...people.map(person=>person.location)];
+  const features=fitResortOnly?[]:[...runs.flatMap(run=>run.segments.flat()),...people.map(person=>person.location)];
   return h('figure',{className:'trail-map'},
-    h(MapViewer,{label:'Terrain Map',rotatable:true,aspect:1.5,
-      controls:h(MapBuddyToggle,{enabled:showBuddies,onClick:()=>onBuddyVisibilityChange(!showBuddies)})},
-      h(NativeTerrainImage,{match:day.match,coordinate,runs,features,focusRun,people:showBuddies?people:null,onOwn,onBuddy})),
+    h(MapViewer,{label:match.name+' terrain map',rotatable:true,aspect:1.5,
+      controls:active&&h(MapBuddyToggle,{enabled:showBuddies,onClick:()=>onBuddyVisibilityChange(!showBuddies)})},
+      h(NativeTerrainImage,{match,coordinate,runs,features,focusRun,people:active&&showBuddies?people:null,onOwn,onBuddy})),
     h(NativeTerrainCredit,{}));
 }
 
