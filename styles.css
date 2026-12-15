@@ -128,6 +128,16 @@ html:has(.welcome-shell) { background: var(--snow); }
 .stat small, .stat b { display: block; }
 .stat small { margin-bottom: 2px; font-size: .78rem; font-weight: 650; }
 .stat b { font-size: clamp(15px, 4.4vw, 23px); letter-spacing: -.04em; }
+.stats.session-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.session-stats .stat > div { min-width: 0; }
+.session-stats .stat b { overflow-wrap: anywhere; }
+@media (max-width: 560px) {
+  .session-stats .stat { display: grid; grid-template-columns: 18px minmax(0, 1fr); align-content: center; gap: 4px; padding: 7px; }
+  .session-stats .stat svg { width: 18px; height: 18px; }
+  .session-stats .stat > div { display: contents; }
+  .session-stats .stat small { margin: 0; font-size: .75rem; }
+  .session-stats .stat b { grid-column: 1 / -1; text-align: center; font-size: clamp(14px, 4vw, 19px); }
+}
 .nav {
   position: fixed; z-index: 5; bottom: 0; left: 50%; transform: translateX(-50%);
   width: min(100%, 530px); display: flex; justify-content: space-around;
@@ -174,7 +184,7 @@ html:has(.welcome-shell) { background: var(--snow); }
   background: #e6eff8; border: 1px solid var(--card-border); border-radius: 10px;
   min-height: 42px; color: #304c68;
 }
-.sugar-demo > .season-stats { margin: 0 0 14px; }
+.sugar-demo > .season-stats, .sugar-demo > .session-stats { margin: 0 0 14px; }
 .run { display: flex; align-items: center; justify-content: space-between; gap: 5px; min-height: 45px; padding: 6px 9px; border: 1px solid var(--card-border); border-radius: 10px; background: var(--card); box-shadow: var(--tile-shadow); font-size: .82rem; }
 .run svg { color: var(--blue); width: 18px; height: 18px; }
 .empty { color: #3d5e74; padding: 12px; border-radius: 12px; background: #f1f9ff; }

@@ -1,4 +1,4 @@
-const PROTOTYPE_VERSION='0.8.3';
+const PROTOTYPE_VERSION='0.8.4';
 async function refreshPrototype(force){
  if(force&&!window.confirm('Clear downloaded app files and reload? Ski history and preferences will be kept.'))return;
  try{
@@ -448,8 +448,8 @@ function ResortLocationControls({lookup}) {
 const sessionKey=day=>day.id||day.endedAt;
 
 function RunMetrics({days,runs,ft,mi}) {
-  return h('div',{className:'stats season-stats',role:'group','aria-label':'Ski metrics'},
-    tile('Ski days',days,'calendar'),tile('Runs',runs,'flag'),
+  return h('div',{className:'stats '+(days==null?'session-stats':'season-stats'),role:'group','aria-label':'Ski metrics'},
+    days!=null&&tile('Ski days',days,'calendar'),tile('Runs',runs,'flag'),
     tile('Vertical',Number.isFinite(ft)?Math.round(ft).toLocaleString()+' ft':'—','mountain'),
     tile('Distance',Number.isFinite(mi)?mi.toFixed(2)+' mi':'—','route'));
 }
@@ -457,9 +457,9 @@ function RunMetrics({days,runs,ft,mi}) {
 function metricsForSession(day) {
   if(day.example){
     const runs=skiResorts[day.resort]?.runs||[];
-    return {days:1,runs:runs.length,mi:runs.reduce((distance,run)=>distance+(parseFloat(run.distance)||0),0)};
+    return {runs:runs.length,mi:runs.reduce((distance,run)=>distance+(parseFloat(run.distance)||0),0)};
   }
-  return {days:1,runs:day.runs?.length||0,ft:day.ft,mi:day.mi};
+  return {runs:day.runs?.length||0,ft:day.ft,mi:day.mi};
 }
 
 function historyDate(day) {
