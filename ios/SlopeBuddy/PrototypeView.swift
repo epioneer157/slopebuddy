@@ -7,6 +7,7 @@ import VisionKit
 import QuickLook
 import UniformTypeIdentifiers
 import SwiftUI
+import UIKit
 import WebKit
 
 struct PrototypeView: UIViewRepresentable {
@@ -194,6 +195,7 @@ struct PrototypeView: UIViewRepresentable {
             let encoder = JSONEncoder()
             encoder.dateEncodingStrategy = .millisecondsSince1970
             let value = Snapshot(
+                isTablet: UIDevice.current.userInterfaceIdiom == .pad,
                 openSession: openSessionOnResume,
                 session: recorder.session.map(Day.init),
                 history: recorder.history.map(Day.init),
@@ -778,6 +780,7 @@ struct PrototypeView: UIViewRepresentable {
 private struct Snapshot: Encodable {
     let sessionPanorama = true
     let terrainService = Bundle.main.object(forInfoDictionaryKey: "BuddyServiceURL") as? String
+    let isTablet: Bool
     let openSession: Bool
     let session: Day?
     let history: [Day]

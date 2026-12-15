@@ -461,6 +461,17 @@ function HistoryThumbnail({resort}) {
     onError:src!==terrain?()=>setSrc(terrain):undefined});
 }
 
+function recordingDeviceLabel(owner,native,device=navigator) {
+  if(owner==='Watch')return 'Apple Watch Recording';
+  // The native bridge reports the real hardware idiom, independent of window size.
+  // iPadOS can identify as Macintosh in browsers, so use touch capability too.
+  const tablet=typeof native?.isTablet==='boolean'?native.isTablet:
+    /iPad|Tablet|PlayBook|Silk/i.test(device.userAgent||'')||
+    (/Macintosh/i.test(device.userAgent||'')&&device.maxTouchPoints>1)||
+    (/Android/i.test(device.userAgent||'')&&!/Mobile/i.test(device.userAgent||''));
+  return tablet?'Tablet Recording':'Phone Recording';
+}
+
 function speedGauge(speed) {
   const arc='M25 121a110 110 0 0 1 220 0';
   return h('div',{className:'speed-gauge'},
@@ -1099,7 +1110,7 @@ if(s.tab==='Simulator')v=h('div',null,h('h2',null,'Developer Tools'),h('div',{cl
 }else{
   v=h('div',null,
     h('div',{className:'status'},icon(s.owner==='Watch'?'watch':'phone'),
-      h('div',null,h('b',null,h('span',{className:'recording-dot','aria-hidden':true}),s.owner==='Watch'?'Apple Watch Recording':'Phone Recording'),
+      h('div',null,h('b',null,h('span',{className:'recording-dot','aria-hidden':true}),recordingDeviceLabel(s.owner,native)),
         h('small',null,s.paused?'Paused':nativeUI?(native?.status||'Waiting for GPS…'):s.connected||s.owner==='Phone'?'Simulated ski day in progress':'Watch disconnected · last snapshot'))),
     speedGauge(d.speed),stats(d,nativeUI&&!native?.webPreview),
     b('End Session',()=>send('end'),'hot full',s.owner==='Watch'&&!s.connected),
