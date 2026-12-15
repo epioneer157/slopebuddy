@@ -179,18 +179,21 @@ html:has(.panorama-expanded) { overflow:hidden; }
   .native-shell .nav button[aria-current="page"] { background: #fff3e6; }
   .native-shell .feedback-stack { bottom: 22px; }
   .native-shell.app-shell main { padding: 0 clamp(20px, 4vw, 56px) 40px; }
+  .native-shell.welcome-shell { max-width:none; }
+  .native-shell.welcome-shell .nav { left:0; }
   .native-shell .welcome {
-    display:grid; grid-template-columns:minmax(0, 1fr); align-content:center; gap:24px;
-    width:min(100%, 560px); min-height:100dvh; margin-inline:auto;
-    padding:calc(env(safe-area-inset-top) + 24px) clamp(20px, 4vw, 36px) calc(env(safe-area-inset-bottom) + 24px);
+    display:grid; grid-template-columns:minmax(0, 1fr); align-content:center; gap:clamp(14px, 2vw, 24px);
+    width:100%; min-height:100dvh; margin:0;
+    padding:calc(env(safe-area-inset-top) + 16px) clamp(12px, 2vw, 24px) calc(env(safe-area-inset-bottom) + 16px);
   }
   .native-shell .welcome-artwork { min-width:0; border-radius:24px; overflow:hidden; }
-  .native-shell .welcome-artwork img { width:100%; height:auto; object-fit:contain; aspect-ratio:1; }
+  .native-shell .welcome-artwork img { width:100%; height:auto; object-fit:cover; aspect-ratio:1; }
   .native-shell .welcome-artwork::after { display:none; }
   .native-shell .welcome-artwork .brand { top:10%; font-size:clamp(26px, 5.6vw, 50px); }
   .native-shell .welcome-content { min-width:0; align-self:center; margin:0; padding:0; }
   .native-shell .welcome h1 { font-size:clamp(28px, 4.2vw, 40px); }
-  .native-shell .welcome-start { font-size:clamp(20px, 2.6vw, 26px); }
+  .native-shell .welcome-start { font-size:clamp(20px, 2.6vw, 30px); min-height:clamp(57px, 6vw, 78px); }
+  .native-shell .welcome-feature { min-height:clamp(70px, 8vw, 105px); font-size:clamp(14px, 1.8vw, 20px); }
   .native-shell.welcome-shell::after { display: none; }
   .native-shell .stats { grid-template-columns: repeat(3, minmax(0,1fr)); gap: 12px; }
   .native-shell .season-stats, .native-shell .session-stats { grid-template-columns: repeat(4, minmax(0,1fr)); }
@@ -277,10 +280,10 @@ html:has(.panorama-expanded) { overflow:hidden; }
 @media (prefers-reduced-motion:reduce) { .map-buddy-pin::after { animation:none; opacity:0; } }
 .buddy-session-member .buddy-avatar { width:34px; height:34px; flex-basis:34px; }
 
-@media (min-width:1000px) and (orientation:landscape) {
+@media (min-width:720px) and (orientation:landscape) {
   .native-shell .welcome {
-    width:min(100%, 1060px); grid-template-columns:minmax(0, 1.05fr) minmax(0, 1fr);
-    align-items:center; gap:clamp(24px, 4vw, 54px);
+    width:100%; grid-template-columns:minmax(0, 1.05fr) minmax(0, 1fr);
+    align-items:center; gap:clamp(14px, 2vw, 28px);
   }
   .native-shell .welcome-artwork .brand { font-size:clamp(29px, 4vw, 49px); }
 }

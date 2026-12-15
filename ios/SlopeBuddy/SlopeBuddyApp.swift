@@ -1,36 +1,31 @@
+import CoreLocation
 import FacebookCore
 import SwiftUI
 import UIKit
 import UserNotifications
 
 @MainActor
-final class SlopeBuddyAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
+final class SlopeBuddyAppDelegate: NSObject, UIApplicationDelegate {
     let recorder = Recorder()
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         if FacebookPhoto.isConfigured {
             ApplicationDelegate.shared.application(application, didFinishLaunchingWithOptions: options)
         }
-        UNUserNotificationCenter.current().delegate = self
+        // Cancel the removed feature's legacy notifications and monitoring on upgrade.
+        let notifications = UNUserNotificationCenter.current()
+        notifications.removePendingNotificationRequests(withIdentifiers: ["slopebuddy.start-ski-session"])
+        notifications.removeDeliveredNotifications(withIdentifiers: ["slopebuddy.start-ski-session"])
+        if UserDefaults.standard.bool(forKey: "slope.chairliftReminder.enabled") {
+            CLLocationManager().stopMonitoringSignificantLocationChanges()
+        }
+        UserDefaults.standard.removeObject(forKey: "slope.chairliftReminder.enabled")
+        UserDefaults.standard.removeObject(forKey: "slope.chairliftReminder.days")
         recorder.receiveWatchRecordings()
-        recorder.chairliftReminder.refresh()
         return true
     }
 
-    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
-        willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-        [.banner, .list, .sound]
-    }
 
-    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
-        didReceive response: UNNotificationResponse) async {
-        let id = response.notification.request.identifier
-        await MainActor.run {
-            if id == ChairliftReminder.notificationID {
-                NotificationCenter.default.post(name: ChairliftReminder.openSession, object: nil)
-            }
-        }
-    }
 }
 
 @main

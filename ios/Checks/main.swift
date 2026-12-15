@@ -129,33 +129,6 @@ precondition(!bundledResort.containsMarshallLocation(outOfBounds))
 precondition(Resort.internalMarshallHills("") == nil && Resort.internalMarshallHills("200,0") == nil)
 print("Validated bundled Marshall Hills detection for precise and in-bounds Wi-Fi fixes")
 
-// Synthetic GPS sequences: only a steady uphill lift-like route should qualify.
-func liftFix(_ second: Int, speed: Double, climbRate: Double, accuracy: Double = 5,
-             verticalAccuracy: Double = 7, course: Double = 1) -> SkiFix {
-    SkiFix(latitude: 36.131 + Double(second) * speed * course / 111_195, longitude: -81.862,
-        elevation: 1200 + Double(second) * climbRate, speed: speed,
-        time: start.addingTimeInterval(Double(second)), accuracy: accuracy, verticalAccuracy: verticalAccuracy)
-}
-func detectLift(_ fixes: [SkiFix]) -> Int? {
-    var detector = LiftAscentDetector()
-    for (index, fix) in fixes.enumerated() { if detector.observe(fix) { return index } }
-    return nil
-}
-let seconds = Array(stride(from: 0, through: 70, by: 5))
-let lift = seconds.map { liftFix($0, speed: 4, climbRate: 1.1) }
-if let detected = detectLift(lift) {
-    precondition(seconds[detected] >= 35 && seconds[detected] <= 60, "Detect a sustained lift ride early")
-} else { fatalError("A valid chairlift ascent was not detected") }
-precondition(detectLift(seconds.map { liftFix($0, speed: 4, climbRate: -1.1) }) == nil, "No downhill alerts")
-precondition(detectLift(seconds.map { liftFix($0, speed: 4, climbRate: 0) }) == nil, "No flat-motion alerts")
-precondition(detectLift(seconds.map { liftFix($0, speed: 14, climbRate: 1.1) }) == nil, "No road-speed alerts")
-precondition(detectLift(seconds.map { liftFix($0, speed: 0.8, climbRate: 0.3) }) == nil, "No slow walking alerts")
-precondition(detectLift(seconds.map { liftFix($0, speed: 4, climbRate: 1.1, verticalAccuracy: 60) }) == nil,
-             "No low-confidence altitude alerts")
-precondition(detectLift([0, 5, 10, 15, 40, 45, 50, 55, 60, 65].map { liftFix($0, speed: 4, climbRate: 1.1) }) == nil,
-             "Do not infer a lift across a GPS gap")
-print("Validated chairlift candidates and false-positive rejection")
-
 // Two synthetic overlapping resorts demonstrate session ownership independent
 // of which resort is returned first by GPS detection.
 let westResort = Resort(name: "Test West", latitude: 40, longitude: -100, radius: 1000, key: "test-west")

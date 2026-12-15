@@ -4,7 +4,6 @@ import SwiftUI
 
 @MainActor
 final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationManagerDelegate {
-    let chairliftReminder = ChairliftReminder()
     @Published private(set) var session: SkiSession?
     @Published private(set) var history: [SkiSession] = []
     @Published private(set) var authorization: CLAuthorizationStatus = .notDetermined
@@ -175,7 +174,6 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
         manager.distanceFilter = 4
         manager.pausesLocationUpdatesAutomatically = false
         manager.showsBackgroundLocationIndicator = true
-        chairliftReminder.setRecording(session != nil, resort: session?.resort)
     }
 
     func receiveWatchRecordings() {
@@ -240,7 +238,6 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
         if let match = session?.resort { resort = match }
         candidates = []
         locating = false
-        chairliftReminder.setRecording(true, resort: session?.resort)
         save()
         resume()
         return true
@@ -498,7 +495,6 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
         history.removeAll { $0.id == finished.id }
         history.insert(finished, at: 0)
         session = nil
-        chairliftReminder.setRecording(false, resort: finished.resort)
         paused = false
         recordingStatus = ""
         if sharingLocation { resume() }
@@ -555,7 +551,6 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
         }
         for item in locations.sorted(by: { $0.timestamp < $1.timestamp }) {
             guard let fix = skiFix(item) else { continue }
-            if session == nil { chairliftReminder.observe(fix) }
             if fix.time >= (location?.time ?? .distantPast) {
                 checkBoundary(fix)
                 location = fix

@@ -55,11 +55,13 @@ function BuddyAvatar({name,photo}) {
 
 function AddBuddySheet({buddy,name,onClose}) {
   const dialog=React.useRef(null);
-  const [label,setLabel]=React.useState('');
   const [kind,setKind]=React.useState('invite');
   const [code,setCode]=React.useState('');
   const requested=React.useRef(false);
   React.useLayoutEffect(()=>{dialog.current.showModal()},[]);
+  React.useEffect(()=>{
+    if(kind==='scan'&&buddy.pendingCode&&buddy.inviter&&!buddy.busy)onClose();
+  },[kind,buddy.pendingCode,buddy.inviter,buddy.busy]);
   React.useEffect(()=>{
     if(requested.current&&!buddy.busy&&buddy.invitationReady){
       requested.current=false;
@@ -79,15 +81,15 @@ function AddBuddySheet({buddy,name,onClose}) {
         h('button',{key,type:'button','aria-pressed':key===kind,onClick:()=>choose(key)},text))),
     kind==='invite'&&h(React.Fragment,null,
       !name&&h('p',null,'Add your name in Profile to send an invitation.'),
-      h('label',{className:'buddy-native-field'},'Buddy’s name',h('input',{value:label,maxLength:40,onChange:e=>setLabel(e.target.value)})),
-      h('button',{className:'hot full',disabled:!name||!label.trim()||buddy.busy||!buddy.configured,
-        onClick:()=>{requested.current=true;nativeCommand('invite',name,{name:label.trim(),email:''})}},'Create Invite QR'),
+      h('button',{className:'hot full',disabled:!name.trim()||buddy.busy||!buddy.configured,
+        onClick:()=>{requested.current=true;nativeCommand('invite')}},'Create Invite QR'),
       buddy.invitationReady&&h('button',{className:'full',onClick:()=>nativeCommand('textInvite')},'Share invite')),
     kind==='scan'&&h(React.Fragment,null,
-      h('button',{className:'hot full',disabled:!name,onClick:()=>nativeCommand('scanBuddyQR',name)},'Scan invite QR'),
+      !name.trim()&&h('p',null,'Add your name in Profile to scan an invitation.'),
+      h('button',{className:'hot full',disabled:!name.trim(),onClick:()=>nativeCommand('scanBuddyQR')},'Scan invite QR'),
       h('label',{className:'buddy-native-field'},'Invite link or code',h('input',{value:code,onChange:e=>setCode(e.target.value)})),
-      h('button',{className:'full',disabled:!name||!code.trim()||buddy.busy,
-        onClick:()=>nativeCommand('join',code.trim(),{name})},'Open invite')),
+      h('button',{className:'full',disabled:!name.trim()||!code.trim()||buddy.busy,
+        onClick:()=>nativeCommand('join',code.trim())},'Open invite')),
     buddy.qrCode&&h('img',{className:'buddy-qr',src:'data:image/png;base64,'+buddy.qrCode,
       alt:kind==='install'?'SlopeBuddy App Store QR code':'SlopeBuddy invite QR code'}),
     kind==='install'&&h('p',null,'The App Store page becomes available when SlopeBuddy is released. Beta testers need a TestFlight invitation.'),
@@ -104,7 +106,6 @@ function NativeBuddies({native,active}) {
   const [sending,setSending]=React.useState(null);
   const [,refreshCooldown]=React.useReducer(value=>value+1,0);
   const sawSessionBusy=React.useRef(false);
-  const [joinName,setJoinName]=React.useState('');
   const [avatars,setAvatars]=React.useState(()=>{
     try{return JSON.parse(localStorage.getItem('slope.buddyAvatars'))||{}}catch{return {}}
   });
@@ -250,8 +251,8 @@ function NativeBuddies({native,active}) {
       buddy.inviter?h(React.Fragment,null,h('p',null,buddy.inviter+' invited you to SlopeBuddy.'),
         h('button',{onClick:()=>nativeCommand('accept')},'Accept'),
         h('button',{onClick:()=>nativeCommand('decline')},'Decline')):
-        h(React.Fragment,null,!name&&h('label',{className:'buddy-native-field'},'Your name',h('input',{value:joinName,maxLength:40,onChange:e=>setJoinName(e.target.value)})),
-        h('button',{disabled:!(name||joinName).trim(),onClick:()=>nativeCommand('join',buddy.pendingCode,{name:name||joinName,direct:buddy.joinOnOpen})},'Open invitation'))),
+        h(React.Fragment,null,!name.trim()&&h('p',null,'Add your name in Profile to open this invitation.'),
+        h('button',{disabled:!name.trim(),onClick:()=>nativeCommand('join',buddy.pendingCode,{direct:buddy.joinOnOpen})},'Open invitation'))),
     !adding&&buddy.error&&h('p',{role:'status'},buddy.error),
     changed&&h(BuddyMessageDialog,{key:changed.id,title:'Update '+changed.name+'’s avatar?',onClose:()=>reviewAvatar(false)},
       h('div',{className:'buddy-avatar-preview'},h(BuddyAvatar,{name:changed.name,photo:photo(changed)})),
@@ -504,7 +505,6 @@ function BuddyPin({member,ownLocation,onFound,busy}) {
 
 function NativeProfile({native}) {
   const profile=native?.profile||{};
-  const reminder=native?.chairliftReminder||{};
   const [name,setName]=React.useState('');
   const [photoSources,setPhotoSources]=React.useState(false);
   React.useEffect(()=>{setName(profile.name||'')},[profile.name]);
@@ -522,13 +522,6 @@ function NativeProfile({native}) {
         h('button',{type:'button',className:'profile-camera',onClick:()=>setPhotoSources(true)},icon('camera'),'Change Picture')),
       h('label',{className:'buddy-native-field'},'My name',h('input',{value:name,required:true,maxLength:40,onChange:e=>setName(e.target.value)})),
       h('button',{type:'submit',className:'hot full',disabled:!name.trim()},'Save profile')),
-    h('section',{className:'panel preferences chairlift-reminder'},
-      h('label',{className:'line'},h('span',null,'Chairlift start reminders'),
-        h('input',{type:'checkbox',checked:!!reminder.enabled,onChange:event=>
-          nativeCommand('chairliftReminder',event.target.checked?'yes':'no')})),
-      h('p',null,'Remind me once per resort per day when a likely chairlift ride is detected before recording. Uses location on this device.'),
-      reminder.enabled&&reminder.status&&h('p',{role:'status'},reminder.status),
-      reminder.enabled&&reminder.needsSettings&&h('button',{type:'button',className:'full',onClick:()=>nativeCommand('chairliftSettings')},'Open Settings')),
     photoSources&&h(BuddyMessageDialog,{title:'Change profile photo',onClose:closeSources},
       h('div',{className:'buddy-picker-actions'},
         h('button',{type:'button',onClick:()=>{closeSources();nativeCommand('profilePickPhoto')}},'Choose from Photos'),

@@ -63,7 +63,6 @@ struct PrototypeView: UIViewRepresentable {
         private var qrCode: String?
         private var profileStatus = ""
         private var appNotice = ""
-        private var scanName = ""
         private var qrStatus = ""
         private let photoURL = URL.applicationSupportDirectory.appending(path: "SlopeBuddy-Profile.jpg")
         private let originalPhotoURL = URL.applicationSupportDirectory.appending(path: "SlopeBuddy-OriginalAvatar.jpg")
@@ -94,7 +93,7 @@ struct PrototypeView: UIViewRepresentable {
             guard invitation.id != openedInvitation else { return }
             openedInvitation = invitation.id
             showingInvitation = true
-            openBuddyInvite(invitation.code, name: profileName, direct: true)
+            openBuddyInvite(invitation.code, direct: true)
             scheduleSnapshot()
         }
 
@@ -157,15 +156,6 @@ struct PrototypeView: UIViewRepresentable {
             recorder.setBuddySharing(sharing)
             Publishers.Merge3(recorder.objectWillChange, buddies.objectWillChange, maps.objectWillChange)
                 .sink { [weak self] _ in self?.scheduleSnapshot() }.store(in: &subscriptions)
-            recorder.chairliftReminder.objectWillChange
-                .sink { [weak self] _ in self?.scheduleSnapshot() }.store(in: &subscriptions)
-            NotificationCenter.default.publisher(for: ChairliftReminder.openSession)
-                .sink { [weak self] _ in
-                    guard let self else { return }
-                    self.openSessionOnResume = true
-                    self.recorder.refreshResortIfAuthorized()
-                    self.scheduleSnapshot()
-                }.store(in: &subscriptions)
             recorder.$location.compactMap { $0 }.removeDuplicates().sink { [weak self] fix in
                 self?.refreshBuddyLocation(fix)
             }.store(in: &subscriptions)
@@ -188,7 +178,6 @@ struct PrototypeView: UIViewRepresentable {
                 openSessionOnResume = true
                 scheduleSnapshot()
                 recorder.refreshPrivateResort()
-                recorder.chairliftReminder.refresh()
                 recorder.resume()
                 if recorder.marshallPin != nil && recorder.authorization == .notDetermined {
                     recorder.locate()
@@ -233,8 +222,6 @@ struct PrototypeView: UIViewRepresentable {
                 notice: appNotice,
                 continuableSession: recorder.continuableSession.map(Day.init),
                 startResort: recorder.startResort,
-                chairliftReminder: ChairliftReminderState(enabled: recorder.chairliftReminder.enabled,
-                    status: recorder.chairliftReminder.status, needsSettings: recorder.chairliftReminder.needsSettings),
                 profile: NativeProfileData(name: profileName, photo: localPhoto, facebookPhoto: facebookPhoto, status: profileStatus),
                 marshall: MarshallTest(enabled: recorder.marshallEnabled, pin: recorder.marshallPin, watching: recorder.marshallWatching,
                     detected: recorder.marshallDetected, status: recorder.marshallStatus, alignment: recorder.marshallAlignment,
@@ -329,15 +316,10 @@ struct PrototypeView: UIViewRepresentable {
             case "profileSave":
                 saveProfile(name: text, facebook: body["facebookPhoto"] as? String ?? "",
                             useFacebook: body["useFacebook"] as? Bool ?? false)
-            case "chairliftReminder":
-                recorder.chairliftReminder.setEnabled(text == "yes")
-                if let fix = recorder.location { recorder.chairliftReminder.observe(fix) }
-            case "chairliftSettings":
-                if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
             case "profilePickPhoto": chooseProfilePhoto()
             case "profileFacebook": chooseFacebookPhoto()
             case "profileHeadshots": showHeadshots()
-            case "scanBuddyQR": scanBuddyQR(name: text)
+            case "scanBuddyQR": scanBuddyQR()
             case "storeQR": makeQR("https://apps.apple.com/app/id6846233511")
             case "marshallImportModel": importMarshallModel()
             case "marshallViewModel": viewMarshallModel()
@@ -350,14 +332,20 @@ struct PrototypeView: UIViewRepresentable {
             case "choose":
                 if let resort = recorder.candidates.first(where: { $0.id == text }) { recorder.choose(resort) }
             case "invite":
-                let name = body["name"] as? String ?? ""
-                let email = body["email"] as? String ?? ""
+                guard !profileName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                    qrStatus = "Add your name in Profile first."
+                    scheduleSnapshot()
+                    return
+                }
                 qrCode = nil
-                Task { await buddies.invite(ownName: text, name: name, email: email) }
+                qrStatus = ""
+                Task {
+                    await profileUpdate?.value
+                    await buddies.invite(ownName: profileName, name: "New buddy", email: "")
+                }
             case "join":
-                let name = body["name"] as? String ?? ""
                 let direct = body["direct"] as? Bool ?? false
-                openBuddyInvite(text, name: name, direct: direct)
+                openBuddyInvite(text, direct: direct)
             case "accept":
                 Task {
                     await profileUpdate?.value
@@ -535,10 +523,10 @@ struct PrototypeView: UIViewRepresentable {
             }
         }
 
-        private func openBuddyInvite(_ code: String, name: String, direct: Bool) {
+        private func openBuddyInvite(_ code: String, direct: Bool) {
             Task {
                 await profileUpdate?.value
-                await buddies.openInvite(code, ownName: profileName.isEmpty ? name : profileName,
+                await buddies.openInvite(code, ownName: profileName,
                                          facebookPhoto: facebookPhoto, avatar: sharedAvatar, joinOnOpen: direct)
             }
         }
@@ -705,13 +693,17 @@ struct PrototypeView: UIViewRepresentable {
             }
         }
 
-        private func scanBuddyQR(name: String) {
+        private func scanBuddyQR() {
+            guard !profileName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                qrStatus = "Add your name in Profile first."
+                return
+            }
+            qrStatus = ""
             guard let presenter = webView?.window?.rootViewController, presenter.presentedViewController == nil else { return }
             guard DataScannerViewController.isSupported, DataScannerViewController.isAvailable else {
                 qrStatus = "Camera scanning is unavailable. Use Camera or paste the invitation link."
                 return
             }
-            scanName = name
             let scanner = DataScannerViewController(recognizedDataTypes: [.barcode(symbologies: [.qr])],
                 recognizesMultipleItems: false, isHighlightingEnabled: true)
             scanner.delegate = self
@@ -725,7 +717,7 @@ struct PrototypeView: UIViewRepresentable {
             let url = URLComponents(string: code)
             let payload = url?.scheme == "slopebuddy" && url?.host == "invite"
                 ? url?.queryItems?.first(where: { $0.name == "code" })?.value ?? code : code
-            openBuddyInvite(payload, name: scanName, direct: false)
+            openBuddyInvite(payload, direct: false)
         }
 
         private func importMarshallModel() {
@@ -849,7 +841,6 @@ private struct Snapshot: Encodable {
     let notice: String
     let continuableSession: Day?
     let startResort: Resort?
-    let chairliftReminder: ChairliftReminderState
     let profile: NativeProfileData
     let marshall: MarshallTest
     let resort: Resort?
@@ -860,12 +851,6 @@ private struct Snapshot: Encodable {
     let buddy: BuddyState
     let officialMapDate: Date?
     let officialMapFailed: Bool
-}
-
-private struct ChairliftReminderState: Encodable {
-    let enabled: Bool
-    let status: String
-    let needsSettings: Bool
 }
 
 private struct NativeProfileData: Encodable {
