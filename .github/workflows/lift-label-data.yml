@@ -1,0 +1,32 @@
+name: Fetch mapped lift geometry
+on:
+  push:
+    branches: [lift-label-data]
+    paths: ['.github/workflows/lift-label-data.yml']
+permissions:
+  contents: read
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Retrieve public OpenStreetMap lift ways
+        run: |
+          python3 - <<'PY'
+          import urllib.request, urllib.parse, json, time
+          boxes = {'sugar':'36.111,-81.890,36.143,-81.841','beech':'36.173,-81.906,36.204,-81.858'}
+          query = '[out:json][timeout:45];(' + ''.join('way["aerialway"]('+box+');' for box in boxes.values()) + ');out geom;'
+          for base in ['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://overpass.private.coffee/api/interpreter']:
+              try:
+                  request = urllib.request.Request(base+'?'+urllib.parse.urlencode({'data':query}),headers={'User-Agent':'SlopeBuddy lift map preparation (public OSM lift geometry)'})
+                  with urllib.request.urlopen(request,timeout=50) as response:
+                      raw=json.load(response)
+                  elements=raw['elements']
+                  if not elements: raise ValueError('No lifts returned')
+                  for e in elements:
+                      tags=e.get('tags',{})
+                      print('LIFT_JSON '+json.dumps({'id':e['id'],'tags':tags,'geometry':e.get('geometry',[])},separators=(',',':')))
+                  break
+              except Exception as e: print('Source unavailable:',str(e))
+          else: raise SystemExit('No public lift geometry source returned data')
+          PY
