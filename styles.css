@@ -152,34 +152,13 @@ html:has(.welcome-shell) { background: var(--snow); }
 .speed-gauge { position: relative; width: min(82%, 300px); margin: 20px auto 20px; }
 .speed-gauge > svg { width: 100%; height: auto; }
 .speed-reading {
-  position: absolute; inset: 55% 0 -8%; display: grid; place-items: center; align-content: center;
+  position: absolute; inset: 34% 0 -8%; display: grid; place-items: center; align-content: center;
   line-height: .9; font-style: italic;
 }
-.gauge-snow { position:absolute; inset:-8% -9% 6%; pointer-events:none; z-index:1; }
-.gauge-snow-flake {
-  position:absolute; left:50%; top:54%;
-  width:var(--snow-width); height:var(--snow-height); border-radius:100%;
-  background:linear-gradient(90deg,#d7eeff15 0%,#dbf2ff75 42%,#fff 85%);
-  box-shadow:0 0 2px #86bce69c;
-  transform:translate(-50%,-50%) rotate(var(--snow-angle)) scale(.3);
-  opacity:0;
-  animation:gauge-snow-flight var(--snow-duration) linear var(--snow-delay) infinite;
-}
-@keyframes gauge-snow-flight {
-  0% { left:50%; top:54%; transform:translate(-50%,-50%) rotate(var(--snow-angle)) scale(.17); opacity:0; }
-  14% { opacity:.68; }
-  67% { opacity:.95; }
-  100% { left:var(--snow-end-x); top:var(--snow-end-y); transform:translate(-50%,-50%) rotate(var(--snow-angle)) scale(1.25); opacity:0; }
-}
-@media (prefers-reduced-motion:reduce) {
-  .gauge-snow-flake {
-    animation:none; left:var(--snow-rest-x); top:var(--snow-rest-y);
-    transform:translate(-50%,-50%) rotate(var(--snow-angle)) scale(.85); opacity:.82;
-  }
-}
-.speed-reading { z-index:2; }
-.speed-reading strong { font-size: clamp(42px, 13.5vw, 68px); letter-spacing: -.065em; }
-.speed-reading small { font-size: 1rem; margin-top: 4px; font-weight: 750; }
+.speed-reading strong { font-size: clamp(60px, 21vw, 96px); letter-spacing: -.065em; font-variant-numeric:tabular-nums; }
+.speed-reading.double-speed strong { font-size:clamp(55px,18.5vw,85px); }
+.speed-reading.wide-speed strong { font-size:clamp(44px,15.5vw,72px); }
+.speed-reading small { font-size: 1.2rem; margin-top: 5px; font-weight: 750; }
 .dark .hot { min-height: 51px; font-size: 1.15rem; }
 .session-pause { background: var(--card); border: 1px solid var(--card-border); }
 

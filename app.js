@@ -461,33 +461,6 @@ function HistoryThumbnail({resort}) {
     onError:src!==terrain?()=>setSrc(terrain):undefined});
 }
 
-// A deterministic perspective field: small flakes start near the vanishing point,
-// then widen and streak outward toward the skier. It sits above the arc, below the reading.
-const gaugeSnow=Array.from({length:36},(_,index)=>{
-  const angle=(-196+(index*137.508)%212)*Math.PI/180;
-  const scale=.68+((index*31)%17)/50;
-  const x=Math.cos(angle)*52*scale,y=Math.sin(angle)*66*scale;
-  const width=5+(index*7)%15;
-  const height=2+(index*5)%4;
-  const duration=1.65+((index*13)%11)*.13;
-  const direction=Math.atan2(y*.50,x)*180/Math.PI;
-  const progress=.34+((index*13)%19)/45;
-  return {
-    '--snow-end-x':(50+x).toFixed(2)+'%',
-    '--snow-end-y':(54+y).toFixed(2)+'%',
-    '--snow-rest-x':(50+x*progress).toFixed(2)+'%',
-    '--snow-rest-y':(54+y*progress).toFixed(2)+'%',
-    '--snow-angle':direction.toFixed(1)+'deg',
-    '--snow-width':width+'px','--snow-height':height+'px',
-    '--snow-duration':duration+'s',
-    '--snow-delay':(-duration*((index*23)%37)/37).toFixed(3)+'s'
-  };
-});
-function gaugeSnowEffect(){
-  return h('div',{className:'gauge-snow','aria-hidden':true},
-    ...gaugeSnow.map((style,index)=>h('span',{key:index,className:'gauge-snow-flake',style})));
-}
-
 function speedGauge(speed) {
   const arc='M25 121a110 110 0 0 1 220 0';
   return h('div',{className:'speed-gauge'},
@@ -497,8 +470,7 @@ function speedGauge(speed) {
       h('path',{d:arc,fill:'none',stroke:'#18537e',strokeWidth:17,strokeLinecap:'round'}),
       speed>0&&h('path',{d:arc,pathLength:100,fill:'none',stroke:'url(#gauge-orange)',strokeWidth:17,
         strokeLinecap:'round',strokeDasharray:Math.min(speed/50*100,100)+' 100'})),
-    gaugeSnowEffect(),
-    h('div',{className:'speed-reading'},h('strong',null,speed.toFixed(1)),h('small',null,'mph')));
+    h('div',{className:'speed-reading'+(speed.toFixed(1).length>=5?' wide-speed':speed.toFixed(1).length===4?' double-speed':'')},h('strong',null,speed.toFixed(1)),h('small',null,'mph')));
 }
 
 const fresh=()=>({runs:[],mi:0,ft:0,top:0,sec:0,down:0,speed:0,alt:5300,current:null,bad:0});
@@ -1144,7 +1116,6 @@ return h('div',{className:(welcome?'welcome-shell':'app-shell'+(recording?' reco
     buddy:native?.buddy?.sessionStatus,message:buddyMessage||
       (native?.status?.startsWith('Session ended after')?native.status:null)||native?.notice||
       (/saved to Keychain|Could not save the pin/.test(native?.marshall?.status)?native.marshall.status:null)}),
-  nativeUI&&h(BuddySafetyAlert,{buddy:native?.buddy}),
   nativeUI&&h(BuddyInviteToast,{native,onBuddies:s.tab==='Buddies'}),
   deleteDay&&h(DeleteSessionPrompt,{day:deleteDay,onClose:()=>setDeleteDay(null),onDelete:()=>{
     nativeCommand('deleteSavedSession',deleteDay.id);setDeleteDay(null);
@@ -1161,7 +1132,8 @@ return h('div',{className:(welcome?'welcome-shell':'app-shell'+(recording?' reco
       return h('button',{key:tab,onClick:()=>{if(tab==='Runs')setRunsHistory(false);set('tab',tab);window.scrollTo(0,0)},'aria-current':currentTab===tab?'page':undefined,
         'aria-label':tab,'aria-describedby':notify?'buddy-invite-activity':undefined},
         icon(symbol),tab,notify&&h('span',{className:'buddy-inbox-dot',id:'buddy-invite-activity','aria-label':'New invite activity'}));
-    })));
+    })),
+  nativeUI&&h(BuddySafetyAlert,{buddy:native?.buddy}));
 }
 ReactDOM.createRoot(document.getElementById('root')).render(h(App));
 if(!window.slopeNative&&'serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});

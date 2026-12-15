@@ -315,9 +315,9 @@ html:has(.panorama-expanded) { overflow:hidden; }
 
 
 .buddy-preview-status { display:inline-flex; align-items:center; gap:8px; font-weight:750; }
-.buddy-preview-status span { width:11px; height:11px; border-radius:50%; background:#1b9751; }
-.buddy-preview-status.hurt span { background:#ef7310; }
-.buddy-preview-status.emergency span { background:#d92238; }
+.buddy-preview-status svg { width:19px; height:19px; flex:none; }
+.buddy-preview-status.hurt { color:#934300; }
+.buddy-preview-status.emergency { color:#b71a2f; }
 .buddy-session-actions, .buddy-preview-actions { flex-wrap:nowrap; }
 .buddy-preview-actions { display:flex; justify-content:center; margin:12px 0 2px; gap:8px; }
 
@@ -339,3 +339,37 @@ html:has(.panorama-expanded) { overflow:hidden; }
   background:transparent; color:#b71a2f; border:1px solid currentColor;
 }
 .buddy-delete-confirm { margin-top:12px; }
+
+/* Safety alerts are distinguished from ordinary snowball messages. */
+.buddy-alert-icon { display:grid; place-items:center; width:45px; height:45px; flex:0 0 45px; color:#a54a00; }
+.buddy-alert-icon svg { width:100%; height:100%; }
+.buddy-alert-icon.emergency { color:#b71a2f; }
+.buddy-warning-card { background:#fff1d4; border-color:#b34c00; color:#773500; }
+.buddy-warning-dialog { border-color:#b34c00; }
+.buddy-emergency-dialog {
+  width:min(calc(100% - 32px), 560px);
+  height:66.667vh; height:66.667dvh; max-height:calc(100dvh - 32px);
+  overflow:auto; background:#b31326; color:#fff; border:2px solid #ffb6b8;
+  box-shadow:0 16px 48px #40000866; padding:24px;
+}
+.buddy-emergency-dialog::backdrop { background:#240008b0; }
+.buddy-emergency-dialog .buddy-alert-icon,
+.buddy-emergency-dialog .buddy-preview-status { color:#fff; }
+.buddy-emergency-dialog .buddy-picker-close { background:#fff; color:#9f1123; }
+.buddy-emergency-dialog .buddy-picker-close svg { color:#9f1123; stroke:#9f1123; }
+.buddy-emergency-dialog button.hot,
+.buddy-emergency-dialog .buddy-delete-button { background:#fff; color:#941024; border-color:#fff; }
+.buddy-emergency-dialog .buddy-delete-confirm p { color:#fff; }
+.buddy-emergency-incoming[open] { display:flex; flex-direction:column; align-items:stretch; justify-content:center; gap:12px; text-align:center; }
+.buddy-emergency-incoming .toast-dialog-heading { flex-direction:column; justify-content:center; margin:0; gap:10px; }
+.buddy-emergency-incoming .buddy-alert-icon { width:clamp(65px,13vh,105px); height:clamp(65px,13vh,105px); flex:0 0 auto; }
+.buddy-emergency-incoming .toast-dialog-heading h2 { font-size:clamp(28px,7vw,38px); margin:0; }
+.buddy-emergency-content { display:flex; flex-direction:column; align-items:center; gap:7px; }
+.buddy-emergency-content p { margin:0; font-size:1.1rem; color:inherit; }
+.buddy-emergency-content .buddy-emergency-name { font-weight:850; font-size:clamp(1.4rem,6vw,2rem); overflow-wrap:anywhere; }
+.buddy-emergency-content .buddy-emergency-guidance { font-size:.95rem; margin:10px 0; line-height:1.35; }
+.buddy-emergency-dialog .buddy-emergency-dismiss { background:#fff; color:#941024; min-height:48px; }
+@media (max-height:500px) {
+  .buddy-emergency-incoming[open] { justify-content:flex-start; }
+  .buddy-emergency-incoming .buddy-alert-icon { width:44px; height:44px; }
+}
