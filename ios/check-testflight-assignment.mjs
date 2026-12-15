@@ -38,6 +38,6 @@ const result=await request("builds?"+query);
 const build=result.data?.data?.[0];
 console.log("BUILD",result.status,JSON.stringify({id:build?.id,version:build?.attributes?.version,expired:build?.attributes?.expired,processing:build?.attributes?.processingState,audience:build?.attributes?.buildAudienceType,detail:result.data?.included?.map(v=>v.attributes)}));
 if(!build)process.exit(1);
-for(const path of ["builds/"+build.id,"builds/"+build.id+"/relationships/betaGroups","betaGroups/"+fieldTest+"/relationships/builds?limit=200"]){
+for(const path of ["builds/"+build.id,"builds/"+build.id+"/relationships/betaGroups","betaGroups/"+fieldTest+"/relationships/builds","betaGroups/"+fieldTest+"/relationships/builds?limit=200"]){
   const r=await request(path); const data=r.data?.data; console.log("READ",path,r.status,JSON.stringify(Array.isArray(data)?{count:data.length,includesBuild:data.some(v=>v.id===build.id),includesGroup:data.some(v=>v.id===fieldTest),next:!!r.data?.links?.next}:data?{id:data.id,processing:data.attributes?.processingState}:r.data?.errors?.map(e=>({code:e.code,detail:e.detail}))));
 }
