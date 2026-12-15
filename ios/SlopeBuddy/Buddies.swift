@@ -129,7 +129,10 @@ final class BuddyService: ObservableObject {
     @Published private(set) var sharedLocationTime: Date?
     @Published private(set) var selectedGroup: String?
     @Published private(set) var sessionStatus = ""
-    @Published private(set) var sessionBusy = false
+    @Published private(set) var sessionBusy = false {
+        didSet { if sessionBusy { sessionRevision += 1 } }
+    }
+    private var sessionRevision = 0
     private var roomsToEnd = Set(UserDefaults.standard.stringArray(forKey: "slope.friends.roomsToEnd") ?? [])
     private var token: String?
     private var poll: Task<Void, Never>?
@@ -201,11 +204,12 @@ final class BuddyService: ObservableObject {
     }
 
     private func publishResort(_ resort: String?) async {
+        let revision = sessionRevision
         guard let result: Roster = try? await request("resort-presence", payload: Payload(resort: resort)),
               !Task.isCancelled else { return }
         lastResort = resort
         resortSentAt = .now
-        if !sessionBusy { apply(result) }
+        applyPassiveRoster(result, revision: revision)
     }
 
     func markRead(_ visible: Bool) {
@@ -264,7 +268,15 @@ final class BuddyService: ObservableObject {
     }
 
     private func refresh() async {
-        if let newRoster: Roster = try? await request("status"), !Task.isCancelled, !sessionBusy { apply(newRoster) }
+        let revision = sessionRevision
+        if let newRoster: Roster = try? await request("status"), !Task.isCancelled {
+            applyPassiveRoster(newRoster, revision: revision)
+        }
+    }
+
+    private func applyPassiveRoster(_ roster: Roster, revision: Int) {
+        guard !sessionBusy, revision == sessionRevision else { return }
+        apply(roster)
     }
 
     func headshotGallery(name: String) async throws -> HeadshotGallery {
@@ -495,6 +507,7 @@ final class BuddyService: ObservableObject {
         }
         guard let generation else { return }
         lastPublish = fix.time
+        let revision = sessionRevision
         Task {
             do {
                 if !presenceReady {
@@ -506,7 +519,7 @@ final class BuddyService: ObservableObject {
                 let result: Roster = try await request("location", payload: Payload(location: BuddyLocation(fix), generation: generation))
                 guard self.generation == generation else { return }
                 if fix.time > (sharedLocationTime ?? .distantPast) { sharedLocationTime = fix.time }
-                apply(result)
+                applyPassiveRoster(result, revision: revision)
             } catch {
                 guard self.generation == generation, lastPublish == fix.time,
                       sharedLocationTime.map({ $0 < fix.time }) ?? true else { return }

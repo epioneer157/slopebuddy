@@ -139,13 +139,13 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
     }
 
     private let manager = CLLocationManager()
-    private lazy var sharingManager: CLLocationManager = {
+    private lazy var resortFixManager: CLLocationManager = {
         let manager = CLLocationManager()
         manager.delegate = self
         manager.desiredAccuracy = kCLLocationAccuracyBest
         return manager
     }()
-    private var requestingSharingLocation = false
+    private var requestingResortFix = false
     private var sharingLocation = false
     private let storeURL = URL.applicationSupportDirectory.appending(path: "SkiSessions.json")
     private var lastDetection: Date = .distantPast
@@ -393,9 +393,12 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
     }
 
     func refreshResortIfAuthorized() {
-        guard session == nil, !locating,
-              manager.authorizationStatus == .authorizedAlways || manager.authorizationStatus == .authorizedWhenInUse else { return }
-        locate()
+        guard manager.authorizationStatus == .authorizedAlways || manager.authorizationStatus == .authorizedWhenInUse else { return }
+        if session != nil {
+            requestResortFix()
+        } else if !locating {
+            locate()
+        }
     }
 
     func locate() {
@@ -419,13 +422,12 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
         if paused && enabled { resume() }
     }
 
-    func requestSharingLocation() {
-        guard !requestingSharingLocation, session != nil, sharingLocation,
+    func requestResortFix() {
+        guard !requestingResortFix, session != nil,
               authorization == .authorizedAlways || authorization == .authorizedWhenInUse else { return }
-        // The recording manager filters by distance. Get a fresh fix while stopped
-        // without changing which samples feed downhill run detection.
-        requestingSharingLocation = true
-        sharingManager.requestLocation()
+        // Refresh resort presence while stationary without feeding this fix into run detection.
+        requestingResortFix = true
+        resortFixManager.requestLocation()
     }
 
     func choose(_ resort: Resort) {
@@ -494,8 +496,8 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
             return
         }
         if manager !== self.manager {
-            requestingSharingLocation = false
-            guard session != nil, sharingLocation,
+            requestingResortFix = false
+            guard session != nil,
                   let fix = locations.compactMap(skiFix).max(by: { $0.time < $1.time }),
                   fix.accuracy <= 45, abs(fix.time.timeIntervalSinceNow) < 30,
                   fix.time >= (location?.time ?? .distantPast) else { return }
@@ -574,7 +576,7 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
             return
         }
         if manager !== self.manager {
-            requestingSharingLocation = false
+            requestingResortFix = false
             return
         }
         locating = false

@@ -204,8 +204,10 @@ function NativeBuddies({native,active}) {
               onClick:()=>nativeCommand('leaveBuddySession',room.id)})));
       }))),
     previewID&&h(BuddyCardPreview,{person:sessionBuddies.find(person=>person.id===previewID)||
-      (previewID===selfID||previewID==='self'?{id:selfID,name}:null),selfID,online:nearby,resort,buddy,room,
-      photo:person=>person.id===selfID?native?.profile?.photo:person.avatar||photo(members.find(member=>member.id===person.id)||{}),
+      (previewID===selfID||previewID==='self'?{id:selfID,name}:outsideSession.find(person=>person.id===previewID)),
+      selfID,online:nearby,resort,buddy,room,
+      photo:person=>person.id===selfID?native?.profile?.photo:
+        person.joined&&(person.avatar||person.facebookPhoto)||avatar(members.find(member=>member.id===person.id)||person),
       onClose:()=>setPreviewID(null)}),
     ...invitationCards.map(({item,name,member})=>h('section',{className:'panel buddy-invite-panel','aria-label':'Session invitation',key:item.id},
       h('h3',null,'Session invitation'),
@@ -222,9 +224,9 @@ function NativeBuddies({native,active}) {
       const retry=pending&&resendAt(participant)<=now;
       const working=sending?.id===member.id;
       return h('li',{key:member.id,className:'panel buddy-card'},
-        h('div',{className:'buddy-identity-row'},
-          buddyBadge(member.name,avatar(member),member.id),
-          h('div',null,h('b',null,member.name))),
+        h('button',{type:'button',className:'buddy-session-identity',
+          'aria-label':'View '+member.name+'’s avatar',onClick:()=>setPreviewID(member.id)},
+          buddyBadge(member.name,avatar(member),member.id),h('b',null,member.name)),
         h('div',{className:'buddy-card-actions'},
           (pending||member.status!=='accepted')&&h('strong',{className:'buddy-invited-label'},'Invited'),
           working&&h('span',{role:'status'},'Sending…'),
@@ -260,7 +262,7 @@ function BuddyCardPreview({person,selfID,online,resort,buddy,room,photo,onClose}
     h('div',{className:'buddy-card-preview'},
       h('span',{className:'buddy-avatar-wrap'},h(BuddyAvatar,{name:person.name,photo:photo(person)}),
         (own?!!resort:person.atResort||online.has(person.id))&&h('span',{className:'buddy-resort-dot',role:'img','aria-label':'Online'})),
-      !own&&h('p',{className:'buddy-preview-status '+status},
+      !own&&person.joined&&h('p',{className:'buddy-preview-status '+status},
         h('span',{'aria-hidden':true}),buddySafetyLabels[status])),
     own&&h(BuddySafetyControls,{buddy,heading:false}),
     own&&room&&h('div',{className:'buddy-session-actions buddy-preview-actions'},

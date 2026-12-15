@@ -109,7 +109,7 @@ struct PrototypeView: UIViewRepresentable {
             if let fix = recorder.location, recorder.canShareLocation(fix), buddies.canShare(fix) {
                 buddies.publish(fix)
             } else {
-                recorder.requestSharingLocation()
+                recorder.requestResortFix()
             }
         }
 
@@ -139,8 +139,8 @@ struct PrototypeView: UIViewRepresentable {
                     guard id == nil else { return }
                     self?.finishLiveSharing()
                 }.store(in: &subscriptions)
-            buddies.$roster.sink { [weak self] roster in
-                Task { @MainActor in self?.restoreLiveSharing(using: roster) }
+            buddies.$roster.sink { [weak self] _ in
+                Task { @MainActor in self?.restoreLiveSharing() }
             }.store(in: &subscriptions)
             recorder.$resort.removeDuplicates().sink { [weak self] resort in
                 Task { await self?.maps.load(resort) }
@@ -405,11 +405,12 @@ struct PrototypeView: UIViewRepresentable {
             }
         }
 
-        private func restoreLiveSharing(using roster: BuddyService.Roster?) {
-            guard !connectingRoom, let room = activeRoom, recorder.session != nil, let roster else { return }
+        private func restoreLiveSharing() {
+            guard !connectingRoom, !buddies.sessionBusy, let room = activeRoom, recorder.session != nil,
+                  let rooms = buddies.roster?.liveSessions else { return }
             let key = room.uuidString.lowercased()
-            guard roster.liveSessions?.contains(where: { $0.id == key && $0.joined }) == true else {
-                finishLiveSharing()
+            guard rooms.contains(where: { $0.id == key && $0.joined }) else {
+                finishLiveSharing(endRemotely: false)
                 return
             }
             if buddies.selectedGroup != key {
@@ -419,14 +420,12 @@ struct PrototypeView: UIViewRepresentable {
             }
         }
 
-        private func finishLiveSharing() {
+        private func finishLiveSharing(endRemotely: Bool = true) {
             setSharing(false)
             UserDefaults.standard.removeObject(forKey: Self.joinedSessionKey)
             buddies.select(nil)
-            if let activeRoom {
-                buddies.endRoom(activeRoom)
-                self.activeRoom = nil
-            }
+            if let activeRoom, endRemotely { buddies.endRoom(activeRoom) }
+            activeRoom = nil
         }
 
         private func saveProfile(name: String, facebook: String, useFacebook: Bool) {
