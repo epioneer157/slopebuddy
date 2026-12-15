@@ -97,6 +97,13 @@ struct Resort: Codable, Identifiable, Equatable {
         fix.accuracy <= 65 && distanceOutsideBoundary(fix) <= fix.accuracy
     }
 
+    // Location sharing is stricter than session retention: never upload a
+    // position whose reported coordinates fall outside the invited resort.
+    func containsForBuddySharing(_ fix: SkiFix, now: Date = .now) -> Bool {
+        fix.accuracy > 0 && fix.accuracy <= 45 &&
+        abs(fix.time.timeIntervalSince(now)) < 30 && distanceOutsideBoundary(fix) == 0
+    }
+
     // The resort chosen at the start owns the recording. Overlapping neighboring
     // geofences are expected; only leaving this resort can finish its session.
     func shouldEndSession(at fix: SkiFix) -> Bool {

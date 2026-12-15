@@ -881,7 +881,7 @@ function SessionRuns({day,native,active=false,buddyOnly=false}) {
       ownName:native?.profile?.name||native?.buddy?.roster?.name||'You',
       ownStatus:native?.buddy?.roster?.safety,
       fix:active&&native&&liveMapPeople(native).some(person=>person.own)?native.location:null,revision:native?.mapRevision,
-      buddies:active&&native?.buddy?.selectedGroup?native.buddy.roster?.skiers||[]:[]}):
+      buddies:active&&native?sessionBuddySkiers(native,day.match):[]}):
     native&&mapMatch&&(active||mapChoice.choices.length>1)?h(LiveTerrainRuns,{key:displayedMap,native,day,match:mapMatch,active,fitResortOnly:otherMap,runs:entries,focusRun:selected,showBuddies,onBuddyVisibilityChange,onOwn:()=>setShowStatus(true),onBuddy:setFound}):
     fallback?h(MarshallMovementMap,{track:segments,focused,flat:true,label:'Recorded GPS route'}):null,
     active&&showStatus&&h(ActiveRunBuddies,{native,onClose:()=>setShowStatus(false)}),

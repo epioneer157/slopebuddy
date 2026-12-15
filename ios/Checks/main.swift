@@ -176,6 +176,13 @@ precondition(!westResort.shouldEndSession(at: overlapFix(1010)), "Keep existing 
 precondition(!westResort.shouldEndSession(at: overlapFix(1200, accuracy: 70)), "Do not end a session based on an imprecise fix")
 print("Validated overlapping boundaries, original-resort continuity, Watch resume priority and GPS tolerance")
 
+precondition(westResort.containsForBuddySharing(overlap, now: start), "Fresh, accurate, inside-resort fix may share")
+precondition(!westResort.containsForBuddySharing(eastOnly, now: start), "No sharing from another resort")
+precondition(!westResort.containsForBuddySharing(overlapFix(1005), now: start), "No sharing even just outside the boundary")
+precondition(!westResort.containsForBuddySharing(overlapFix(600, accuracy: 70), now: start), "No sharing from imprecise GPS")
+precondition(!westResort.containsForBuddySharing(overlap, now: start.addingTimeInterval(31)), "No sharing from stale GPS")
+print("Validated arrival-gated sharing, including boundary, accuracy and freshness")
+
 private extension SkiFix {
     func at(_ second: Int) -> SkiFix {
         SkiFix(latitude: latitude, longitude: longitude, elevation: elevation, speed: speed,

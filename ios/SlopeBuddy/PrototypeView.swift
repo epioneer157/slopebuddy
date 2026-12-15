@@ -105,12 +105,26 @@ struct PrototypeView: UIViewRepresentable {
             else { buddies.stopSharing(force: activeRoom != nil) }
         }
 
-        private func refreshBuddyLocation() {
-            guard sharing, let resortID = activeRoomResortID else { return }
-            if let fix = recorder.location, recorder.canShareLocation(fix, resortID: resortID), buddies.canShare(fix) {
+        // Membership and the user's sharing preference are independent of arrival.
+        // GPS fixes stay on this device until a fresh fix is inside the invited resort.
+        private func eligibleBuddyFix(_ fix: SkiFix) -> Bool {
+            guard let resortID = activeRoomResortID,
+                  recorder.session?.resort?.id == nil || recorder.session?.resort?.id == resortID else { return false }
+            return buddies.canShare(fix) && recorder.canShareLocation(fix, resortID: resortID)
+        }
+
+        private func refreshBuddyLocation(_ fix: SkiFix? = nil) {
+            guard sharing else { return }
+            if let fix = fix ?? recorder.location, eligibleBuddyFix(fix) {
+                if let room = activeRoom, recorder.session?.resort?.id == activeRoomResortID,
+                   recorder.session?.buddySession != room {
+                    recorder.attachBuddySession(room)
+                }
                 buddies.publish(fix)
             } else {
-                recorder.requestResortFix()
+                // Immediately invalidate an earlier share on exit; never send an off-resort fix.
+                buddies.stopSharing()
+                if fix == nil { recorder.requestResortFix() }
             }
         }
 
@@ -153,9 +167,7 @@ struct PrototypeView: UIViewRepresentable {
                     self.scheduleSnapshot()
                 }.store(in: &subscriptions)
             recorder.$location.compactMap { $0 }.removeDuplicates().sink { [weak self] fix in
-                guard let self, self.sharing, let resortID = self.activeRoomResortID,
-                      self.recorder.canShareLocation(fix, resortID: resortID) else { return }
-                self.buddies.publish(fix)
+                self?.refreshBuddyLocation(fix)
             }.store(in: &subscriptions)
             buddies.$roster.sink { [weak self] _ in
                 Task { @MainActor in self?.restoreLiveSharing() }
@@ -234,6 +246,7 @@ struct PrototypeView: UIViewRepresentable {
                     roster: buddies.roster, selectedGroup: buddies.selectedGroup, pendingCode: buddies.pendingCode, inviter: buddies.inviter, joinOnOpen: buddies.joinOnOpen,
                     invitationReady: buddies.inviteLink != nil, busy: buddies.busy,
                     activity: buddies.activity, error: buddies.error, sharing: sharing,
+                    waitingForResort: activeRoom != nil && !(recorder.location.map { eligibleBuddyFix($0) } ?? false),
                     sharedLocationTime: buddies.sharedLocationTime,
                     openInvitation: showingInvitation, qrCode: qrCode, qrStatus: qrStatus,
                     sessionStatus: buddies.sessionStatus, sessionBusy: buddies.sessionBusy || connectingRoom),
@@ -303,12 +316,8 @@ struct PrototypeView: UIViewRepresentable {
                     scheduleSnapshot()
                     return
                 }
-                guard recorder.startResort?.id == invite.resort,
-                      recorder.session?.resort?.id == nil || recorder.session?.resort?.id == invite.resort else {
-                    showInvitationResort(invite.name)
-                    return
-                }
-                connectLiveSession(room, invitees: nil, openBuddies: true, replacing: activeRoom)
+                connectLiveSession(room, invitees: nil, openBuddies: true, replacing: activeRoom,
+                                   acceptedInvitation: invite)
             case "leaveBuddySession":
                 if let activeRoom, activeRoom.uuidString.lowercased() == text { finishLiveSharing() }
             case "removeSessionInvite":
@@ -411,32 +420,40 @@ struct PrototypeView: UIViewRepresentable {
             presenter.present(alert, animated: true)
         }
 
-        private func showInvitationResort(_ name: String) {
-            guard let presenter = webView?.window?.rootViewController, presenter.presentedViewController == nil else { return }
-            let alert = UIAlertController(title: "Join at \(name)", message: "SlopeBuddy needs to detect you at this resort before you can join the session.", preferredStyle: .alert)
-            alert.addAction(UIAlertAction(title: "OK", style: .cancel))
-            alert.addAction(UIAlertAction(title: "Check location", style: .default) { [weak self] _ in self?.recorder.locate() })
-            presenter.present(alert, animated: true)
-        }
-
-        private func connectLiveSession(_ room: UUID, invitees: [String]?, openBuddies: Bool = false, replacing previousRoom: UUID? = nil) {
-            guard activeRoom == previousRoom, !connectingRoom, let resort = recorder.startResort,
-                  recorder.session == nil || recorder.session?.resort?.id == resort.id else { return }
+        private func connectLiveSession(_ room: UUID, invitees: [String]?, openBuddies: Bool = false,
+                                        replacing previousRoom: UUID? = nil,
+                                        acceptedInvitation: BuddyService.LiveSession? = nil) {
+            guard activeRoom == previousRoom, !connectingRoom else { return }
+            let resortID: String
+            let resortName: String
+            if let invitation = acceptedInvitation, invitees == nil, !invitation.joined,
+               invitation.id == room.uuidString.lowercased() {
+                // The invitation identifies the destination, not the recipient's current location.
+                resortID = invitation.resort
+                resortName = invitation.name
+            } else {
+                guard let resort = recorder.startResort,
+                      recorder.session == nil || recorder.session?.resort?.id == resort.id else { return }
+                resortID = resort.id
+                resortName = resort.name
+            }
             connectingRoom = true
             scheduleSnapshot()
             Task {
                 defer { connectingRoom = false; scheduleSnapshot() }
-                guard await buddies.allowSharing(in: room, resort: resort, invitees: invitees, replacing: previousRoom) else { return }
-                guard activeRoom == previousRoom, recorder.startResort?.id == resort.id,
-                      recorder.session == nil || recorder.session?.resort?.id == resort.id else {
+                guard await buddies.joinSession(in: room, resortID: resortID, resortName: resortName,
+                                                invitees: invitees, replacing: previousRoom) else { return }
+                guard activeRoom == previousRoom,
+                      acceptedInvitation != nil || (recorder.startResort?.id == resortID &&
+                        (recorder.session == nil || recorder.session?.resort?.id == resortID)) else {
                     buddies.endRoom(room)
                     return
                 }
                 activeRoom = room
-                activeRoomResortID = resort.id
+                activeRoomResortID = resortID
                 UserDefaults.standard.set(room.uuidString, forKey: Self.roomKey)
-                UserDefaults.standard.set(resort.id, forKey: Self.roomResortKey)
-                recorder.attachBuddySession(room)
+                UserDefaults.standard.set(resortID, forKey: Self.roomResortKey)
+                if recorder.session?.resort?.id == resortID { recorder.attachBuddySession(room) }
                 buddies.select(room.uuidString.lowercased())
                 setSharing(true)
                 if openBuddies { showingInvitation = true }
@@ -882,6 +899,7 @@ private struct BuddyState: Encodable {
     let activity: Bool
     let error: String?
     let sharing: Bool
+    let waitingForResort: Bool
     let sharedLocationTime: Date?
     let openInvitation: Bool
     let qrCode: String?

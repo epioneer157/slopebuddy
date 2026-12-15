@@ -162,9 +162,9 @@ function NativeBuddies({native,active}) {
     setSending({id:member.id,retry,invitedAt:sessionMembers.get(member.id)?.invitedAt});
     nativeCommand('sendSessionInvites',undefined,{invitees:[member.id]});
   }
-  function buddyBadge(name,source,id,atResort=false) {
+  function buddyBadge(name,source,id,atResort=null) {
     return h('span',{className:'buddy-avatar-wrap'},h(BuddyAvatar,{name,photo:source}),
-      (id===selfID?!!resort:atResort||nearby.has(id))&&h('span',{className:'buddy-resort-dot','aria-label':'Online',role:'img'}));
+      (atResort??(id===selfID?!!resort:nearby.has(id)))&&h('span',{className:'buddy-resort-dot','aria-label':'Online',role:'img'}));
   }
   React.useEffect(()=>{
     if(!buddy.roster)return;
@@ -201,7 +201,9 @@ function NativeBuddies({native,active}) {
         return h('li',{key:person.id||'self',className:'panel buddy-card buddy-session-member'},
           h('button',{type:'button',className:'buddy-session-identity',onClick:()=>setPreviewID(person.id||'self'),
             'aria-label':'View '+person.name+'’s avatar and status'},
-            buddyBadge(person.name,image,person.id,person.atResort),h('b',null,person.name)),
+            buddyBadge(person.name,image,person.id,own?!buddy.waitingForResort:!!person.atResort),
+            h('span',{className:'buddy-arrival-identity'},h('b',null,person.name),
+              room&&(own?buddy.waitingForResort:!person.atResort)&&h('small',null,'Waiting to arrive'))),
           h(BuddyCardStatus,{status}),
           own&&h('div',{className:'buddy-session-actions'},
             room&&h(BuddyVisibilityButton,{buddy}),
@@ -220,7 +222,7 @@ function NativeBuddies({native,active}) {
       h('h3',null,'Session invitation'),
       h('div',{className:'buddy-inviter'},
         buddyBadge(name,member&&avatar(member),item.inviterID||member?.id),
-        h('div',null,h('b',null,name),h('p',null,'Invited you to ski at '+item.name+'.'))),
+        h('div',null,h('b',null,name),h('p',null,'Invited you to ski at '+item.name+'. Location sharing starts when you arrive.'))),
       h('div',{className:'buddy-reply-actions buddy-invitation-actions'},
         h('button',{className:'hot',
           onClick:()=>nativeCommand('acceptSessionInvite',item.id)},'Accept Invite'),
@@ -313,7 +315,7 @@ function BuddyInviteToast({native,onBuddies}) {
 
 function BuddyVisibilityButton({buddy}) {
   const shown=!!buddy.sharing;
-  const label=shown?'Hide my location':'Show my location';
+  const label=shown?(buddy.waitingForResort?'Cancel automatic location sharing':'Hide my location'):'Show my location';
   return h('button',{type:'button',className:'buddy-visibility-button','aria-label':label,title:label,
     disabled:!buddy.selectedGroup||buddy.sessionBusy,
     onClick:()=>nativeCommand('sharing',shown?'no':'yes')},icon(shown?'eye':'eyeOff'));
@@ -351,13 +353,19 @@ function BuddySafetyAlert({buddy}) {
       h(CloseButton,{label:'Dismiss warning',className:'feedback-close',onClick:dismiss})));
 }
 
+function sessionBuddySkiers(native, match=native?.session?.match||native?.resort) {
+  const buddy=native?.buddy;
+  const room=buddy?.roster?.liveSessions?.find(item=>item.id===buddy.selectedGroup&&item.joined);
+  return room&&room.resort===(match?.key||match?.name)?buddy.roster?.skiers||[]:[];
+}
+
 function liveMapPeople(native) {
   const buddy=native?.buddy;
   const own=native?.location;
   return [
     ...(liveBuddyFix(own)&&own.accuracy<=45?[{id:'self',own:true,location:own,
       name:native?.profile?.name||buddy?.roster?.name||'You',safety:buddy?.roster?.safety}]:[]),
-    ...(buddy?.selectedGroup?(buddy.roster?.skiers||[]).filter(person=>liveBuddyFix(person.location)):[]),
+    ...sessionBuddySkiers(native).filter(person=>liveBuddyFix(person.location)),
   ].filter(person=>Number.isFinite(person.location.latitude)&&Number.isFinite(person.location.longitude));
 }
 
@@ -530,7 +538,7 @@ function NativeProfile({native}) {
 
 function NativeRuns({native,day,findBuddies=false,historyPlayback=false,focusRun=null,embedded=false}) {
   const pastDay=!findBuddies&&!!day?.endedAt;
-  const buddies=!pastDay&&native?.buddy?.selectedGroup?native.buddy.roster?.skiers||[]:[];
+  const buddies=pastDay?[]:sessionBuddySkiers(native,day?.match||native?.resort);
   const demoDay=day||native?.session;
   const example=demoDay?.mode==='demo'&&Boolean(demoDay.runs?.length);
   const runs=findBuddies?(example?demoDay.runs:[]):day?.runs||[];

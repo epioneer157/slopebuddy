@@ -256,7 +256,7 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
         let match = [session?.resort, resort, marshallPin].compactMap { $0 }
             .first(where: { $0.id == resortID }) ?? Resort.nearby(fix).first(where: { $0.id == resortID })
         guard let match else { return false }
-        return match.distanceOutsideBoundary(fix) <= fix.accuracy
+        return match.containsForBuddySharing(fix)
     }
 
     private func checkBoundary(_ fix: SkiFix) {

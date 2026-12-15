@@ -376,3 +376,6 @@ html:has(.panorama-expanded) { overflow:hidden; }
   .buddy-emergency-incoming[open] { justify-content:flex-start; }
   .buddy-emergency-incoming .buddy-alert-icon { width:44px; height:44px; }
 }
+
+.buddy-arrival-identity { min-width:0; display:grid; gap:3px; text-align:left; }
+.buddy-arrival-identity small { font-size:.72rem; font-weight:650; color:var(--ink); white-space:normal; }

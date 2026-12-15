@@ -434,7 +434,7 @@ final class BuddyService: ObservableObject {
         selectedGroup = group
     }
 
-    func allowSharing(in group: UUID, resort: Resort, invitees: [String]?, replacing previousRoom: UUID? = nil) async -> Bool {
+    func joinSession(in group: UUID, resortID: String, resortName: String, invitees: [String]?, replacing previousRoom: UUID? = nil) async -> Bool {
         guard !sessionBusy else { return false }
         sessionBusy = true
         sessionStatus = ""
@@ -443,7 +443,7 @@ final class BuddyService: ObservableObject {
         do {
             let action = invitees == nil ? "session-join" : "session-start"
             let result: Roster = try await request(action,
-                payload: Payload(name: resort.name, group: id, resort: resort.id, recipients: invitees,
+                payload: Payload(name: resortName, group: id, resort: resortID, recipients: invitees,
                                  previousGroup: previousRoom?.uuidString.lowercased()))
             apply(result)
             sessionStatus = invitees == nil ? "Joined your buddies’ session." : "Session invitations sent."
