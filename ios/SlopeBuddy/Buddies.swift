@@ -204,7 +204,7 @@ final class BuddyService: ObservableObject {
     }
 
     private func publishResort(_ resort: String?) async {
-        let revision = sessionRevision
+        let revision = sessionBusy ? nil : sessionRevision
         guard let result: Roster = try? await request("resort-presence", payload: Payload(resort: resort)),
               !Task.isCancelled else { return }
         lastResort = resort
@@ -268,14 +268,14 @@ final class BuddyService: ObservableObject {
     }
 
     private func refresh() async {
-        let revision = sessionRevision
+        let revision = sessionBusy ? nil : sessionRevision
         if let newRoster: Roster = try? await request("status"), !Task.isCancelled {
             applyPassiveRoster(newRoster, revision: revision)
         }
     }
 
-    private func applyPassiveRoster(_ roster: Roster, revision: Int) {
-        guard !sessionBusy, revision == sessionRevision else { return }
+    private func applyPassiveRoster(_ roster: Roster, revision: Int?) {
+        guard let revision, !sessionBusy, revision == sessionRevision else { return }
         apply(roster)
     }
 
@@ -507,7 +507,7 @@ final class BuddyService: ObservableObject {
         }
         guard let generation else { return }
         lastPublish = fix.time
-        let revision = sessionRevision
+        let revision = sessionBusy ? nil : sessionRevision
         Task {
             do {
                 if !presenceReady {

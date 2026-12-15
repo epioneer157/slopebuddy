@@ -499,7 +499,7 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
             requestingResortFix = false
             guard session != nil,
                   let fix = locations.compactMap(skiFix).max(by: { $0.time < $1.time }),
-                  fix.accuracy <= 45, abs(fix.time.timeIntervalSinceNow) < 30,
+                  abs(fix.time.timeIntervalSinceNow) < 30,
                   fix.time >= (location?.time ?? .distantPast) else { return }
             checkBoundary(fix)
             location = fix
