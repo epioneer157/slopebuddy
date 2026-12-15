@@ -493,6 +493,7 @@ function BuddyPin({member,ownLocation,onFound,busy}) {
 
 function NativeProfile({native}) {
   const profile=native?.profile||{};
+  const reminder=native?.chairliftReminder||{};
   const [name,setName]=React.useState('');
   const [photoSources,setPhotoSources]=React.useState(false);
   React.useEffect(()=>{setName(profile.name||'')},[profile.name]);
@@ -510,6 +511,13 @@ function NativeProfile({native}) {
         h('button',{type:'button',className:'profile-camera',onClick:()=>setPhotoSources(true)},icon('camera'),'Change Picture')),
       h('label',{className:'buddy-native-field'},'My name',h('input',{value:name,required:true,maxLength:40,onChange:e=>setName(e.target.value)})),
       h('button',{type:'submit',className:'hot full',disabled:!name.trim()},'Save profile')),
+    h('section',{className:'panel preferences chairlift-reminder'},
+      h('label',{className:'line'},h('span',null,'Chairlift start reminders'),
+        h('input',{type:'checkbox',checked:!!reminder.enabled,onChange:event=>
+          nativeCommand('chairliftReminder',event.target.checked?'yes':'no')})),
+      h('p',null,'Remind me once per resort per day when a likely chairlift ride is detected before recording. Uses location on this device.'),
+      reminder.enabled&&reminder.status&&h('p',{role:'status'},reminder.status),
+      reminder.enabled&&reminder.needsSettings&&h('button',{type:'button',className:'full',onClick:()=>nativeCommand('chairliftSettings')},'Open Settings')),
     photoSources&&h(BuddyMessageDialog,{title:'Change profile photo',onClose:closeSources},
       h('div',{className:'buddy-picker-actions'},
         h('button',{type:'button',onClick:()=>{closeSources();nativeCommand('profilePickPhoto')}},'Choose from Photos'),

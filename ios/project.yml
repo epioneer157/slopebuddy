@@ -36,7 +36,8 @@ targets:
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         ITSAppUsesNonExemptEncryption: false
-        NSLocationWhenInUseUsageDescription: SlopeBuddy records ski runs when you start a session and uses your location to identify the resort.
+        NSLocationWhenInUseUsageDescription: SlopeBuddy records ski runs, identifies your resort, and can detect chairlift rides if you enable start reminders.
+        NSLocationAlwaysAndWhenInUseUsageDescription: Allow background location to receive an optional reminder when SlopeBuddy detects a likely chairlift ride before you start recording. SlopeBuddy checks location on your device.
         NSCameraUsageDescription: SlopeBuddy uses the camera to scan buddy invitation QR codes.
         UIBackgroundModes: [location]
         UILaunchScreen: {}

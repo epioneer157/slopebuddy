@@ -143,6 +143,15 @@ struct PrototypeView: UIViewRepresentable {
             recorder.setBuddySharing(sharing)
             Publishers.Merge3(recorder.objectWillChange, buddies.objectWillChange, maps.objectWillChange)
                 .sink { [weak self] _ in self?.scheduleSnapshot() }.store(in: &subscriptions)
+            recorder.chairliftReminder.objectWillChange
+                .sink { [weak self] _ in self?.scheduleSnapshot() }.store(in: &subscriptions)
+            NotificationCenter.default.publisher(for: ChairliftReminder.openSession)
+                .sink { [weak self] _ in
+                    guard let self else { return }
+                    self.openSessionOnResume = true
+                    self.recorder.refreshResortIfAuthorized()
+                    self.scheduleSnapshot()
+                }.store(in: &subscriptions)
             recorder.$location.compactMap { $0 }.removeDuplicates().sink { [weak self] fix in
                 guard let self, self.sharing, let resortID = self.activeRoomResortID,
                       self.recorder.canShareLocation(fix, resortID: resortID) else { return }
@@ -167,6 +176,7 @@ struct PrototypeView: UIViewRepresentable {
                 openSessionOnResume = true
                 scheduleSnapshot()
                 recorder.refreshPrivateResort()
+                recorder.chairliftReminder.refresh()
                 recorder.resume()
                 if recorder.marshallPin != nil && recorder.authorization == .notDetermined {
                     recorder.locate()
@@ -211,6 +221,8 @@ struct PrototypeView: UIViewRepresentable {
                 notice: appNotice,
                 continuableSession: recorder.continuableSession.map(Day.init),
                 startResort: recorder.startResort,
+                chairliftReminder: ChairliftReminderState(enabled: recorder.chairliftReminder.enabled,
+                    status: recorder.chairliftReminder.status, needsSettings: recorder.chairliftReminder.needsSettings),
                 profile: NativeProfileData(name: profileName, photo: localPhoto, facebookPhoto: facebookPhoto, status: profileStatus),
                 marshall: MarshallTest(enabled: recorder.marshallEnabled, pin: recorder.marshallPin, watching: recorder.marshallWatching,
                     detected: recorder.marshallDetected, status: recorder.marshallStatus, alignment: recorder.marshallAlignment,
@@ -307,6 +319,11 @@ struct PrototypeView: UIViewRepresentable {
             case "profileSave":
                 saveProfile(name: text, facebook: body["facebookPhoto"] as? String ?? "",
                             useFacebook: body["useFacebook"] as? Bool ?? false)
+            case "chairliftReminder":
+                recorder.chairliftReminder.setEnabled(text == "yes")
+                if let fix = recorder.location { recorder.chairliftReminder.observe(fix) }
+            case "chairliftSettings":
+                if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
             case "profilePickPhoto": chooseProfilePhoto()
             case "profileFacebook": chooseFacebookPhoto()
             case "profileHeadshots": showHeadshots()
@@ -810,6 +827,7 @@ private struct Snapshot: Encodable {
     let notice: String
     let continuableSession: Day?
     let startResort: Resort?
+    let chairliftReminder: ChairliftReminderState
     let profile: NativeProfileData
     let marshall: MarshallTest
     let resort: Resort?
@@ -820,6 +838,12 @@ private struct Snapshot: Encodable {
     let buddy: BuddyState
     let officialMapDate: Date?
     let officialMapFailed: Bool
+}
+
+private struct ChairliftReminderState: Encodable {
+    let enabled: Bool
+    let status: String
+    let needsSettings: Bool
 }
 
 private struct NativeProfileData: Encodable {

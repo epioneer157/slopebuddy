@@ -1,17 +1,35 @@
 import FacebookCore
 import SwiftUI
 import UIKit
+import UserNotifications
 
 @MainActor
-final class SlopeBuddyAppDelegate: NSObject, UIApplicationDelegate {
+final class SlopeBuddyAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     let recorder = Recorder()
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         if FacebookPhoto.isConfigured {
             ApplicationDelegate.shared.application(application, didFinishLaunchingWithOptions: options)
         }
+        UNUserNotificationCenter.current().delegate = self
         recorder.receiveWatchRecordings()
+        recorder.chairliftReminder.refresh()
         return true
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
+        willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        [.banner, .list, .sound]
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
+        didReceive response: UNNotificationResponse) async {
+        let id = response.notification.request.identifier
+        await MainActor.run {
+            if id == ChairliftReminder.notificationID {
+                NotificationCenter.default.post(name: ChairliftReminder.openSession, object: nil)
+            }
+        }
     }
 }
 
