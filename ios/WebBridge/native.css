@@ -86,6 +86,11 @@ html:has(.panorama-expanded) { overflow:hidden; }
 .session-run-details[data-selected="true"] { background:#d1eafa; }
 .run-grid-header { color:#264861;font-weight:750;background:#e6eff8; }
 .native-buddies { padding-bottom:64px; }
+.buddies-empty-screen { padding-bottom:62px; }
+.buddy-empty-state { text-align:center; max-width:520px; margin:0 auto; }
+.buddy-empty-state img { display:block; width:100%; height:auto; max-height:clamp(180px, calc(100dvh - 340px - env(safe-area-inset-top) - env(safe-area-inset-bottom)), 470px); object-fit:contain; margin:0 auto 12px; }
+.buddy-empty-state h2 { font-size:clamp(24px, 6.9vw, 34px); font-weight:900; font-style:italic; letter-spacing:-.04em; line-height:1.12; }
+.buddy-empty-state p { margin:8px 0 0; font-size:clamp(14px, 3.9vw, 17px); line-height:1.4; }
 .buddy-add-circle {
   position:fixed; z-index:4; bottom:calc(70px + env(safe-area-inset-bottom));
   right:max(16px, calc((100vw - 530px) / 2 + 16px), env(safe-area-inset-right));

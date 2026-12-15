@@ -187,8 +187,9 @@ function NativeBuddies({native,active}) {
     setAvatars(previous=>({...previous,[changed.id]:update?
       {photo:latest}:{...previous[changed.id],ignored:latest}}));
   }
-  return h('div',{className:'native-buddies'},
-    title('Buddies'),
+  const empty=!room&&!sending&&!members.length&&!invitationCards.length&&!buddy.pendingCode;
+  return h('div',{className:'native-buddies'+(empty?' buddies-empty-screen':'')},
+    !empty&&title('Buddies'),
     h('button',{type:'button',className:'buddy-add-circle','aria-label':'Add buddies',onClick:()=>{nativeCommand('dismissQR');setAdding(true)}},icon('plus')),
     (room||sending)&&h('section',{className:'panel buddy-session-panel','aria-label':'Buddies in Session'},
       h('h3',{className:'buddy-session-tag'},'Buddies in Session'),
@@ -239,7 +240,10 @@ function NativeBuddies({native,active}) {
           !working&&canInvite&&member.status==='accepted'&&((here&&!pending)||retry)&&
             h('button',{type:'button',className:'hot',disabled:!!sending||buddy.sessionBusy,
               onClick:()=>sendInvite(member,retry)},retry?'Re-Invite':'Invite')));
-    })):!room&&!members.length&&!invitationCards.length&&h('p',null,'No buddies yet.'),
+    })):empty&&h('section',{className:'buddy-empty-state'},
+      h('img',{src:'buddy-empty.webp',alt:'A lonely skier resting his chin on his glove beside a snowy tree',width:817,height:900}),
+      h('h2',null,'No buddies yet'),
+      h('p',null,'Add a buddy to hit the slopes together.')),
     buddy.pendingCode&&h('section',{className:'panel buddy-invitations'},h('h3',null,'Invitation'),
       buddy.inviter?h(React.Fragment,null,h('p',null,buddy.inviter+' invited you to SlopeBuddy.'),
         h('button',{onClick:()=>nativeCommand('accept')},'Accept'),
