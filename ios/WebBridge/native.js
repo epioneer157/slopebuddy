@@ -273,12 +273,6 @@ function BuddyCardPreview({person,selfID,online,buddy,room,photo,onClose,canDele
         person.joined&&status!=='ok'&&icon('alert'),
         person.joined?buddySafetyLabels[status]:(pendingInvite||person.status!=='accepted')?'Invited':online.has(person.id)?'Online':'Offline')),
     own&&h(BuddySafetyControls,{buddy,heading:false}),
-    own&&room&&h('div',{className:'buddy-session-actions buddy-preview-actions'},
-      h(BuddyVisibilityButton,{buddy}),
-      h(CloseButton,{label:'Leave buddy session',disabled:buddy.sessionBusy,onClick:()=>{
-        nativeCommand('leaveBuddySession',room.id);
-        onClose();
-      }})),
     !own&&status!=='ok'&&person.incident&&(person.foundBy?
       h('p',{role:'status'},person.foundBy+' found '+person.name+'. Help is on the way.'):
       h('button',{type:'button',className:'hot full',disabled:buddy.busy,
@@ -324,8 +318,7 @@ function BuddyVisibilityButton({buddy}) {
 function ActiveRunBuddies({native,onClose}) {
   const buddy=native?.buddy||{};
   return h(BuddyMessageDialog,{title:'My Status',onClose,severity:buddy.roster?.safety},
-    h(BuddySafetyControls,{buddy,heading:false}),
-    buddy.selectedGroup&&h('div',{className:'buddy-status-visibility'},h(BuddyVisibilityButton,{buddy})));
+    h(BuddySafetyControls,{buddy,heading:false}));
 }
 
 function BuddyAlertIcon({severity}) {
