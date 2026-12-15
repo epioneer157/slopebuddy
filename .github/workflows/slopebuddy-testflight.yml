@@ -122,7 +122,7 @@ jobs:
           codesign --verify --deep --strict "$app"
           echo "Verified embedded Watch app, WidgetKit extension, and watchOS 10.0 deployment target."
           xcodebuild -exportArchive -archivePath "$archive" -exportOptionsPlist "$options" -exportPath "$RUNNER_TEMP/export" "${auth[@]}"
-      - name: Make Watch beta available to internal testers
+      - name: Assign build to internal testers and verify
         if: steps.upload.outcome == 'success'
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
