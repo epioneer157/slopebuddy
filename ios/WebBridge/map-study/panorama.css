@@ -175,3 +175,10 @@ html.standalone-expanded { overflow:hidden; }
   padding:3px 7px; border-radius:5px; background:#000; color:#fff; font:750 13px/1.3 system-ui,sans-serif;
 }
 .map-person-tag:not(button) { pointer-events:none; }
+
+/* Independent optional lift overlay stays beneath trail names, GPS tracks and buddies. */
+.app-lift-lines { position:absolute; inset:0; z-index:1; pointer-events:none; }
+.app-lift-lines[hidden], #lift-key[hidden] { display:none!important; }
+.key .lift-key { background:transparent; width:19px; height:0; border-top:2px dashed #304f65; border-radius:0; }
+#slope-list .lift-option { padding:9px 0 12px; margin-bottom:4px; border-bottom:1px solid #d5e4ec; font-weight:700; }
+#slope-list .lift-availability { color:#526b80; font-size:.8rem; margin:0 0 8px; }

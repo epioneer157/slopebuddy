@@ -181,7 +181,11 @@
   };
   const labelPoints = new Map();
   const lengths=new Map();
-  const features=[...data.features,...(generated?[]:window.slopeLiftData?.[resort]||[])];
+  // Use the same cached geographic lift paths as Map Studio; never infer missing lifts.
+  const cachedLiftFeatures=window.slopeLiftFeatures?.(resortName,data.geography,generated?null:resort)||[];
+  const priorLiftFeatures=generated?[]:window.slopeLiftData?.[resort]||[];
+  const liftFeatures=cachedLiftFeatures.length?cachedLiftFeatures:priorLiftFeatures;
+  const features=[...data.features,...(generated?liftFeatures:priorLiftFeatures)];
   for (const [name, category, original] of features) {
     if (!name||!original?.length) continue;
     const id=category==='lift'?'lift:'+name:name;
@@ -221,7 +225,7 @@
   }
 
   const ranked=[...labelPoints.keys()].sort((a,b)=>lengths.get(b)-lengths.get(a));
-  const storedKey='slopebuddy-map-labels-'+resort;
+  const storedKey='slopebuddy-map-labels-'+(generated?resortName:resort);
   let selection;
   try { selection=JSON.parse(localStorage.getItem(storedKey)); } catch {}
   // Preserve existing slope selection and keep lifts opt-in to avoid cluttering the map.
@@ -249,6 +253,8 @@
     list.append(item);
   }
   document.getElementById('lift-choices-section').hidden=!liftChoices.children.length;
+  document.getElementById('slope-choices-title').hidden=!slopeChoices.children.length;
+  if(liftFeatures.length)document.getElementById('slope-names').hidden=false;
   document.getElementById('slope-names').addEventListener('click',()=>slopeList.showModal());
   const labels=ranked.map(id=>{
     const label=labelPoints.get(id);
@@ -273,6 +279,33 @@
   let yaw = 0, pitch = 34, zoom = 1, nextFrame = 0, lastSize = [0, 0], showingSample = false;
   let interactive=false;
   const pointers=new Map();
+  // Independent visibility shared across resort maps and retained across app restarts.
+  const liftVisibilityKey='slopebuddy-show-lift-lines';
+  const liftCheckbox=document.getElementById('show-map-lifts');
+  const liftCanvas=document.createElement('canvas');
+  liftCanvas.className='app-lift-lines';
+  liftCanvas.setAttribute('aria-hidden','true');
+  map.append(liftCanvas);
+  let showLiftLines=false;
+  function readLiftPreference(){try{return localStorage.getItem(liftVisibilityKey)==='true'}catch{return showLiftLines}}
+  function refreshLiftVisibility(){
+    liftCheckbox.disabled=!liftFeatures.length;
+    liftCheckbox.checked=showLiftLines;
+    liftCanvas.hidden=!showLiftLines||!liftFeatures.length;
+    document.getElementById('lift-availability').hidden=liftFeatures.length>0;
+    document.getElementById('lift-key').hidden=liftCanvas.hidden;
+  }
+  showLiftLines=readLiftPreference();
+  refreshLiftVisibility();
+  liftCheckbox.addEventListener('change',()=>{
+    showLiftLines=liftCheckbox.checked;
+    try{localStorage.setItem(liftVisibilityKey,String(showLiftLines))}catch{}
+    refreshLiftVisibility();
+    queueDraw();
+  });
+  window.addEventListener('storage',event=>{
+    if(event.key===liftVisibilityKey){showLiftLines=readLiftPreference();refreshLiftVisibility();queueDraw()}
+  });
   const baseYaw=generated?0:resort==='beech'?159:121;
   const sampleSegments=generated?[]:resort==='beech'?data.sample:sugarPreviewRun.segments;
   let fittedInitial=false, fittedTrack=false, animation=0, lastPulse=0;
@@ -376,6 +409,33 @@
       text.hidden=!placed;
     }
   }
+  function drawLiftLines(w,h){
+    if(liftCanvas.hidden)return;
+    const dpr=Math.min(devicePixelRatio,1.5),pw=Math.round(w*dpr),ph=Math.round(h*dpr);
+    if(liftCanvas.width!==pw)liftCanvas.width=pw;
+    if(liftCanvas.height!==ph)liftCanvas.height=ph;
+    const ctx=liftCanvas.getContext('2d');
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+    ctx.clearRect(0,0,w,h);
+    const surface=(x,z)=>software?software.surfaceHeight(x,z):height(x,z);
+    ctx.lineCap='round';ctx.lineJoin='round';
+    for(const [,,line] of liftFeatures){
+      ctx.beginPath();let active=false;
+      for(let i=1;i<line.length;i++){
+        const [ax,az]=line[i-1],[bx,bz]=line[i],steps=Math.max(1,Math.ceil(Math.hypot(bx-ax,bz-az)/20));
+        for(let j=0;j<=steps;j++){
+          const t=j/steps,x=ax+(bx-ax)*t,z=az+(bz-az)*t;
+          if(x<minX||x>maxX||z<minZ||z>maxZ){active=false;continue}
+          pointer.set(x,surface(x,z)+8,z).project(camera);
+          const px=(pointer.x+1)*w/2,py=(1-pointer.y)*h/2;
+          active?ctx.lineTo(px,py):ctx.moveTo(px,py);active=true;
+        }
+      }
+      ctx.setLineDash([6,4]);ctx.lineWidth=3.6;ctx.strokeStyle='#f7fbff';ctx.stroke();
+      ctx.lineWidth=1.8;ctx.strokeStyle='#304f65';ctx.stroke();
+    }
+    ctx.setLineDash([]);
+  }
   function draw() {
     nextFrame = 0;
     const w = map.clientWidth, h = map.clientHeight;
@@ -408,6 +468,7 @@
     }
     if (renderer) renderer.render(scene, camera);
     else software.draw(camera);
+    drawLiftLines(w,h);
     track.draw(camera,w,h);
     if(!animation&&track.pins().length)animation=requestAnimationFrame(pulse);
     buddyKey.hidden=!track.example;
@@ -422,7 +483,7 @@
     }
     animation=requestAnimationFrame(pulse);
   }
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden)queueDraw()});
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden){showLiftLines=readLiftPreference();refreshLiftVisibility();queueDraw()}});
   function queueDraw() {
     if (!nextFrame) nextFrame = requestAnimationFrame(draw);
   }

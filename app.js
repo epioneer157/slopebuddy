@@ -663,7 +663,7 @@ function SugarPanorama({terrain=null,terrainName='',resort='sugar',segments=[],f
   },[expanded,buddies,onOwn,onBuddy,onTrackCoverage,buddiesControl,onBuddyVisibilityChange]);
   return h('section',{className:'session-panorama'+(expanded?' panorama-expanded':''),
     'aria-label':mapName},
-    h('iframe',{ref:frame,src:'map-study/index.html?session=1&rev=19&resort='+resort+(allowSample?'&sample=1':'')+(historyPlayback?'&history=1':'')+(buddiesControl?'&buddies=1':''),title:mapName,
+    h('iframe',{ref:frame,src:'map-study/index.html?session=1&rev=20&resort='+resort+(allowSample?'&sample=1':'')+(historyPlayback?'&history=1':'')+(buddiesControl?'&buddies=1':''),title:mapName,
       onLoad:()=>{
         if(terrain)frame.current.contentWindow.postMessage({type:'terrain-data',model:terrain,name:terrainName},targetOrigin);
         sendMap(true);
@@ -671,7 +671,7 @@ function SugarPanorama({terrain=null,terrainName='',resort='sugar',segments=[],f
     h('button',{type:'button',ref:opener,className:'panorama-expand',
       'aria-label':expanded?'Close full-screen map':'Expand map','aria-expanded':expanded,
       onClick:expanded?collapse:()=>setExpanded(true)},icon(expanded?'close':'expand')),
-    terrain?h('small',{className:'panorama-credit'},h('a',{href:'https://registry.opendata.aws/terrain-tiles/'},'Elevation · Mapzen Terrain Tiles')):h('small',{className:'panorama-credit'},
+    terrain?h('small',{className:'panorama-credit'},h('a',{href:'https://registry.opendata.aws/terrain-tiles/'},'Elevation · Mapzen Terrain Tiles'),' · ',h('a',{href:'https://www.openstreetmap.org/copyright'},'© OpenStreetMap contributors')):h('small',{className:'panorama-credit'},
       h('a',{href:'https://www.openstreetmap.org/copyright'},'© OpenStreetMap contributors'),' · ',
       h('a',{href:'https://www.usgs.gov/3d-elevation-program'},'USGS 3DEP')));
 }

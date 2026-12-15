@@ -55,6 +55,15 @@ async function assign(group) {
     let assigned;
     for(let attempt=0;attempt<6;attempt++){
       assigned=await request(relationship,payload);
+      // App Store Connect may reject the build-side relationship for internal-only builds.
+      // Try the documented group-side endpoint without expanding the tester audience.
+      if(assigned.status===404){
+        if(process.argv.includes("--require-internal")){
+          const detail=requireOK(await request("betaGroups/"+group),"Read group audience").data;
+          if(detail.attributes.isInternalGroup!==true)throw Error("Refusing to assign an internal-only build to a non-internal group");
+        }
+        assigned=await request(path,{data:[{type:"builds",id:build.id}]});
+      }
       if(![404,409].includes(assigned.status))break;
       if(requireOK(await request(path),"Read group").data.some(entry=>entry.id===build.id))return;
       if(attempt<5)await wait(10000);
@@ -67,7 +76,7 @@ async function assign(group) {
 await assign(fieldTest);
 console.log("Verified build "+buildNumber+" in SlopeBuddy Field Test.");
 const notes=requireOK(await request("builds/"+build.id+"/betaBuildLocalizations"),"Read test notes");
-const watchNotes="SlopeBuddy opens on Session. Start recording and check that speed and stats appear there. In Runs, open a current or saved session to see the map and run grid. Open a saved recording and tap Delete session to check the confirmation warning. Test the orange Buddies map button during a session, the Add buddies QR sheet, and photo selection in Profile.";
+const watchNotes="SlopeBuddy opens on Session. Start recording and check that speed and stats appear there. In Runs, open a current or saved session to see the map and run grid. Open a saved recording and tap Delete session to check the confirmation warning. Open Slope & Lift Names and toggle Lift lines on and off. Check that the preference survives reopening the app and changing resorts. Test the orange Buddies map button during a session, the Add buddies QR sheet, and photo selection in Profile.";
 const whatToTest=watchInternal ? watchNotes : "In Buddies, add a friend with a one-time invitation, verify the saved group, and try live locations during a ski session.";
 if(!notes.data.some(entry=>entry.attributes.locale.toLowerCase()==="en-us")){
   requireOK(await request("betaBuildLocalizations",{data:{type:"betaBuildLocalizations",attributes:{locale:"en-US",whatsNew:whatToTest},relationships:{build:{data:{type:"builds",id:build.id}}}}}),"Set beta test notes");
