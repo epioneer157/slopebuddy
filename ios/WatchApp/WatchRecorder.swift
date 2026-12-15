@@ -147,8 +147,7 @@ final class WatchRecorder: NSObject, ObservableObject, @preconcurrency CLLocatio
         if checkingResort {
             checkingResort = false
             guard let fix = fixes.last,
-                  let resort = Resort.nearby(fix).first(where: { $0.containsForStart(fix) }),
-                  (session?.resort == nil || session?.resort?.id == resort.id) else {
+                  let resort = Resort.resortForRecording(at: fix, preferred: session?.resort) else {
                 resortRequired = true
                 status = ""
                 return
@@ -158,8 +157,7 @@ final class WatchRecorder: NSObject, ObservableObject, @preconcurrency CLLocatio
         guard recording, var current = session else { return }
         let lastFix = current.lastFix
         for fix in fixes {
-            if let resort = current.resort, fix.accuracy <= 45,
-               resort.distanceOutsideBoundary(fix) > max(25, fix.accuracy) {
+            if let resort = current.resort, resort.shouldEndSession(at: fix) {
                 session = current
                 finish()
                 if !recording { status = "Session ended after leaving the resort." }

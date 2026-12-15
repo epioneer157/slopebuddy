@@ -156,6 +156,26 @@ precondition(detectLift([0, 5, 10, 15, 40, 45, 50, 55, 60, 65].map { liftFix($0,
              "Do not infer a lift across a GPS gap")
 print("Validated chairlift candidates and false-positive rejection")
 
+// Two synthetic overlapping resorts demonstrate session ownership independent
+// of which resort is returned first by GPS detection.
+let westResort = Resort(name: "Test West", latitude: 40, longitude: -100, radius: 1000, key: "test-west")
+let eastResort = Resort(name: "Test East", latitude: 40, longitude: -100 + 1200 / (111_195 * cos(40.0 * .pi / 180)), radius: 1000, key: "test-east")
+func overlapFix(_ metresEast: Double, accuracy: Double = 8) -> SkiFix {
+    SkiFix(latitude: 40, longitude: -100 + metresEast / (111_195 * cos(40.0 * .pi / 180)),
+        elevation: 2000, speed: 12, time: start, accuracy: accuracy, verticalAccuracy: 8)
+}
+let overlap = overlapFix(600)
+precondition(westResort.containsForStart(overlap) && eastResort.containsForStart(overlap), "The overlap belongs to both boundaries")
+precondition(!westResort.shouldEndSession(at: overlap) && !eastResort.shouldEndSession(at: overlap), "Entering overlap never ends the currently selected resort session")
+precondition(Resort.resortForRecording(at: overlap, preferred: westResort, candidates: [eastResort, westResort]) == westResort, "Watch resumption must prefer saved resort even if a neighbor ranks first")
+precondition(Resort.resortForRecording(at: overlap, preferred: eastResort, candidates: [westResort, eastResort]) == eastResort)
+let eastOnly = overlapFix(1150)
+precondition(eastResort.containsForStart(eastOnly) && westResort.shouldEndSession(at: eastOnly), "The original resort boundary, not the neighbor, governs departure")
+precondition(Resort.resortForRecording(at: eastOnly, preferred: westResort, candidates: [eastResort]) == nil, "Never transfer a saved session to a different resort")
+precondition(!westResort.shouldEndSession(at: overlapFix(1010)), "Keep existing GPS edge tolerance")
+precondition(!westResort.shouldEndSession(at: overlapFix(1200, accuracy: 70)), "Do not end a session based on an imprecise fix")
+print("Validated overlapping boundaries, original-resort continuity, Watch resume priority and GPS tolerance")
+
 private extension SkiFix {
     func at(_ second: Int) -> SkiFix {
         SkiFix(latitude: latitude, longitude: longitude, elevation: elevation, speed: speed,

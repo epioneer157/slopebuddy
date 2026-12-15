@@ -97,6 +97,20 @@ struct Resort: Codable, Identifiable, Equatable {
         fix.accuracy <= 65 && distanceOutsideBoundary(fix) <= fix.accuracy
     }
 
+    // The resort chosen at the start owns the recording. Overlapping neighboring
+    // geofences are expected; only leaving this resort can finish its session.
+    func shouldEndSession(at fix: SkiFix) -> Bool {
+        fix.accuracy <= 45 && distanceOutsideBoundary(fix) > max(25, fix.accuracy)
+    }
+
+    // Resume the saved resort directly, without re-ranking overlapping areas.
+    // If it is no longer valid, require a new session rather than assigning
+    // the saved recording to a neighboring resort.
+    static func resortForRecording(at fix: SkiFix, preferred: Resort?, candidates: [Resort]? = nil) -> Resort? {
+        if let preferred { return preferred.containsForStart(fix) ? preferred : nil }
+        return (candidates ?? nearby(fix)).first(where: { $0.containsForStart(fix) })
+    }
+
     static func nearby(_ fix: SkiFix) -> [Resort] {
         let tolerance = min(1000, max(160, fix.accuracy + 90))
         var names = Set<String>()

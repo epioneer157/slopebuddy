@@ -238,6 +238,8 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
             session?.resort = startResort
         }
         if let match = session?.resort { resort = match }
+        candidates = []
+        locating = false
         chairliftReminder.setRecording(true, resort: session?.resort)
         save()
         resume()
@@ -258,8 +260,7 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
     }
 
     private func checkBoundary(_ fix: SkiFix) {
-        guard let resort = session?.resort, fix.accuracy <= 45 else { return }
-        guard resort.distanceOutsideBoundary(fix) > max(25, fix.accuracy) else { return }
+        guard let resort = session?.resort, resort.shouldEndSession(at: fix) else { return }
         end()
         recordingStatus = "Session ended after leaving the resort."
     }
@@ -417,6 +418,13 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
     }
 
     func locate() {
+        // Refresh location without running resort selection during an active day.
+        if session?.resort != nil {
+            locating = false
+            candidates = []
+            requestResortFix()
+            return
+        }
         locating = true
         if manager.authorizationStatus == .notDetermined { manager.requestWhenInUseAuthorization() }
         else if manager.authorizationStatus == .authorizedWhenInUse || manager.authorizationStatus == .authorizedAlways {
@@ -447,6 +455,12 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
     }
 
     func choose(_ resort: Resort) {
+        if let active = session?.resort {
+            // A map choice or a new detection can never transfer an active session.
+            self.resort = active
+            candidates = []
+            return
+        }
         self.resort = resort
         candidates = []
         session?.resort = resort
@@ -559,7 +573,8 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
                 choose(pin)
             }
             if session != nil, !paused { session?.record(fix) }
-            if !marshallWatching, locating || resort == nil && fix.time.timeIntervalSince(lastDetection) >= 20 {
+            if session?.resort == nil, !marshallWatching,
+               locating || resort == nil && fix.time.timeIntervalSince(lastDetection) >= 20 {
                 lastDetection = fix.time
                 candidates = marshallPin.flatMap { isNearMarshall(fix, pin: $0) ? [$0] : nil } ?? Resort.nearby(fix)
                 if candidates.count == 1, let match = candidates.first { choose(match) }
