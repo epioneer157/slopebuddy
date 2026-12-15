@@ -188,7 +188,7 @@ html:has(.panorama-expanded) { overflow:hidden; }
   .native-shell .welcome-start { font-size:clamp(20px, 2.6vw, 26px); }
   .native-shell.welcome-shell::after { display: none; }
   .native-shell .stats { grid-template-columns: repeat(3, minmax(0,1fr)); gap: 12px; }
-  .native-shell .season-stats { grid-template-columns: repeat(4, minmax(0,1fr)); }
+  .native-shell .season-stats, .native-shell .session-stats { grid-template-columns: repeat(4, minmax(0,1fr)); }
   .native-shell .native-buddies .buddy-add-circle { right: max(30px, calc((100vw - 1360px) / 2 + 24px)); bottom: 30px; }
   .native-shell .history-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); }
 }

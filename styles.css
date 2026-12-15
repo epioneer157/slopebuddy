@@ -128,15 +128,16 @@ html:has(.welcome-shell) { background: var(--snow); }
 .stat small, .stat b { display: block; }
 .stat small { margin-bottom: 2px; font-size: .78rem; font-weight: 650; }
 .stat b { font-size: clamp(15px, 4.4vw, 23px); letter-spacing: -.04em; }
-.stats.session-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.stats.session-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .session-stats .stat > div { min-width: 0; }
 .session-stats .stat b { overflow-wrap: anywhere; }
-@media (max-width: 560px) {
-  .session-stats .stat { display: grid; grid-template-columns: 18px minmax(0, 1fr); align-content: center; gap: 4px; padding: 7px; }
+@media (max-width: 767px) {
+  .stats.session-stats { gap: 6px; }
+  .session-stats .stat { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 18px auto 1fr; justify-items: center; align-items: start; gap: 4px; min-height: 78px; padding: 7px 3px; text-align: center; }
   .session-stats .stat svg { width: 18px; height: 18px; }
   .session-stats .stat > div { display: contents; }
-  .session-stats .stat small { margin: 0; font-size: .75rem; }
-  .session-stats .stat b { grid-column: 1 / -1; text-align: center; font-size: clamp(14px, 4vw, 19px); }
+  .session-stats .stat small { margin: 0; font-size: clamp(10px, 2.8vw, 12px); }
+  .session-stats .stat b { align-self: center; font-size: clamp(13px, 3.5vw, 18px); line-height: 1.15; }
 }
 .nav {
   position: fixed; z-index: 5; bottom: 0; left: 50%; transform: translateX(-50%);
