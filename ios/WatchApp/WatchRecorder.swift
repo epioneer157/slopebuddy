@@ -24,7 +24,9 @@ final class WatchRecorder: NSObject, ObservableObject, @preconcurrency CLLocatio
         if let data = try? Data(contentsOf: activeFile) {
             if let saved = try? JSONDecoder().decode(SkiSession.self, from: data),
                saved.endedAt == nil, !outbox.contains(saved.id) {
-                session = saved
+                var paused = saved
+                paused.pauseRecording(at: saved.lastFix?.time ?? saved.startedAt)
+                session = paused
             }
         }
         manager.delegate = self
@@ -59,7 +61,7 @@ final class WatchRecorder: NSObject, ObservableObject, @preconcurrency CLLocatio
 
     private func begin(at resort: Resort) {
         var current = session ?? SkiSession()
-        if session != nil { current.pauseTracking() }
+        if session != nil { current.resumeRecording() }
         current.resort = resort
         do { try saveActive(current) }
         catch {
@@ -77,8 +79,10 @@ final class WatchRecorder: NSObject, ObservableObject, @preconcurrency CLLocatio
 
     func finish() {
         guard var current = session else { return }
+        let now = Date.now
+        current.pauseRecording(at: now)
         current.finishRun()
-        current.endedAt = .now
+        current.endedAt = now
         do { try outbox.save(current) }
         catch {
             status = "Could not save this ski day. Tap End Ski Day to retry."
@@ -123,8 +127,12 @@ final class WatchRecorder: NSObject, ObservableObject, @preconcurrency CLLocatio
         } else if recording && (manager.authorizationStatus == .denied || manager.authorizationStatus == .restricted) {
             manager.stopUpdatingLocation()
             recording = false
+            session?.pauseRecording()
             status = "Location access ended. Allow location to resume."
-            if let session { refreshComplication(session, isRecording: false, force: true) }
+            if let session {
+                try? saveActive(session)
+                refreshComplication(session, isRecording: false, force: true)
+            }
         }
     }
 

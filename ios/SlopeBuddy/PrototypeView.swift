@@ -77,14 +77,17 @@ struct PrototypeView: UIViewRepresentable {
         private let marshallModelURL = URL.applicationSupportDirectory.appending(path: "Marshall-Hills.usdz")
         private var marshallModelStatus = ""
         private var activeRoom: UUID?
+        private var activeRoomResortID: String?
+        private static let roomKey = "slope.friends.activeRoom"
+        private static let roomResortKey = "slope.friends.activeRoomResort"
+        private static let roomSharingKey = "slope.friends.activeRoomSharing"
         private static let joinedSessionKey = "slope.friends.joinedSession"
         private var connectingRoom = false
         private var lastResortRefresh: Date = .distantPast
         private var sharing: Bool {
-            guard let session = recorder.session, let room = session.buddySession,
+            guard let room = activeRoom, activeRoomResortID != nil,
                   buddies.selectedGroup == room.uuidString.lowercased() else { return false }
-            let sessionID = session.id.uuidString
-            return UserDefaults.standard.string(forKey: "slope.friends.sharingSession") == sessionID
+            return UserDefaults.standard.bool(forKey: Self.roomSharingKey)
         }
 
         func receive(_ invitation: SlopeInvitation) {
@@ -96,18 +99,15 @@ struct PrototypeView: UIViewRepresentable {
         }
 
         private func setSharing(_ enabled: Bool) {
-            if enabled || activeRoom != nil {
-                UserDefaults.standard.set(recorder.session?.id.uuidString, forKey: Self.joinedSessionKey)
-            }
-            UserDefaults.standard.set(enabled ? recorder.session?.id.uuidString : nil, forKey: "slope.friends.sharingSession")
+            UserDefaults.standard.set(enabled && activeRoom != nil, forKey: Self.roomSharingKey)
             recorder.setBuddySharing(sharing)
             if enabled { refreshBuddyLocation() }
             else { buddies.stopSharing(force: activeRoom != nil) }
         }
 
         private func refreshBuddyLocation() {
-            guard sharing, buddies.selectedGroup != nil else { return }
-            if let fix = recorder.location, recorder.canShareLocation(fix), buddies.canShare(fix) {
+            guard sharing, let resortID = activeRoomResortID else { return }
+            if let fix = recorder.location, recorder.canShareLocation(fix, resortID: resortID), buddies.canShare(fix) {
                 buddies.publish(fix)
             } else {
                 recorder.requestResortFix()
@@ -117,11 +117,23 @@ struct PrototypeView: UIViewRepresentable {
         init(recorder: Recorder) {
             self.recorder = recorder
             super.init()
-            if let session = recorder.session,
-               UserDefaults.standard.string(forKey: Self.joinedSessionKey) == session.id.uuidString ||
-               UserDefaults.standard.string(forKey: "slope.friends.sharingSession") == session.id.uuidString {
-                activeRoom = session.buddySession
+            let defaults = UserDefaults.standard
+            if let saved = defaults.string(forKey: Self.roomKey).flatMap(UUID.init(uuidString:)),
+               let resortID = defaults.string(forKey: Self.roomResortKey) {
+                activeRoom = saved
+                activeRoomResortID = resortID
+            } else if let session = recorder.session, let room = session.buddySession, let resortID = session.resort?.id,
+                      defaults.string(forKey: Self.joinedSessionKey) == session.id.uuidString ||
+                      defaults.string(forKey: "slope.friends.sharingSession") == session.id.uuidString {
+                // Migrate the previous recorder-linked room without changing privacy preferences.
+                activeRoom = room
+                activeRoomResortID = resortID
+                defaults.set(room.uuidString, forKey: Self.roomKey)
+                defaults.set(resortID, forKey: Self.roomResortKey)
+                defaults.set(defaults.string(forKey: "slope.friends.sharingSession") == session.id.uuidString, forKey: Self.roomSharingKey)
             }
+            defaults.removeObject(forKey: Self.joinedSessionKey)
+            defaults.removeObject(forKey: "slope.friends.sharingSession")
             if let photo = try? Data(contentsOf: photoURL) {
                 localPhoto = "data:image/jpeg;base64," + photo.base64EncodedString()
                 if let image = UIImage(data: photo), let jpeg = avatarJPEG(image) {
@@ -132,14 +144,10 @@ struct PrototypeView: UIViewRepresentable {
             Publishers.Merge3(recorder.objectWillChange, buddies.objectWillChange, maps.objectWillChange)
                 .sink { [weak self] _ in self?.scheduleSnapshot() }.store(in: &subscriptions)
             recorder.$location.compactMap { $0 }.removeDuplicates().sink { [weak self] fix in
-                guard let self, self.sharing, self.recorder.canShareLocation(fix) else { return }
+                guard let self, self.sharing, let resortID = self.activeRoomResortID,
+                      self.recorder.canShareLocation(fix, resortID: resortID) else { return }
                 self.buddies.publish(fix)
             }.store(in: &subscriptions)
-            recorder.$session.map { $0?.id }.removeDuplicates().dropFirst()
-                .sink { [weak self] id in
-                    guard id == nil else { return }
-                    self?.finishLiveSharing()
-                }.store(in: &subscriptions)
             buddies.$roster.sink { [weak self] _ in
                 Task { @MainActor in self?.restoreLiveSharing() }
             }.store(in: &subscriptions)
@@ -239,8 +247,16 @@ struct PrototypeView: UIViewRepresentable {
                 let room = (body["room"] as? String).flatMap(UUID.init(uuidString:))
                 let invitees = body["invitees"] as? [String] ?? []
                 if recorder.start(resuming: id) {
-                    if let room { connectLiveSession(room, invitees: nil) }
-                    else if !invitees.isEmpty { connectLiveSession(UUID(), invitees: invitees) }
+                    if let activeRoom, activeRoomResortID == recorder.session?.resort?.id {
+                        recorder.attachBuddySession(activeRoom)
+                    }
+                    if let room, room != activeRoom {
+                        connectLiveSession(room, invitees: nil, replacing: activeRoom)
+                    } else if !invitees.isEmpty {
+                        if let activeRoom, activeRoomResortID == recorder.session?.resort?.id {
+                            Task { await buddies.inviteToRoom(activeRoom, recipients: invitees) }
+                        } else if activeRoom == nil { connectLiveSession(UUID(), invitees: invitees) }
+                    }
                 } else if recorder.startResort == nil {
                     showResortRequired()
                 } else if id != nil {
@@ -256,9 +272,10 @@ struct PrototypeView: UIViewRepresentable {
                 let room = buddies.roster?.liveSessions?.first { $0.id == buddies.selectedGroup && $0.joined }
                 let pending = room?.participants?.filter { !$0.joined }.map(\.id) ?? []
                 let invitees = Array(Set(requested).intersection(nearby.union(pending))).sorted()
-                guard !invitees.isEmpty, recorder.session != nil,
-                      recorder.session?.resort?.id == recorder.startResort?.id else { return }
+                guard !invitees.isEmpty, let resort = recorder.startResort,
+                      recorder.session == nil || recorder.session?.resort?.id == resort.id else { return }
                 if let activeRoom {
+                    guard activeRoomResortID == resort.id else { return }
                     guard buddies.roster?.liveSessions?.contains(where: {
                         $0.id == activeRoom.uuidString.lowercased() && $0.joined
                     }) == true else { return }
@@ -278,9 +295,7 @@ struct PrototypeView: UIViewRepresentable {
                     showInvitationResort(invite.name)
                     return
                 }
-                if recorder.session != nil || recorder.start() {
-                    connectLiveSession(room, invitees: nil, openBuddies: true, replacing: activeRoom)
-                }
+                connectLiveSession(room, invitees: nil, openBuddies: true, replacing: activeRoom)
             case "leaveBuddySession":
                 if let activeRoom, activeRoom.uuidString.lowercased() == text { finishLiveSharing() }
             case "removeSessionInvite":
@@ -301,7 +316,7 @@ struct PrototypeView: UIViewRepresentable {
             case "marshallViewModel": viewMarshallModel()
             case "end": recorder.end()
             case "pause":
-                recorder.togglePause()
+                recorder.setPaused(text == "yes")
                 refreshBuddyLocation()
             case "locate": recorder.locate()
             case "retryMap": Task { await maps.load(.sugar) }
@@ -387,18 +402,22 @@ struct PrototypeView: UIViewRepresentable {
         }
 
         private func connectLiveSession(_ room: UUID, invitees: [String]?, openBuddies: Bool = false, replacing previousRoom: UUID? = nil) {
-            guard activeRoom == previousRoom, !connectingRoom, let session = recorder.session, let resort = session.resort else { return }
+            guard activeRoom == previousRoom, !connectingRoom, let resort = recorder.startResort,
+                  recorder.session == nil || recorder.session?.resort?.id == resort.id else { return }
             connectingRoom = true
             scheduleSnapshot()
             Task {
                 defer { connectingRoom = false; scheduleSnapshot() }
                 guard await buddies.allowSharing(in: room, resort: resort, invitees: invitees, replacing: previousRoom) else { return }
-                guard recorder.session?.id == session.id, activeRoom == previousRoom else {
+                guard activeRoom == previousRoom, recorder.startResort?.id == resort.id,
+                      recorder.session == nil || recorder.session?.resort?.id == resort.id else {
                     buddies.endRoom(room)
                     return
                 }
                 activeRoom = room
-                UserDefaults.standard.set(session.id.uuidString, forKey: Self.joinedSessionKey)
+                activeRoomResortID = resort.id
+                UserDefaults.standard.set(room.uuidString, forKey: Self.roomKey)
+                UserDefaults.standard.set(resort.id, forKey: Self.roomResortKey)
                 recorder.attachBuddySession(room)
                 buddies.select(room.uuidString.lowercased())
                 setSharing(true)
@@ -408,7 +427,7 @@ struct PrototypeView: UIViewRepresentable {
         }
 
         private func restoreLiveSharing() {
-            guard !connectingRoom, !buddies.sessionBusy, let room = activeRoom, recorder.session != nil,
+            guard !connectingRoom, !buddies.sessionBusy, let room = activeRoom,
                   let rooms = buddies.roster?.liveSessions else { return }
             let key = room.uuidString.lowercased()
             guard rooms.contains(where: { $0.id == key && $0.joined }) else {
@@ -424,10 +443,13 @@ struct PrototypeView: UIViewRepresentable {
 
         private func finishLiveSharing(endRemotely: Bool = true) {
             setSharing(false)
-            UserDefaults.standard.removeObject(forKey: Self.joinedSessionKey)
+            UserDefaults.standard.removeObject(forKey: Self.roomKey)
+            UserDefaults.standard.removeObject(forKey: Self.roomResortKey)
+            UserDefaults.standard.removeObject(forKey: Self.roomSharingKey)
             buddies.select(nil)
             if let activeRoom, endRemotely { buddies.endRoom(activeRoom) }
             activeRoom = nil
+            activeRoomResortID = nil
         }
 
         private func saveProfile(name: String, facebook: String, useFacebook: Bool) {
@@ -888,6 +910,9 @@ private struct Day: Encodable {
     let ft: Double
     let top: Double
     let sec: Double
+    let elapsedExact: Double
+    let elapsedSampleAt: Date
+    let speedSampleAt: Date?
     let down: Double
     let speed: Double
 
@@ -904,8 +929,13 @@ private struct Day: Encodable {
         mi = session.distance / 1609.344
         ft = session.vertical * 3.28084
         top = session.bestSpeed * 2.23694
-        sec = max(0, (session.endedAt ?? .now).timeIntervalSince(session.startedAt).rounded(.down))
+        let now = Date.now
+        elapsedSampleAt = now
+        speedSampleAt = session.lastFix?.time
+        let elapsed = session.elapsed(at: now)
+        elapsedExact = elapsed
+        sec = elapsed.rounded(.down)
         down = session.movement?.duration ?? runs.reduce(0) { $0 + $1.sec }
-        speed = (session.lastFix?.speed ?? 0) * 2.23694
+        speed = session.recordingPaused || session.endedAt != nil ? 0 : (session.lastFix?.speed ?? 0) * 2.23694
     }
 }

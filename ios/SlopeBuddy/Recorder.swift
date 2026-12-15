@@ -159,7 +159,13 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
             history = stored.history
             deletedSessionIDs = stored.deletedSessionIDs ?? []
             resort = stored.active?.resort
-            paused = stored.active != nil && stored.paused == true
+            paused = stored.active != nil && (stored.paused == true || stored.active?.recordingPaused == true)
+            if paused, let restored = session, !restored.recordingPaused {
+                // Legacy builds stored only a pause flag, not the instant of pause.
+                session?.pauseRecording(at: restored.lastFix?.time ?? restored.startedAt)
+            } else if !paused {
+                session?.resumeRecording()
+            }
         }
         refreshPrivateResort()
         manager.delegate = self
@@ -223,8 +229,7 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
                 recordingStatus = "That session is no longer available to continue."
                 return false
             }
-            saved.endedAt = nil
-            saved.pauseTracking()
+            saved.resumeRecording()
             session = saved
         } else {
             session = SkiSession()
@@ -242,9 +247,11 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
         save()
     }
 
-    func canShareLocation(_ fix: SkiFix) -> Bool {
-        guard let resort = session?.resort else { return false }
-        return resort.distanceOutsideBoundary(fix) <= fix.accuracy
+    func canShareLocation(_ fix: SkiFix, resortID: String) -> Bool {
+        let match = [session?.resort, resort, marshallPin].compactMap { $0 }
+            .first(where: { $0.id == resortID }) ?? Resort.nearby(fix).first(where: { $0.id == resortID })
+        guard let match else { return false }
+        return match.distanceOutsideBoundary(fix) <= fix.accuracy
     }
 
     private func checkBoundary(_ fix: SkiFix) {
@@ -378,23 +385,28 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
     }
 
     func resume() {
-        guard session != nil else { return }
+        guard session != nil || sharingLocation else { return }
         switch manager.authorizationStatus {
         case .authorizedAlways, .authorizedWhenInUse:
             manager.distanceFilter = paused ? kCLDistanceFilterNone : 4
             manager.allowsBackgroundLocationUpdates = true
             manager.startUpdatingLocation()
-            recordingStatus = "Waiting for a GPS fix…"
+            if session != nil { recordingStatus = paused ? "Paused" : "Waiting for a GPS fix…" }
         case .notDetermined:
             manager.requestWhenInUseAuthorization()
         default:
+            if session != nil, !paused {
+                session?.pauseRecording()
+                paused = true
+                save()
+            }
             recordingStatus = "Allow location access in Settings to record a ski session."
         }
     }
 
     func refreshResortIfAuthorized() {
         guard manager.authorizationStatus == .authorizedAlways || manager.authorizationStatus == .authorizedWhenInUse else { return }
-        if session != nil {
+        if session != nil || sharingLocation {
             requestResortFix()
         } else if !locating {
             locate()
@@ -419,11 +431,12 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
     func setBuddySharing(_ enabled: Bool) {
         guard sharingLocation != enabled else { return }
         sharingLocation = enabled
-        if paused && enabled { resume() }
+        if enabled { resume() }
+        else if session == nil { stopLocationUpdates() }
     }
 
     func requestResortFix() {
-        guard !requestingResortFix, session != nil,
+        guard !requestingResortFix, session != nil || sharingLocation,
               authorization == .authorizedAlways || authorization == .authorizedWhenInUse else { return }
         // Refresh resort presence while stationary without feeding this fix into run detection.
         requestingResortFix = true
@@ -437,12 +450,17 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
         if session != nil { save() }
     }
 
-    func togglePause() {
-        guard session != nil else { return }
-        paused.toggle()
+    func setPaused(_ value: Bool) {
+        guard session != nil, paused != value else { return }
+        let now = Date.now
+        paused = value
         if paused {
-            session?.pauseTracking()
-            // Keep receiving fixes to enforce the boundary while paused.
+            session?.pauseRecording(at: now)
+            recordingStatus = "Paused"
+            // Location remains available for boundary enforcement and independent
+            // buddy sharing, but no fixes enter the ski recorder.
+        } else {
+            session?.resumeRecording(at: now)
         }
         resume()
         save()
@@ -456,13 +474,16 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
     func end() {
         guard var finished = session else { return }
         stopLocationUpdates()
+        let now = Date.now
+        finished.pauseRecording(at: now)
         finished.finishRun()
-        finished.endedAt = .now
+        finished.endedAt = now
         history.removeAll { $0.id == finished.id }
         history.insert(finished, at: 0)
         session = nil
         paused = false
         recordingStatus = ""
+        if sharingLocation { resume() }
         save()
     }
 
@@ -485,7 +506,7 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
             return
         }
         authorization = manager.authorizationStatus
-        if session != nil { resume() }
+        if session != nil || sharingLocation { resume() }
         else if locating, authorization != .notDetermined { locate() }
         else if authorization == .authorizedWhenInUse || authorization == .authorizedAlways { locate() }
     }
@@ -497,7 +518,7 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
         }
         if manager !== self.manager {
             requestingResortFix = false
-            guard session != nil,
+            guard session != nil || sharingLocation,
                   let fix = locations.compactMap(skiFix).max(by: { $0.time < $1.time }),
                   abs(fix.time.timeIntervalSinceNow) < 30,
                   fix.time >= (location?.time ?? .distantPast) else { return }

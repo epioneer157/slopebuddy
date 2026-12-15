@@ -67,11 +67,49 @@ for second in 193...245 { paused.record(sample(second - 107, 1408 + Double(secon
 precondition(paused.runs.count == 1 && paused.current.fixes.isEmpty, "A sustained climb after resuming should still finish the run")
 print("Validated stationary stops, recording pause, GPS gaps, and uphill run separation")
 
+// The recorder clock must freeze even with wall time and incoming GPS fixes.
+var audited = SkiSession(startedAt: start)
+for second in 0...42 { audited.record(sample(second, 1580 - Double(second) * 2, speed: 12)) }
+let beforePause = (audited.distance, audited.vertical, audited.bestSpeed, audited.visibleRuns.count, audited.lastFix)
+audited.pauseRecording(at: start.addingTimeInterval(43))
+for second in 44...149 { audited.record(sample(second, 1496 - Double(second - 43) * 2, speed: 30)) }
+precondition(audited.elapsed(at: start.addingTimeInterval(150)) == 43, "Pause must freeze elapsed time")
+precondition(audited.distance == beforePause.0 && audited.vertical == beforePause.1 &&
+             audited.bestSpeed == beforePause.2 && audited.visibleRuns.count == beforePause.3 &&
+             audited.lastFix == beforePause.4, "Paused GPS must change no metric or last fix")
+audited = try JSONDecoder().decode(SkiSession.self, from: JSONEncoder().encode(audited))
+precondition(audited.recordingPaused && audited.elapsed(at: start.addingTimeInterval(170)) == 43,
+             "Persist the pause state and elapsed time across restarts")
+audited.resumeRecording(at: start.addingTimeInterval(180))
+// A queued GPS point from the pause must never enter the resumed run.
+audited.record(sample(170, 1200, speed: 50))
+precondition(audited.lastFix == nil)
+for second in 180...222 { audited.record(sample(second, 1150 - Double(second - 180) * 2, speed: 13)) }
+precondition(audited.elapsed(at: start.addingTimeInterval(223)) == 86)
+precondition(audited.visibleRuns.count == 1 && audited.current.segments.count == 2,
+             "Continue downhill after pause in the same run, in a new GPS segment")
+precondition(audited.bestSpeed == 13, "Paused speed must never become the top speed")
+precondition(audited.vertical - beforePause.1 > 60 && audited.vertical - beforePause.1 < 100,
+             "Vertical descent during the pause must not be counted")
+precondition(audited.distance - beforePause.0 < 600, "Exclude the unrecorded distance between segments")
+audited.pauseRecording(at: start.addingTimeInterval(223))
+audited.finishRun()
+audited.endedAt = start.addingTimeInterval(223)
+audited.resumeRecording(at: start.addingTimeInterval(500))
+precondition(audited.elapsed(at: start.addingTimeInterval(510)) == 96,
+             "Continuing a saved ski day must exclude the break between sessions")
+print("Validated elapsed-time clock, pause freeze, saved pause, buffered GPS rejection, and gap-free resumed metrics")
+
 var movement = SkiSession(startedAt: start)
 movement.resort = Resort(name: "Marshall Hills", latitude: 36.131, longitude: -81.862,
                          radius: 250, key: "marshall-hill")
 for second in 0...5 { movement.record(sample(second, 1580, speed: 10)) }
-movement.pauseTracking()
+movement.pauseRecording(at: start.addingTimeInterval(6))
+let moveBeforePause = movement.distance
+movement.record(sample(50, 1600, speed: 40))
+precondition(movement.distance == moveBeforePause && movement.bestSpeed == 10 &&
+             movement.elapsed(at: start.addingTimeInterval(90)) == 6)
+movement.resumeRecording(at: start.addingTimeInterval(90))
 for second in 90...95 { movement.record(sample(second, 1580, speed: 10)) }
 let motionRoundTrip = try JSONDecoder().decode(SkiSession.self, from: JSONEncoder().encode(movement))
 precondition(motionRoundTrip.movement?.segments.count == 2, "Keep Marshall Hills GPS tracks and pause gaps")

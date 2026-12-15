@@ -94,6 +94,10 @@ function AddBuddySheet({buddy,name,onClose}) {
     (buddy.error||buddy.qrStatus)&&h('p',{role:'status'},buddy.error||buddy.qrStatus));
 }
 
+function canInviteBuddies(resort,recordingResort,room) {
+  return !!resort&&(!recordingResort||resort===recordingResort)&&(!room||room.resort===resort);
+}
+
 function NativeBuddies({native,active}) {
   const [adding,setAdding]=React.useState(false);
   const [previewID,setPreviewID]=React.useState(null);
@@ -111,7 +115,7 @@ function NativeBuddies({native,active}) {
   const activeResort=native?.session?.match?.key||native?.session?.match?.name;
   const rooms=buddy.roster?.liveSessions||[];
   const room=rooms.find(item=>item.id===buddy.selectedGroup&&item.joined);
-  const canInvite=active&&resort&&resort===activeResort;
+  const canInvite=canInviteBuddies(resort,activeResort,room);
   const selfID=buddy.roster?.selfID;
   const participants=room?.participants||[];
   const sessionMembers=new Map(participants.map(person=>[person.id,person]));

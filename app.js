@@ -799,7 +799,7 @@ function MarshallResortMap({track=[],focused,native,active,onOwn,onBuddy}) {
     !visible&&!project&&showTrack&&h(MarshallMovementMap,{track,focused}));
 }
 
-function SessionRuns({day,native,active=false}) {
+function SessionRuns({day,native,active=false,buddyOnly=false}) {
   const [selected,setSelected]=React.useState(null);
   const [covered,setCovered]=React.useState(null);
   const [showStatus,setShowStatus]=React.useState(false);
@@ -821,8 +821,8 @@ function SessionRuns({day,native,active=false}) {
   const mph=value=>Number.isFinite(value)?value.toFixed(1)+' mph':'—';
   const headers=['Runs','Distance','Top Speed','Average Speed','Vertical','Time'];
   return h('section',{className:'sugar-demo'},
-    title(resort?.name||(day.movementMode?'Marshall Hills':day.match?.name)||'Ski Session',active?'In progress':historyDate(day)),
-    h(RunMetrics,metricsForSession(day)),
+    title(resort?.name||(day.movementMode?'Marshall Hills':day.match?.name)||'Ski Session',buddyOnly?'Buddy session':active?'In progress':historyDate(day)),
+    !buddyOnly&&h(RunMetrics,metricsForSession(day)),
     day.movementMode&&native?.marshall?.enabled!==false?h(MarshallResortMap,{track:day.track,focused:selected,native,active,
       onOwn:()=>setShowStatus(true),onBuddy:setFound}):
     hasPanorama&&covered!==false?h(SugarPanorama,{key:terrain?'generated':day.resort,terrain,terrainName:day.match?.name,resort:terrain?'generated':day.resort,segments,focusedSegments:focused,sourceId:day.id||day.resort,
@@ -835,7 +835,7 @@ function SessionRuns({day,native,active=false}) {
     fallback?h(MarshallMovementMap,{track:segments,focused,flat:true,label:'Recorded GPS route'}):null,
     active&&showStatus&&h(ActiveRunBuddies,{native,onClose:()=>setShowStatus(false)}),
     active&&found&&h(BuddyFoundPrompt,{member:found,buddy:native.buddy,onClose:()=>setFound(null)}),
-    entries.length?h('div',{className:'run-list sugar-run-list',role:'table','aria-label':'Run statistics'},
+    !buddyOnly&&(entries.length?h('div',{className:'run-list sugar-run-list',role:'table','aria-label':'Run statistics'},
       h('div',{className:'session-run-details run-grid-header',role:'row'},
         ...headers.map(label=>h('span',{key:label,role:'columnheader'},label))),
       ...entries.map((run,index)=>h('div',{className:'run sugar-run session-run-details',role:'row',key:index,
@@ -846,26 +846,36 @@ function SessionRuns({day,native,active=false}) {
         h('span',{role:'cell'},run.sec>0&&Number.isFinite(run.mi)?mph(run.mi*3600/run.sec):'—'),
         h('span',{role:'cell'},Number.isFinite(run.ft)?Math.round(run.ft).toLocaleString()+' ft':'—'),
         h('span',{role:'cell'},Number.isFinite(run.sec)?time(Math.floor(run.sec)):'—')))):
-      !day.movementMode&&h('p',{className:'empty'},active?'No completed runs yet.':'No GPS movement recorded.'));
+      !day.movementMode&&h('p',{className:'empty'},active?'No completed runs yet.':'No GPS movement recorded.')));
 
 }
 
-function LiveElapsed({startedAt}) {
-  const seconds=()=>Math.max(0,Math.floor((Date.now()-startedAt)/1000));
-  const [elapsed,setElapsed]=React.useState(seconds);
+function elapsedDisplay(seconds,sampleAt,paused,now=Date.now()) {
+  return Math.max(0,Math.floor(seconds+(paused||!Number.isFinite(sampleAt)?0:Math.max(0,now-sampleAt)/1000)));
+}
+function LiveElapsed({seconds,sampleAt,paused}) {
+  const [,refresh]=React.useReducer(value=>value+1,0);
   React.useEffect(()=>{
-    let timer;
-    const update=()=>{
-      clearTimeout(timer);
-      setElapsed(seconds());
-      const offset=(Date.now()-startedAt)%1000;
-      timer=setTimeout(update,1015-Math.max(0,offset));
-    };
-    update();
+    if(paused||!Number.isFinite(sampleAt))return;
+    const update=()=>refresh();
+    const timer=setInterval(update,250);
     document.addEventListener('visibilitychange',update);
-    return()=>{clearTimeout(timer);document.removeEventListener('visibilitychange',update)};
-  },[startedAt]);
-  return time(elapsed);
+    return()=>{clearInterval(timer);document.removeEventListener('visibilitychange',update)};
+  },[paused,sampleAt]);
+  return time(elapsedDisplay(seconds,sampleAt,paused));
+}
+
+function LiveSpeedGauge({speed,sampleAt,paused}) {
+  const [,refresh]=React.useReducer(value=>value+1,0);
+  React.useEffect(()=>{
+    if(paused||!Number.isFinite(sampleAt))return;
+    const remaining=15000-(Date.now()-sampleAt);
+    if(remaining<=0)return;
+    const timer=setTimeout(refresh,remaining+5);
+    return()=>clearTimeout(timer);
+  },[sampleAt,paused]);
+  const stale=Number.isFinite(sampleAt)&&Date.now()-sampleAt>15000;
+  return speedGauge(paused||stale?0:speed);
 }
 
 function SkiApp({profileId,changeProfile}){
@@ -905,7 +915,7 @@ function SkiApp({profileId,changeProfile}){
     const previous=current.current;
     if(nativeUI){
       if(action.type==='end'||action.type==='start'||(action.type==='set'&&action.key==='paused')){
-        window.slopeNative(action.type==='set'?'pause':action.type,undefined,action.type==='start'?{resumeId:action.resumeId,invitees:action.invitees,room:action.room}:undefined);
+        window.slopeNative(action.type==='set'?'pause':action.type,action.type==='set'?(action.value?'yes':'no'):undefined,action.type==='start'?{resumeId:action.resumeId,invitees:action.invitees,room:action.room}:undefined);
         // Open the saved detail only after the recorder confirms which session ended.
         const tab=action.type==='end'?null:action.tab;
         if(tab){
@@ -1054,7 +1064,7 @@ function SkiApp({profileId,changeProfile}){
   tile('Distance',x.mi.toFixed(2)+' mi','route'),
   tile('Vertical',Math.round(x.ft).toLocaleString()+' ft','session'),
   x.mode!=='live'&&!x.movementMode&&tile('Runs',x.runs.length,'route'),
-  tile('Elapsed',live&&Number.isFinite(x.startedAt)?h(LiveElapsed,{key:x.id,startedAt:x.startedAt}):time(x.sec),'clock'));
+  tile('Elapsed',live?h(LiveElapsed,{key:x.id,seconds:x.elapsedExact??x.sec,sampleAt:x.elapsedSampleAt,paused:s.paused}):time(x.sec),'clock'));
 const welcome=s.open&&!s.active&&s.tab==='Session';
 const savedDays=s.history.filter(day=>!native?.session?.id||day.id!==native.session.id);
 const historyDays=[...savedDays,...sampleSkiDays.filter(day=>['sugar','beech'].includes(day.resort)).map(day=>({...day,example:true}))];
@@ -1072,6 +1082,14 @@ if(s.tab==='Simulator')v=h('div',null,h('h2',null,'Developer Tools'),h('div',{cl
   v=h('div',null,b([icon('back'),'History'],()=>{setRunsHistory(true);set('tab','Runs');window.scrollTo(0,0)},'history-back'),
     day&&h(SessionRuns,{key:day.id||day.endedAt||'active',day,native,active}),
     nativeUI&&!active&&day?.id&&day.endedAt&&b('Delete session',()=>setDeleteDay(day),'delete-saved-session'));
+}else if(s.tab==='Runs'&&!s.active&&!runsHistory&&nativeUI&&native?.buddy?.selectedGroup&&
+         native?.startResort&&native.buddy.roster?.liveSessions?.some(room=>room.id===native.buddy.selectedGroup&&
+           room.joined&&room.resort===(native.startResort.key||native.startResort.name))){
+  const match=native.startResort;
+  const day={id:'buddy:'+native.buddy.selectedGroup,resort:match.key||match.name,match,runs:[],
+    movementMode:match.key==='marshall-hill'};
+  v=h('div',null,b([icon('back'),'History'],()=>{setRunsHistory(true);window.scrollTo(0,0)},'history-back'),
+    h(SessionRuns,{key:day.id,day,native,active:true,buddyOnly:true}));
 }else if(s.tab==='Runs'){
   const total=savedDays.filter(day=>day.mode!=='demo').reduce((a,x)=>({
     runs:a.runs+(x.runs?.length||0),mi:a.mi+(x.mi||0),ft:a.ft+(x.ft||0)
@@ -1129,9 +1147,9 @@ if(s.tab==='Simulator')v=h('div',null,h('h2',null,'Developer Tools'),h('div',{cl
 }else{
   v=h('div',null,
     h('div',{className:'status'},icon(s.owner==='Watch'?'watch':'phone'),
-      h('div',null,h('b',null,h('span',{className:'recording-dot','aria-hidden':true}),recordingDeviceLabel(s.owner,native)),
+      h('div',null,h('b',null,h('span',{className:'recording-dot'+(s.paused?' paused':''),'aria-hidden':true}),recordingDeviceLabel(s.owner,native)),
         h('small',null,s.paused?'Paused':nativeUI?(native?.status||'Waiting for GPS…'):s.connected||s.owner==='Phone'?'Simulated ski day in progress':'Watch disconnected · last snapshot'))),
-    speedGauge(d.speed),stats(d,nativeUI&&!native?.webPreview),
+    nativeUI?h(LiveSpeedGauge,{speed:d.speed,sampleAt:d.speedSampleAt,paused:s.paused}):speedGauge(s.paused?0:d.speed),stats(d,nativeUI&&!native?.webPreview),
     b('End Session',()=>send('end'),'hot full',s.owner==='Watch'&&!s.connected),
     b(s.paused?'Resume':'Pause',()=>set('paused',!s.paused),'full session-pause',s.owner==='Watch'&&!s.connected));
 }

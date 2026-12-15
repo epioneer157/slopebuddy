@@ -149,6 +149,7 @@ html:has(.welcome-shell) { background: var(--snow); }
 .status > svg { width: 28px; height: 28px; }
 .status small { display: block; margin: 3px 0 0 13px; color: #3b5570; font-size: .75rem; }
 .recording-dot { display: inline-block; width: 8px; height: 8px; margin-right: 6px; background: #148350; border-radius: 50%; }
+.recording-dot.paused { background:#da8b24; }
 .speed-gauge { position: relative; width: min(82%, 300px); margin: 20px auto 20px; }
 .speed-gauge > svg { width: 100%; height: auto; }
 .speed-reading {

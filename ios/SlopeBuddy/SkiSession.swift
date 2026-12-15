@@ -27,8 +27,9 @@ struct SkiRun: Codable, Identifiable {
     private(set) var topSpeed = 0.0
     private var segmentStarts: [Int]?
     private var high = -Double.greatestFiniteMagnitude
+    private var segmentVerticalBase: Double?
 
-    enum CodingKeys: String, CodingKey { case fixes, distance, vertical, topSpeed, high, segmentStarts }
+    enum CodingKeys: String, CodingKey { case fixes, distance, vertical, topSpeed, high, segmentStarts, segmentVerticalBase }
 
     var segments: [ArraySlice<SkiFix>] {
         let starts = [0] + (segmentStarts ?? [])
@@ -49,13 +50,16 @@ struct SkiRun: Codable, Identifiable {
         if startsSegment, !fixes.isEmpty {
             if segmentStarts == nil { segmentStarts = [] }
             segmentStarts?.append(fixes.count)
+            // A pause/GPS gap must never be counted as downhill vertical.
+            segmentVerticalBase = vertical
+            high = elevation
         } else if let last = fixes.last {
             let step = last.distance(to: fix)
             if step >= 3 { distance += step }
         }
         fixes.append(fix)
         high = max(high, elevation)
-        vertical = max(vertical, high - elevation)
+        vertical = max(vertical, (segmentVerticalBase ?? 0) + high - elevation)
         topSpeed = max(topSpeed, fix.speed)
     }
 }
@@ -75,10 +79,43 @@ struct SkiSession: Codable, Identifiable {
     private var startNewSegment: Bool?
     private(set) var movement: SkiRun?
     private var startsMovementSegment: Bool?
+    private struct RecordingClock: Codable {
+        var accumulated: TimeInterval
+        var activeSince: Date?
+    }
+    private var clock: RecordingClock?
 
     init(startedAt: Date = .now) {
         id = UUID()
         self.startedAt = startedAt
+        clock = RecordingClock(accumulated: 0, activeSince: startedAt)
+    }
+
+    // Optional clock keeps previously saved sessions readable. Wall time is used only
+    // for legacy recordings which did not store their pause intervals.
+    func elapsed(at date: Date = .now) -> TimeInterval {
+        let end = min(date, endedAt ?? date)
+        guard let clock else { return max(0, end.timeIntervalSince(startedAt)) }
+        return max(0, clock.accumulated + (clock.activeSince.map { max(0, end.timeIntervalSince($0)) } ?? 0))
+    }
+
+    var recordingPaused: Bool { clock != nil && clock?.activeSince == nil }
+
+    mutating func pauseRecording(at date: Date = .now) {
+        if !recordingPaused {
+            clock = RecordingClock(accumulated: elapsed(at: date), activeSince: nil)
+        }
+        pauseTracking()
+    }
+
+    mutating func resumeRecording(at date: Date = .now) {
+        // Freeze the completed interval before clearing the end date on a continued day.
+        if recordingPaused || endedAt != nil || clock == nil {
+            clock = RecordingClock(accumulated: elapsed(at: date), activeSince: date)
+            endedAt = nil
+            lastFix = nil
+            pauseTracking()
+        }
     }
 
     var visibleRuns: [SkiRun] { current.isRun ? runs + [current] : runs }
@@ -87,6 +124,9 @@ struct SkiSession: Codable, Identifiable {
     var bestSpeed: Double { movement?.topSpeed ?? visibleRuns.map(\.topSpeed).max() ?? 0 }
 
     mutating func record(_ fix: SkiFix) {
+        guard endedAt == nil, !recordingPaused,
+              fix.time >= (clock?.activeSince ?? startedAt),
+              fix.speed.isFinite, fix.speed >= 0 else { return }
         if resort?.key == "marshall-hill" {
             recordMovement(fix)
             return
@@ -117,6 +157,25 @@ struct SkiSession: Codable, Identifiable {
             return
         }
 
+        if startNewSegment == true {
+            // Re-establish downhill direction using only post-gap samples. Do not
+            // compare the new elevation or displacement against pre-pause points.
+            if earlierElevation - elevation >= 8, first.distance(to: fix) >= 18 {
+                var startsSegment = true
+                for sample in recent {
+                    current.append(sample, elevation: sample.elevation, startsSegment: startsSegment)
+                    startsSegment = false
+                }
+                startNewSegment = nil
+                low = fix
+                lowElevation = elevation
+            } else if elevation - earlierElevation >= 15, first.distance(to: fix) >= 25 {
+                finishRun()
+                recent = [fix]
+            }
+            return
+        }
+
         if let low, elevation - lowElevation >= 15, low.distance(to: fix) >= 25 {
             finishRun()
             recent = [fix]
@@ -140,6 +199,7 @@ struct SkiSession: Codable, Identifiable {
     private mutating func recordMovement(_ fix: SkiFix) {
         guard fix.time >= startedAt, fix.accuracy > 0, fix.accuracy <= 35,
               fix.speed.isFinite, fix.speed <= 50, fix.elevation.isFinite else { return }
+        if let lastFix, fix.time <= lastFix.time { return }
         var track = movement ?? SkiRun()
         var newSegment = startsMovementSegment == true
         if let previous = track.fixes.last {
@@ -148,8 +208,12 @@ struct SkiSession: Codable, Identifiable {
             newSegment = newSegment || elapsed > 45
             if !newSegment {
                 let distance = previous.distance(to: fix)
-                guard distance >= max(3, min(10, (previous.accuracy + fix.accuracy) * 0.3)),
-                      distance <= 50 * elapsed + previous.accuracy + fix.accuracy else { return }
+                guard distance <= 50 * elapsed + previous.accuracy + fix.accuracy else { return }
+                // Valid stationary fixes refresh the speedometer without adding GPS jitter.
+                if distance < max(3, min(10, (previous.accuracy + fix.accuracy) * 0.3)) {
+                    lastFix = fix
+                    return
+                }
             }
         }
         track.append(fix, elevation: fix.elevation, startsSegment: newSegment)
