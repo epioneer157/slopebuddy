@@ -1,4 +1,4 @@
-const PROTOTYPE_VERSION='0.8.2';
+const PROTOTYPE_VERSION='0.8.3';
 async function refreshPrototype(force){
  if(force&&!window.confirm('Clear downloaded app files and reload? Ski history and preferences will be kept.'))return;
  try{
@@ -600,7 +600,7 @@ function useTerrainModel(service,match){
   return ready?.id===id?ready.model:null;
 }
 
-function SugarPanorama({terrain=null,terrainName='',resort='sugar',segments=[],fix=null,buddies=[],revision=0,sourceId='',allowSample=false,example=false,historyPlayback=false,focusedSegments=null,buddiesControl=false,ownName='',ownStatus,onOwn,onBuddy,onTrackCoverage}) {
+function SugarPanorama({terrain=null,terrainName='',resort='sugar',segments=[],fix=null,buddies=[],revision=0,sourceId='',allowSample=false,example=false,historyPlayback=false,focusedSegments=null,buddiesControl=false,showBuddies=false,onBuddyVisibilityChange,ownName='',ownStatus,onOwn,onBuddy,onTrackCoverage}) {
   const mapName=(terrain?terrainName:resort==='beech'?'Beech Mountain':'Sugar Mountain')+' 3D map';
   const fileOrigin=location.protocol==='slopebuddy:';
   const targetOrigin=fileOrigin?'*':location.origin;
@@ -623,13 +623,14 @@ function SugarPanorama({terrain=null,terrainName='',resort='sugar',segments=[],f
     });
     frame.current.contentWindow.postMessage({type:'slope-session-map',reset:fresh,additions,
       location:fix?[fix.longitude,fix.latitude]:null,interactive:expanded,example,focusedSegments,
+      showBuddies:buddiesControl&&showBuddies,
       ownName,ownStatus,buddies:buddies.filter(person=>liveBuddyFix(person.location)).map(person=>({
         id:person.id,name:person.name,safety:person.safety,actionable:!!person.incident&&!person.foundBy,
         longitude:person.location?.longitude,latitude:person.location?.latitude}))},targetOrigin);
     sent.current={sourceId,counts:segments.map(segment=>segment.length),
       ends:segments.map(segment=>({...segment.at(-1),count:segment.length}))};
   }
-  React.useEffect(()=>sendMap(),[sourceId,segments,fix,buddies,revision,expanded,example,focusedSegments,ownName,ownStatus]);
+  React.useEffect(()=>sendMap(),[sourceId,segments,fix,buddies,revision,expanded,example,focusedSegments,ownName,ownStatus,buddiesControl,showBuddies]);
   function collapse() {
     setExpanded(false);
     requestAnimationFrame(()=>opener.current?.focus());
@@ -643,6 +644,8 @@ function SugarPanorama({terrain=null,terrainName='',resort='sugar',segments=[],f
       if(event.data?.type==='slope-map-track-coverage')onTrackCoverage?.(event.data.drawable);
       if(event.data?.type==='slope-map-close')collapse();
       if(event.data?.type==='slope-map-own')onOwn?.();
+      if(event.data?.type==='slope-map-buddies'&&buddiesControl&&typeof event.data.enabled==='boolean')
+        onBuddyVisibilityChange?.(event.data.enabled);
       if(event.data?.type==='slope-map-buddy'){
         const person=buddies.find(member=>member.id===event.data.id);
         if(person?.incident&&!person.foundBy)onBuddy?.(person);
@@ -654,10 +657,10 @@ function SugarPanorama({terrain=null,terrainName='',resort='sugar',segments=[],f
       window.removeEventListener('keydown',onKey);
       window.removeEventListener('message',onMessage);
     };
-  },[expanded,buddies,onOwn,onBuddy,onTrackCoverage]);
+  },[expanded,buddies,onOwn,onBuddy,onTrackCoverage,buddiesControl,onBuddyVisibilityChange]);
   return h('section',{className:'session-panorama'+(expanded?' panorama-expanded':''),
     'aria-label':mapName},
-    h('iframe',{ref:frame,src:'map-study/index.html?session=1&rev=17&resort='+resort+(allowSample?'&sample=1':'')+(historyPlayback?'&history=1':'')+(buddiesControl?'&buddies=1':''),title:mapName,
+    h('iframe',{ref:frame,src:'map-study/index.html?session=1&rev=18&resort='+resort+(allowSample?'&sample=1':'')+(historyPlayback?'&history=1':'')+(buddiesControl?'&buddies=1':''),title:mapName,
       onLoad:()=>{
         if(terrain)frame.current.contentWindow.postMessage({type:'terrain-data',model:terrain,name:terrainName},targetOrigin);
         sendMap(true);
@@ -755,9 +758,8 @@ function projectMarshallMap(alignment) {
   };
 }
 
-function MarshallResortMap({track=[],focused,native,active,onOwn,onBuddy}) {
+function MarshallResortMap({track=[],focused,native,active,showBuddies,onBuddyVisibilityChange,onOwn,onBuddy}) {
   const [showTrack,setShowTrack]=React.useState(false);
-  const [showBuddies,setShowBuddies]=React.useState(false);
   const project=projectMarshallMap(native?.marshall?.alignment);
   const last=track.at(-1)?.at(-1);
   const live=native?.location;
@@ -783,7 +785,7 @@ function MarshallResortMap({track=[],focused,native,active,onOwn,onBuddy}) {
     }):[];
   return h(React.Fragment,null,
     h(MapViewer,{label:'Marshall Hills trail map',rotatable:false,aspect:640/400,
-      controls:active&&h(MapBuddyToggle,{enabled:showBuddies,onClick:()=>setShowBuddies(value=>!value)})},
+      controls:active&&h(MapBuddyToggle,{enabled:showBuddies,onClick:()=>onBuddyVisibilityChange(!showBuddies)})},
       h('div',{className:'marshall-resort-map'},
         h('img',{src:'marshall-hills-map.webp',width:640,height:400,
           alt:'Marshall Hills trail map showing the house and driveway.'}),
@@ -798,7 +800,19 @@ function MarshallResortMap({track=[],focused,native,active,onOwn,onBuddy}) {
     !visible&&!project&&showTrack&&h(MarshallMovementMap,{track,focused}));
 }
 
+// A display preference only: never starts or stops GPS or live buddy sharing.
+const buddyMapVisibilityKey='slope.map.showBuddies';
+function useBuddyMapVisibility() {
+  const [showBuddies,setShowBuddies]=React.useState(()=>load(buddyMapVisibilityKey,false)===true);
+  const change=React.useCallback(enabled=>{
+    try{localStorage.setItem(buddyMapVisibilityKey,JSON.stringify(enabled===true))}catch{}
+    setShowBuddies(enabled===true);
+  },[]);
+  return [showBuddies,change];
+}
+
 function SessionRuns({day,native,active=false,buddyOnly=false}) {
+  const [showBuddies,onBuddyVisibilityChange]=useBuddyMapVisibility();
   const [selected,setSelected]=React.useState(null);
   const [covered,setCovered]=React.useState(null);
   const [showStatus,setShowStatus]=React.useState(false);
@@ -822,15 +836,15 @@ function SessionRuns({day,native,active=false,buddyOnly=false}) {
   return h('section',{className:'sugar-demo'},
     title(resort?.name||(day.movementMode?'Marshall Hills':day.match?.name)||'Ski Session',buddyOnly?'Buddy session':active?'In progress':historyDate(day)),
     !buddyOnly&&h(RunMetrics,metricsForSession(day)),
-    day.movementMode&&native?.marshall?.enabled!==false?h(MarshallResortMap,{track:day.track,focused:selected,native,active,
+    day.movementMode&&native?.marshall?.enabled!==false?h(MarshallResortMap,{track:day.track,focused:selected,native,active,showBuddies,onBuddyVisibilityChange,
       onOwn:()=>setShowStatus(true),onBuddy:setFound}):
     hasPanorama&&covered!==false?h(SugarPanorama,{key:terrain?'generated':day.resort,terrain,terrainName:day.match?.name,resort:terrain?'generated':day.resort,segments,focusedSegments:focused,sourceId:day.id||day.resort,
-      buddiesControl:active,onOwn:()=>setShowStatus(true),onBuddy:setFound,onTrackCoverage:setCovered,
+      buddiesControl:active,showBuddies,onBuddyVisibilityChange,onOwn:()=>setShowStatus(true),onBuddy:setFound,onTrackCoverage:setCovered,
       ownName:native?.profile?.name||native?.buddy?.roster?.name||'You',
       ownStatus:native?.buddy?.roster?.safety,
       fix:active&&native&&liveMapPeople(native).some(person=>person.own)?native.location:null,revision:native?.mapRevision,
       buddies:active&&native?.buddy?.selectedGroup?native.buddy.roster?.skiers||[]:[]}):
-    active&&native&&day.match?h(LiveTerrainRuns,{native,day,runs:entries,focusRun:selected,onOwn:()=>setShowStatus(true),onBuddy:setFound}):
+    active&&native&&day.match?h(LiveTerrainRuns,{native,day,runs:entries,focusRun:selected,showBuddies,onBuddyVisibilityChange,onOwn:()=>setShowStatus(true),onBuddy:setFound}):
     fallback?h(MarshallMovementMap,{track:segments,focused,flat:true,label:'Recorded GPS route'}):null,
     active&&showStatus&&h(ActiveRunBuddies,{native,onClose:()=>setShowStatus(false)}),
     active&&found&&h(BuddyFoundPrompt,{member:found,buddy:native.buddy,onClose:()=>setFound(null)}),

@@ -278,14 +278,14 @@ function BuddyCardPreview({person,selfID,online,buddy,room,photo,onClose,canDele
       h('button',{type:'button',className:'hot full',disabled:buddy.busy,
         onClick:()=>nativeCommand('buddyFound',person.id,{incident:person.incident})},'I found you. Help is on the way.')),
     !own&&canDelete&&(confirmDelete?h('div',{className:'buddy-delete-confirm'},
-      h('p',null,'Delete '+person.name+' from your buddies?'+(person.joined?' This will not end your current buddy session.':' You can invite them again later.')),
+      h('p',null,'Remove '+person.name+' from your buddies?'+(person.joined?' This will not end your current buddy session.':' You can invite them again later.')),
       h('div',{className:'buddy-picker-actions'},
         h('button',{type:'button',onClick:()=>setConfirmDelete(false)},'Cancel'),
         h('button',{type:'button',className:'buddy-delete-button',disabled:buddy.busy,onClick:()=>{
           nativeCommand('remove',person.id);
           onClose();
-        }},'Delete Buddy'))):
-      h('button',{type:'button',className:'buddy-delete-button full',disabled:buddy.busy,onClick:()=>setConfirmDelete(true)},'Delete Buddy')),
+        }},'Remove Friend'))):
+      h('button',{type:'button',className:'buddy-delete-button full',disabled:buddy.busy,onClick:()=>setConfirmDelete(true)},'Remove Friend')),
     buddy.error&&h('p',{role:'status'},buddy.error));
 }
 
@@ -357,14 +357,13 @@ function liveMapPeople(native) {
   ].filter(person=>Number.isFinite(person.location.latitude)&&Number.isFinite(person.location.longitude));
 }
 
-function LiveTerrainRuns({native,day,runs,focusRun,onOwn,onBuddy}) {
-  const [showBuddies,setShowBuddies]=React.useState(false);
+function LiveTerrainRuns({native,day,runs,focusRun,showBuddies,onBuddyVisibilityChange,onOwn,onBuddy}) {
   const people=liveMapPeople(native);
   const coordinate=people.find(person=>person.own)?.location;
   const features=[...runs.flatMap(run=>run.segments.flat()),...people.map(person=>person.location)];
   return h('figure',{className:'trail-map'},
     h(MapViewer,{label:'Terrain Map',rotatable:true,aspect:1.5,
-      controls:h(MapBuddyToggle,{enabled:showBuddies,onClick:()=>setShowBuddies(value=>!value)})},
+      controls:h(MapBuddyToggle,{enabled:showBuddies,onClick:()=>onBuddyVisibilityChange(!showBuddies)})},
       h(NativeTerrainImage,{match:day.match,coordinate,runs,features,focusRun,people:showBuddies?people:null,onOwn,onBuddy})),
     h(NativeTerrainCredit,{}));
 }

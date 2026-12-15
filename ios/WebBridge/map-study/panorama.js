@@ -275,10 +275,14 @@
   const buddiesControl=sugarSessionView&&query.get('buddies')==='1';
   buddyButton.hidden=!buddiesControl;
   buddyButton.disabled=!buddiesControl;
-  buddyButton.setAttribute('aria-pressed','false');
+  const syncBuddyButton=()=>buddyButton.setAttribute('aria-pressed',String(track.showBuddies));
+  syncBuddyButton();
+  window.addEventListener('slope-map-update',syncBuddyButton);
   buddyButton.addEventListener('click',()=>{
+    if(!buddiesControl)return;
     track.showBuddies=!track.showBuddies;
-    buddyButton.setAttribute('aria-pressed',String(track.showBuddies));
+    syncBuddyButton();
+    window.parent.postMessage({type:'slope-map-buddies',enabled:track.showBuddies},mapTargetOrigin);
     queueDraw();
   });
   function setInteractive(enabled){

@@ -46,6 +46,7 @@ class SugarSessionTrack {
     const receive = () => {
       for (const message of sugarSessionUpdates.splice(0)) {
         this.latest=message;
+        if(typeof message.showBuddies==='boolean')this.showBuddies=message.showBuddies;
         setInteractive(message.interactive);
         if(!this.localSample||message.additions.length)this.receive(message);
       }

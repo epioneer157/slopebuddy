@@ -31,13 +31,15 @@ function requireOK(result,label) {
   return result.data;
 }
 let build;
-for(let attempt=0;attempt<(watchInternal ? 60 : 18);attempt++){
+// App Store Connect may take longer than eight minutes to process a signed beta.
+const processingAttempts=watchInternal?180:18;
+for(let attempt=0;attempt<processingAttempts;attempt++){
   const query = new URLSearchParams({"filter[app]":app,"filter[version]":buildNumber,include:"buildBetaDetail"});
   const result=requireOK(await request("builds?"+query),"Read build");
   build=result.data[0];
   if(build?.attributes.processingState==="VALID")break;
   if(build && ["FAILED","INVALID"].includes(build.attributes.processingState))throw Error("Apple could not process the build");
-  if(attempt+1<(watchInternal ? 60 : 18))await wait(8000);
+  if(attempt+1<processingAttempts)await wait(8000);
 }
 if(build?.attributes.processingState!=="VALID")throw Error("Apple is still processing build "+buildNumber);
 if(process.argv.includes("--require-internal")){
