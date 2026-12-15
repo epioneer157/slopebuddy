@@ -91,7 +91,7 @@ async function assign(group) {
 await assign(fieldTest);
 console.log("Verified build "+buildNumber+" in SlopeBuddy Field Test.");
 const notes=requireOK(await request("builds/"+build.id+"/betaBuildLocalizations"),"Read test notes");
-const watchNotes="SlopeBuddy opens on Session. Start recording and check that speed and stats appear there. In Runs, open a current or saved session to see the map and run grid. Open a saved recording and tap Delete session to check the confirmation warning. Open Slope & Lift Names and toggle Lift lines on and off. Check that the preference survives reopening the app and changing resorts. Test the orange Buddies map button during a session, the Add buddies QR sheet, and photo selection in Profile.";
+const watchNotes="SlopeBuddy opens on Session. Start recording and check that speed and stats appear there. In Runs, open a current or saved session to see the map and run grid. Open a saved recording and tap Delete session to check the confirmation warning. Open Slope & Lift Names and select individual lifts. Verify each checkbox shows and hides its black line and name together, and that selections survive reopening the app. Test the orange Buddies map button during a session, the Add buddies QR sheet, and photo selection in Profile.";
 const whatToTest=(watchInternal||restrictedBuild) ? watchNotes : "In Buddies, add a friend with a one-time invitation, verify the saved group, and try live locations during a ski session.";
 if(!notes.data.some(entry=>entry.attributes.locale.toLowerCase()==="en-us")){
   requireOK(await request("betaBuildLocalizations",{data:{type:"betaBuildLocalizations",attributes:{locale:"en-US",whatsNew:whatToTest},relationships:{build:{data:{type:"builds",id:build.id}}}}}),"Set beta test notes");

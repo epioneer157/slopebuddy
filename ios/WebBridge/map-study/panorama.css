@@ -66,7 +66,7 @@ canvas { display: block; width: 100%; height: 100%; }
 .session-map main { padding: 0; }
 .session-map header,
 .session-map .credits,
-.session-map .key span:not(.session-key):not(.buddy-key) { display: none; }
+.session-map .key span:not(.session-key):not(.buddy-key):not(#lift-key) { display: none; }
 .session-map .map-panel {
   display: grid;
   grid-template-rows: minmax(0, 1fr) auto auto;
@@ -107,12 +107,12 @@ canvas { display: block; width: 100%; height: 100%; }
 }
 
 .trail-marker[data-category="lift"], .map-anchor[data-category="lift"] .trail-marker {
-  background:#7952a7; border-radius:3px; width:.78rem; height:.78rem; transform:translate(-50%,-50%);
+  background:#000; border-radius:3px; width:.78rem; height:.78rem; transform:translate(-50%,-50%);
 }
 .trail-marker[data-category="lift"]::after, .map-anchor[data-category="lift"] .trail-marker::after {
   content:""; position:absolute; inset:2px 2px 3px; border:1px solid white; border-top:0; border-radius:0 0 2px 2px;
 }
-.map-anchor[data-category="lift"] .map-label { color:#50317c; }
+.map-anchor[data-category="lift"] .map-label { color:#000; }
 .map-actions { position:absolute; z-index:4; top:8px; left:8px; display:flex; gap:5px; }
 .map-actions button {
   min-height:38px;
@@ -179,6 +179,5 @@ html.standalone-expanded { overflow:hidden; }
 /* Independent optional lift overlay stays beneath trail names, GPS tracks and buddies. */
 .app-lift-lines { position:absolute; inset:0; z-index:1; pointer-events:none; }
 .app-lift-lines[hidden], #lift-key[hidden] { display:none!important; }
-.key .lift-key { background:transparent; width:19px; height:0; border-top:2px dashed #304f65; border-radius:0; }
-#slope-list .lift-option { padding:9px 0 12px; margin-bottom:4px; border-bottom:1px solid #d5e4ec; font-weight:700; }
-#slope-list .lift-availability { color:#526b80; font-size:.8rem; margin:0 0 8px; }
+.key .lift-key { background:transparent; width:19px; height:0; border-top:2px dashed #000; border-radius:0; }
+

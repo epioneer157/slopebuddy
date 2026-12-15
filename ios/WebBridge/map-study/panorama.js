@@ -184,8 +184,13 @@
   // Use the same cached geographic lift paths as Map Studio; never infer missing lifts.
   const cachedLiftFeatures=window.slopeLiftFeatures?.(resortName,data.geography,generated?null:resort)||[];
   const priorLiftFeatures=generated?[]:window.slopeLiftData?.[resort]||[];
-  const liftFeatures=cachedLiftFeatures.length?cachedLiftFeatures:priorLiftFeatures;
-  const features=[...data.features,...(generated?liftFeatures:priorLiftFeatures)];
+  // Curated names/coordinates take precedence on the two hand-built maps.
+  // On other maps, give unnamed mapped lifts a stable descriptive list entry.
+  let unnamedLift=0;
+  const liftFeatures=(priorLiftFeatures.length?priorLiftFeatures:cachedLiftFeatures)
+    .filter(([,category,line])=>category==='lift'&&line?.length>1)
+    .map(([name,category,line])=>[name||'Unnamed lift '+(++unnamedLift),category,line]);
+  const features=[...data.features,...liftFeatures];
   for (const [name, category, original] of features) {
     if (!name||!original?.length) continue;
     const id=category==='lift'?'lift:'+name:name;
@@ -246,6 +251,7 @@
       if(checkbox.checked)selected.add(id);
       else selected.delete(id);
       try { localStorage.setItem(storedKey,JSON.stringify([...selected])); } catch {}
+      refreshLiftVisibility();
       queueDraw();
     });
     row.append(marker,name,checkbox);
@@ -279,33 +285,16 @@
   let yaw = 0, pitch = 34, zoom = 1, nextFrame = 0, lastSize = [0, 0], showingSample = false;
   let interactive=false;
   const pointers=new Map();
-  // Independent visibility shared across resort maps and retained across app restarts.
-  const liftVisibilityKey='slopebuddy-show-lift-lines';
-  const liftCheckbox=document.getElementById('show-map-lifts');
+  // Each checked lift owns its line and label; there is no separate global toggle.
   const liftCanvas=document.createElement('canvas');
   liftCanvas.className='app-lift-lines';
   liftCanvas.setAttribute('aria-hidden','true');
   map.append(liftCanvas);
-  let showLiftLines=false;
-  function readLiftPreference(){try{return localStorage.getItem(liftVisibilityKey)==='true'}catch{return showLiftLines}}
   function refreshLiftVisibility(){
-    liftCheckbox.disabled=!liftFeatures.length;
-    liftCheckbox.checked=showLiftLines;
-    liftCanvas.hidden=!showLiftLines||!liftFeatures.length;
-    document.getElementById('lift-availability').hidden=liftFeatures.length>0;
+    liftCanvas.hidden=!liftFeatures.some(([name])=>selected.has('lift:'+name));
     document.getElementById('lift-key').hidden=liftCanvas.hidden;
   }
-  showLiftLines=readLiftPreference();
   refreshLiftVisibility();
-  liftCheckbox.addEventListener('change',()=>{
-    showLiftLines=liftCheckbox.checked;
-    try{localStorage.setItem(liftVisibilityKey,String(showLiftLines))}catch{}
-    refreshLiftVisibility();
-    queueDraw();
-  });
-  window.addEventListener('storage',event=>{
-    if(event.key===liftVisibilityKey){showLiftLines=readLiftPreference();refreshLiftVisibility();queueDraw()}
-  });
   const baseYaw=generated?0:resort==='beech'?159:121;
   const sampleSegments=generated?[]:resort==='beech'?data.sample:sugarPreviewRun.segments;
   let fittedInitial=false, fittedTrack=false, animation=0, lastPulse=0;
@@ -382,6 +371,8 @@
       visible.push({label,px,py,angle:clamp(angle,-.78,.78)});
       taken.push({x:px-7,y:py-7,w:14,h:14});
     }
+    // Place selected lift names before other labels so their names have priority.
+    visible.sort((a,b)=>Number(b.label.category==='lift')-Number(a.label.category==='lift'));
     for(const {label,px,py,angle} of visible){
       const text=label.text;
       text.hidden=false;
@@ -419,7 +410,8 @@
     ctx.clearRect(0,0,w,h);
     const surface=(x,z)=>software?software.surfaceHeight(x,z):height(x,z);
     ctx.lineCap='round';ctx.lineJoin='round';
-    for(const [,,line] of liftFeatures){
+    for(const [name,,line] of liftFeatures){
+      if(!selected.has('lift:'+name))continue;
       ctx.beginPath();let active=false;
       for(let i=1;i<line.length;i++){
         const [ax,az]=line[i-1],[bx,bz]=line[i],steps=Math.max(1,Math.ceil(Math.hypot(bx-ax,bz-az)/20));
@@ -432,7 +424,7 @@
         }
       }
       ctx.setLineDash([6,4]);ctx.lineWidth=3.6;ctx.strokeStyle='#f7fbff';ctx.stroke();
-      ctx.lineWidth=1.8;ctx.strokeStyle='#304f65';ctx.stroke();
+      ctx.lineWidth=2;ctx.strokeStyle='#000';ctx.stroke();
     }
     ctx.setLineDash([]);
   }
