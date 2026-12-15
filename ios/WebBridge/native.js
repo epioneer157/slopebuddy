@@ -325,7 +325,7 @@ function ActiveRunBuddies({native,onClose}) {
 }
 
 function BuddyAlertIcon({severity}) {
-  return h('span',{className:'buddy-alert-icon '+severity,'aria-hidden':true},icon('alert'));
+  return h('span',{className:'buddy-alert-icon '+severity,'aria-hidden':true},h(SnowballMascot,{status:severity}));
 }
 
 function BuddySafetyAlert({buddy}) {

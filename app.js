@@ -58,15 +58,34 @@ function brand(onClick) {
     h('span',null,'Slope'),h('em',null,'Buddy'));
 }
 
-function SnowballMascot() {
-  return h('svg',{className:'snowball-mascot',viewBox:'0 0 52 52','aria-hidden':true},
+function SnowballMascot({status='ok'}={}) {
+  const hurt=status==='hurt',emergency=status==='emergency',distressed=hurt||emergency;
+  const ink='#153c60';
+  return h('svg',{className:'snowball-mascot'+(distressed?' '+status:''),viewBox:'0 0 52 52','aria-hidden':true},
     h('path',{d:'M26 6c6 0 10 2 13 7 6 3 8 8 7 14 1 5-3 11-8 14-5 5-13 6-19 3C11 43 5 37 6 30c-2-6 1-12 6-15 3-6 8-8 14-9z',
-      fill:'#d6efff',stroke:'#153c60',strokeWidth:2.4,strokeLinejoin:'round'}),
+      fill:'#d6efff',stroke:ink,strokeWidth:2.4,strokeLinejoin:'round'}),
     h('path',{d:'M26 8c6 0 10 3 12 7 5 2 7 7 5 12-1 7-8 12-16 12-9 0-16-5-18-12-1-5 2-9 5-11 2-5 6-7 12-8z',fill:'#fff'}),
-    h('circle',{cx:20,cy:25,r:2,fill:'#153c60'}),h('circle',{cx:32,cy:25,r:2,fill:'#153c60'}),
-    h('circle',{cx:16,cy:30,r:2.5,fill:'#ffc1ae'}),h('circle',{cx:36,cy:30,r:2.5,fill:'#ffc1ae'}),
-    h('path',{d:'M23 31q3 5 6 0M45 6v6m-3-3h6M3 39v5m-2-3h5',fill:'none',stroke:'#153c60',
-      strokeWidth:1.7,strokeLinecap:'round'}));
+    hurt&&h('g',null,
+      h('path',{d:'M11 15Q18 9 29 10Q39 11 43 18L43 22Q31 17 20 20L8 25L8 20Z',
+        fill:'#f8edda',stroke:'#997c58',strokeWidth:1.15,strokeLinejoin:'round'}),
+      h('path',{d:'M14 16L12 23M21 13L19 20M29 12L28 18M36 14L35 19',stroke:'#c6aa81',strokeWidth:1.05}),
+      h('rect',{x:22,y:13,width:11,height:6,rx:1.8,fill:'#fff8ef',stroke:'#c6aa81',strokeWidth:.7,transform:'rotate(5 27 16)'})),
+    emergency?h('g',null,
+      h('path',{d:'M15 23l6-3m8 0 6 3',stroke:ink,strokeWidth:1.85,strokeLinecap:'round'}),
+      h('ellipse',{cx:20,cy:27,rx:2.6,ry:3.3,fill:ink}),h('ellipse',{cx:32,cy:27,rx:2.6,ry:3.3,fill:ink}),
+      h('ellipse',{cx:26,cy:35,rx:3.5,ry:4.5,fill:ink})):
+    hurt?h('g',null,
+      h('path',{d:'M15.5 26q2.5-3 5-1m9-1q3-2 5.5 1',fill:'none',stroke:ink,strokeWidth:1.7,strokeLinecap:'round'}),
+      h('circle',{cx:20,cy:28,r:1.65,fill:ink}),h('circle',{cx:32,cy:28,r:1.65,fill:ink}),
+      h('path',{d:'M23 36q3-5 6 0',fill:'none',stroke:ink,strokeWidth:1.7,strokeLinecap:'round'})):
+    h('g',null,
+      h('circle',{cx:20,cy:25,r:2,fill:ink}),h('circle',{cx:32,cy:25,r:2,fill:ink}),
+      h('circle',{cx:16,cy:30,r:2.5,fill:'#ffc1ae'}),h('circle',{cx:36,cy:30,r:2.5,fill:'#ffc1ae'}),
+      h('path',{d:'M23 31q3 5 6 0M45 6v6m-3-3h6M3 39v5m-2-3h5',fill:'none',stroke:ink,
+        strokeWidth:1.7,strokeLinecap:'round'})),
+    distressed&&h('g',{'data-alert-badge':status,transform:emergency?'translate(29 0) scale(1.08)':'translate(34 33) scale(.79)'},
+      h('path',{d:'M10 2L20 19H0Z',fill:emergency?'#c31b2e':'#e77812',stroke:'#fff',strokeWidth:2,strokeLinejoin:'round'}),
+      h('path',{d:'M10 7v5m0 3v.1',stroke:'#fff',strokeWidth:2.4,strokeLinecap:'round'})));
 }
 
 function FeedbackCard({text,onClose}) {
