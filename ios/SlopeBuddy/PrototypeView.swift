@@ -280,10 +280,11 @@ struct PrototypeView: UIViewRepresentable {
                 if let room = UUID(uuidString: text) { connectLiveSession(room, invitees: nil) }
             case "sendSessionInvites":
                 let requested = body["invitees"] as? [String] ?? []
-                let nearby = Set(buddies.roster?.nearby ?? [])
+                // Location presence controls the Online indicator, not invitation eligibility.
+                let accepted = Set((buddies.roster?.members ?? []).filter { $0.status == "accepted" }.map(\.id))
                 let room = buddies.roster?.liveSessions?.first { $0.id == buddies.selectedGroup && $0.joined }
-                let pending = room?.participants?.filter { !$0.joined }.map(\.id) ?? []
-                let invitees = Array(Set(requested).intersection(nearby.union(pending))).sorted()
+                let joined = Set((room?.participants ?? []).filter { $0.joined }.map(\.id))
+                let invitees = Array(Set(requested).intersection(accepted).subtracting(joined)).sorted()
                 guard !invitees.isEmpty, let resort = recorder.startResort,
                       recorder.session == nil || recorder.session?.resort?.id == resort.id else { return }
                 if let activeRoom {

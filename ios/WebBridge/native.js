@@ -226,7 +226,7 @@ function NativeBuddies({native,active}) {
           onClick:()=>nativeCommand('acceptSessionInvite',item.id)},'Accept Invite'),
         h('button',{disabled:buddy.sessionBusy,onClick:()=>nativeCommand('removeSessionInvite',item.id,{id:buddy.roster.selfID})},'Decline')))),
     outsideSession.length?h('ul',{className:'buddy-group buddy-cards'},...outsideSession.map(member=>{
-      const here=nearby.has(member.id), participant=sessionMembers.get(member.id);
+      const participant=sessionMembers.get(member.id);
       const pending=!!participant&&!participant.joined;
       const retry=pending&&resendAt(participant)<=now;
       const working=sending?.id===member.id;
@@ -237,7 +237,7 @@ function NativeBuddies({native,active}) {
         h('div',{className:'buddy-card-actions'},
           (pending||member.status!=='accepted')&&h('strong',{className:'buddy-invited-label'},'Invited'),
           working&&h('span',{role:'status'},'Sending…'),
-          !working&&canInvite&&member.status==='accepted'&&((here&&!pending)||retry)&&
+          !working&&canInvite&&member.status==='accepted'&&(!pending||retry)&&
             h('button',{type:'button',className:'hot',disabled:!!sending||buddy.sessionBusy,
               onClick:()=>sendInvite(member,retry)},retry?'Re-Invite':'Invite')));
     })):empty&&h('section',{className:'buddy-empty-state'},
