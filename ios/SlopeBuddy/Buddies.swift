@@ -388,6 +388,9 @@ final class BuddyService: ObservableObject {
     }
 
     func remove(_ id: String) async {
+        guard !busy else { return }
+        busy = true
+        defer { busy = false }
         do {
             let result: Roster = try await request("remove", payload: Payload(id: id))
             apply(result)

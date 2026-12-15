@@ -155,8 +155,8 @@ html:has(.welcome-shell) { background: var(--snow); }
   position: absolute; inset: 55% 0 -8%; display: grid; place-items: center; align-content: center;
   line-height: .9; font-style: italic;
 }
-.speed-skier { position:absolute; left:50%; top:0; transform:translateX(-50%); width:48%; max-width:144px; height:auto; pointer-events:none; }
-@media (min-width: 700px) { .speed-skier { top:-4%; } }
+.speed-skier { position:absolute; left:50%; top:8px; transform:translateX(-50%); width:48%; max-width:144px; height:auto; pointer-events:none; }
+@media (min-width: 700px) { .speed-skier { top:2%; } }
 .speed-reading strong { font-size: clamp(42px, 13.5vw, 68px); letter-spacing: -.065em; }
 .speed-reading small { font-size: 1rem; margin-top: 4px; font-weight: 750; }
 .dark .hot { min-height: 51px; font-size: 1.15rem; }

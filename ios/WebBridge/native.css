@@ -312,7 +312,6 @@ html:has(.panorama-expanded) { overflow:hidden; }
 .buddy-card-status svg { width:16px; height:16px; }
 .buddy-card-preview { display:grid; justify-items:center; gap:12px; margin:10px 0; }
 .buddy-card-preview .buddy-avatar { width:154px; height:154px; flex-basis:154px; font-size:2rem; }
-.buddy-card-preview .buddy-resort-dot { width:22px; height:22px; top:1px; right:1px; }
 
 
 .buddy-preview-status { display:inline-flex; align-items:center; gap:8px; font-weight:750; }
@@ -325,3 +324,18 @@ html:has(.panorama-expanded) { overflow:hidden; }
 .native-buddies .buddy-group .buddy-card { min-height:76px; padding:12px 13px; }
 .native-buddies .buddy-card .buddy-avatar { width:48px; height:48px; flex-basis:48px; }
 .buddy-session-panel .buddy-session-member > .buddy-session-actions { display:flex; align-items:center; }
+
+/* The identity button covers the card; explicit session actions stay above it. */
+.native-buddies .buddy-card { position:relative; }
+.native-buddies .buddy-session-identity::after {
+  content:''; position:absolute; inset:0; border-radius:inherit; cursor:pointer;
+}
+.native-buddies .buddy-card-actions button,
+.native-buddies .buddy-session-actions button { position:relative; z-index:1; }
+.native-buddies .buddy-session-identity:focus-visible::after {
+  outline:2px solid var(--logo-orange); outline-offset:2px;
+}
+.buddy-delete-button {
+  background:transparent; color:#b71a2f; border:1px solid currentColor;
+}
+.buddy-delete-confirm { margin-top:12px; }

@@ -195,7 +195,7 @@ function NativeBuddies({native,active}) {
         const status=own?buddy.roster?.safety:person.safety;
         return h('li',{key:person.id||'self',className:'panel buddy-card buddy-session-member'},
           h('button',{type:'button',className:'buddy-session-identity',onClick:()=>setPreviewID(person.id||'self'),
-            'aria-label':'View '+person.name+'’s avatar'},
+            'aria-label':'View '+person.name+'’s avatar and status'},
             buddyBadge(person.name,image,person.id,person.atResort),h('b',null,person.name)),
           h(BuddyCardStatus,{status}),
           own&&h('div',{className:'buddy-session-actions'},
@@ -204,8 +204,10 @@ function NativeBuddies({native,active}) {
               onClick:()=>nativeCommand('leaveBuddySession',room.id)})));
       }))),
     previewID&&h(BuddyCardPreview,{person:sessionBuddies.find(person=>person.id===previewID)||
-      (previewID===selfID||previewID==='self'?{id:selfID,name}:outsideSession.find(person=>person.id===previewID)),
-      selfID,online:nearby,resort,buddy,room,
+      (previewID===selfID||previewID==='self'?{id:selfID,name}:members.find(person=>person.id===previewID)),
+      key:previewID,selfID,online:nearby,buddy,room,
+      pendingInvite:sessionMembers.has(previewID)&&!sessionMembers.get(previewID)?.joined,
+      canDelete:members.some(member=>member.id===previewID),
       photo:person=>person.id===selfID?native?.profile?.photo:
         person.joined&&(person.avatar||person.facebookPhoto)||avatar(members.find(member=>member.id===person.id)||person),
       onClose:()=>setPreviewID(null)}),
@@ -225,7 +227,7 @@ function NativeBuddies({native,active}) {
       const working=sending?.id===member.id;
       return h('li',{key:member.id,className:'panel buddy-card'},
         h('button',{type:'button',className:'buddy-session-identity',
-          'aria-label':'View '+member.name+'’s avatar',onClick:()=>setPreviewID(member.id)},
+          'aria-label':'View '+member.name+'’s avatar and status',onClick:()=>setPreviewID(member.id)},
           buddyBadge(member.name,avatar(member),member.id),h('b',null,member.name)),
         h('div',{className:'buddy-card-actions'},
           (pending||member.status!=='accepted')&&h('strong',{className:'buddy-invited-label'},'Invited'),
@@ -254,16 +256,17 @@ function BuddyCardStatus({status}) {
   return h('span',{className:'buddy-card-status '+status},icon('alert'),buddySafetyLabels[status]);
 }
 
-function BuddyCardPreview({person,selfID,online,resort,buddy,room,photo,onClose}) {
+function BuddyCardPreview({person,selfID,online,buddy,room,photo,onClose,canDelete,pendingInvite}) {
+  const [confirmDelete,setConfirmDelete]=React.useState(false);
   if(!person)return null;
   const own=person.id===selfID;
   const status=Object.hasOwn(buddySafetyLabels,person.safety)?person.safety:'ok';
   return h(BuddyMessageDialog,{title:person.name,onClose},
     h('div',{className:'buddy-card-preview'},
-      h('span',{className:'buddy-avatar-wrap'},h(BuddyAvatar,{name:person.name,photo:photo(person)}),
-        (own?!!resort:person.atResort||online.has(person.id))&&h('span',{className:'buddy-resort-dot',role:'img','aria-label':'Online'})),
-      !own&&person.joined&&h('p',{className:'buddy-preview-status '+status},
-        h('span',{'aria-hidden':true}),buddySafetyLabels[status])),
+      h(BuddyAvatar,{name:person.name,photo:photo(person)}),
+      !own&&h('p',{className:'buddy-preview-status '+(person.joined?status:'')},
+        person.joined&&status!=='ok'&&h('span',{'aria-hidden':true}),
+        person.joined?buddySafetyLabels[status]:(pendingInvite||person.status!=='accepted')?'Invited':online.has(person.id)?'Online':'Offline')),
     own&&h(BuddySafetyControls,{buddy,heading:false}),
     own&&room&&h('div',{className:'buddy-session-actions buddy-preview-actions'},
       h(BuddyVisibilityButton,{buddy}),
@@ -275,6 +278,15 @@ function BuddyCardPreview({person,selfID,online,resort,buddy,room,photo,onClose}
       h('p',{role:'status'},person.foundBy+' found '+person.name+'. Help is on the way.'):
       h('button',{type:'button',className:'hot full',disabled:buddy.busy,
         onClick:()=>nativeCommand('buddyFound',person.id,{incident:person.incident})},'I found you. Help is on the way.')),
+    !own&&canDelete&&(confirmDelete?h('div',{className:'buddy-delete-confirm'},
+      h('p',null,'Delete '+person.name+' from your buddies?'+(person.joined?' This will not end your current buddy session.':' You can invite them again later.')),
+      h('div',{className:'buddy-picker-actions'},
+        h('button',{type:'button',onClick:()=>setConfirmDelete(false)},'Cancel'),
+        h('button',{type:'button',className:'buddy-delete-button',disabled:buddy.busy,onClick:()=>{
+          nativeCommand('remove',person.id);
+          onClose();
+        }},'Delete Buddy'))):
+      h('button',{type:'button',className:'buddy-delete-button full',disabled:buddy.busy,onClick:()=>setConfirmDelete(true)},'Delete Buddy')),
     buddy.error&&h('p',{role:'status'},buddy.error));
 }
 
