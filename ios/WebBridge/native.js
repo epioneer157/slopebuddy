@@ -122,11 +122,13 @@ function NativeBuddies({native,active}) {
   const sessionMembers=new Map(participants.map(person=>[person.id,person]));
   const sessionBuddies=participants.filter(person=>person.joined).sort((left,right)=>
     Number(right.id===selfID)-Number(left.id===selfID)||left.name.localeCompare(right.name));
-  const members=[...(buddy.roster?.members||[])].sort((left,right)=>
+  // A generated QR is a one-time invitation token, not a buddy. Only show
+  // actual accepted friendships, including offline buddies and live-session invites.
+  const members=(buddy.roster?.members||[]).filter(member=>member.status==='accepted').sort((left,right)=>
     Number(sessionMembers.has(right.id))-Number(sessionMembers.has(left.id))||
     Number(nearby.has(right.id))-Number(nearby.has(left.id))||
-    Number(right.status==='accepted')-Number(left.status==='accepted')||left.name.localeCompare(right.name));
-  const accepted=members.filter(member=>member.status==='accepted');
+    left.name.localeCompare(right.name));
+  const accepted=members;
   const invitationCards=rooms.filter(item=>!item.joined).map(item=>{
     const name=item.inviter||item.host;
     const matches=members.filter(member=>member.name===name);
@@ -238,7 +240,7 @@ function NativeBuddies({native,active}) {
           'aria-label':'View '+member.name+'’s avatar and status',onClick:()=>setPreviewID(member.id)},
           buddyBadge(member.name,avatar(member),member.id),h('b',null,member.name)),
         h('div',{className:'buddy-card-actions'},
-          (pending||member.status!=='accepted')&&h('strong',{className:'buddy-invited-label'},'Invited'),
+          pending&&h('strong',{className:'buddy-invited-label'},'Invited'),
           working&&h('span',{role:'status'},'Sending…'),
           !working&&canInvite&&member.status==='accepted'&&(!pending||retry)&&
             h('button',{type:'button',className:'hot',disabled:!!sending||buddy.sessionBusy,
