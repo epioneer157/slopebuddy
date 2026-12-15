@@ -1,4 +1,4 @@
-const PROTOTYPE_VERSION='0.8.6';
+const PROTOTYPE_VERSION='0.8.7';
 async function refreshPrototype(force){
  if(force&&!window.confirm('Clear downloaded app files and reload? Ski history and preferences will be kept.'))return;
  try{
@@ -663,7 +663,7 @@ function SugarPanorama({terrain=null,terrainName='',resort='sugar',segments=[],f
   },[expanded,buddies,onOwn,onBuddy,onTrackCoverage,buddiesControl,onBuddyVisibilityChange]);
   return h('section',{className:'session-panorama'+(expanded?' panorama-expanded':''),
     'aria-label':mapName},
-    h('iframe',{ref:frame,src:'map-study/index.html?session=1&rev=18&resort='+resort+(allowSample?'&sample=1':'')+(historyPlayback?'&history=1':'')+(buddiesControl?'&buddies=1':''),title:mapName,
+    h('iframe',{ref:frame,src:'map-study/index.html?session=1&rev=19&resort='+resort+(allowSample?'&sample=1':'')+(historyPlayback?'&history=1':'')+(buddiesControl?'&buddies=1':''),title:mapName,
       onLoad:()=>{
         if(terrain)frame.current.contentWindow.postMessage({type:'terrain-data',model:terrain,name:terrainName},targetOrigin);
         sendMap(true);

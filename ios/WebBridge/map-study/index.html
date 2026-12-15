@@ -7,12 +7,13 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <link rel="apple-touch-icon" href="../icon.png">
   <title>Sugar Mountain 3D Map · SlopeBuddy</title>
-  <link rel="stylesheet" href="panorama.css?v=11">
+  <link rel="stylesheet" href="panorama.css?v=12">
   <script defer src="three-0.128.0.min.js"></script>
   <script defer src="software-panorama.js?v=12"></script>
   <script defer src="../sugar-sample.js?v=8"></script>
   <script defer src="session-track.js?v=13"></script>
-  <script defer src="panorama.js?v=13"></script>
+  <script defer src="lift-labels.js?v=1"></script>
+  <script defer src="panorama.js?v=14"></script>
 </head>
 <body>
   <main>
@@ -58,14 +59,19 @@
         <p id="instructions">Open full screen to move the map.</p>
         <div class="track-actions">
           <button id="sample-view" type="button" hidden>Show Sample Run</button>
-          <button id="slope-names" type="button">Slope Names</button>
+          <button id="slope-names" type="button">Slope &amp; Lift Names</button>
         </div>
       </div>
     </section>
     <dialog id="slope-list" aria-labelledby="slope-list-title">
-      <h2 id="slope-list-title">Sugar Mountain Slopes</h2>
-      <p>Choose which slope names appear on the map.</p>
-      <ul></ul>
+      <h2 id="slope-list-title">Sugar Mountain Slopes &amp; Lifts</h2>
+      <p>Choose which names appear on the map.</p>
+      <h3 id="slope-choices-title">Slopes</h3>
+      <ul id="slope-choices" aria-labelledby="slope-choices-title"></ul>
+      <section id="lift-choices-section">
+        <h3 id="lift-choices-title">Lifts</h3>
+        <ul id="lift-choices" aria-labelledby="lift-choices-title"></ul>
+      </section>
       <form method="dialog"><button>Done</button></form>
     </dialog>
     <p class="credits"><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a> ·

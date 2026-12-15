@@ -24,7 +24,7 @@
   const allowSample=!sugarSessionView||query.get('sample')==='1';
   document.title=resortName+' 3D Map · SlopeBuddy';
   document.querySelector('h1').textContent=resortName;
-  document.getElementById('slope-list-title').textContent=resortName+' Slopes';
+  document.getElementById('slope-list-title').textContent=resortName+' Slopes & Lifts';
   const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
   const degrees = Math.PI / 180;
   let renderer,data,texture;
@@ -181,8 +181,10 @@
   };
   const labelPoints = new Map();
   const lengths=new Map();
-  for (const [name, category, original] of data.features) {
-    if (!name||category==='lift') continue;
+  const features=[...data.features,...(generated?[]:window.slopeLiftData?.[resort]||[])];
+  for (const [name, category, original] of features) {
+    if (!name||!original?.length) continue;
+    const id=category==='lift'?'lift:'+name:name;
     let length = 0;
     const line = [original[0]];
     for (let i = 1; i < original.length; i++) {
@@ -195,10 +197,10 @@
         line.push([a[0] * (1 - t) + b[0] * t, a[1] * (1 - t) + b[1] * t]);
       }
     }
-    lengths.set(name,(lengths.get(name)||0)+length);
-    if ((labelPoints.get(name)?.length ?? -1) < length) {
+    lengths.set(id,(lengths.get(id)||0)+length);
+    if ((labelPoints.get(id)?.length ?? -1) < length) {
       const index=Math.round((line.length-1)*(markerFractions[name]??.5));
-      labelPoints.set(name,{name,category,length,point:line[index],
+      labelPoints.set(id,{id,name,category,length,point:line[index],
         direction:line[Math.min(line.length-1,index+5)]});
     }
   }
@@ -222,19 +224,23 @@
   const storedKey='slopebuddy-map-labels-'+resort;
   let selection;
   try { selection=JSON.parse(localStorage.getItem(storedKey)); } catch {}
-  const selected=new Set(Array.isArray(selection)?selection:ranked.slice(0,7));
-  const list=slopeList.querySelector('ul');
-  for(const name of [...ranked].sort((a,b)=>a.localeCompare(b))){
+  // Preserve existing slope selection and keep lifts opt-in to avoid cluttering the map.
+  const selected=new Set(Array.isArray(selection)?selection:ranked.filter(id=>labelPoints.get(id).category!=='lift').slice(0,7));
+  const slopeChoices=document.getElementById('slope-choices');
+  const liftChoices=document.getElementById('lift-choices');
+  for(const id of [...ranked].sort((a,b)=>labelPoints.get(a).name.localeCompare(labelPoints.get(b).name))){
+    const {name,category}=labelPoints.get(id);
+    const list=category==='lift'?liftChoices:slopeChoices;
     const item=document.createElement('li'),row=document.createElement('label');
     const marker=document.createElement('i'),checkbox=document.createElement('input');
     marker.className='trail-marker';
-    marker.dataset.category=labelPoints.get(name).category;
+    marker.dataset.category=category;
     marker.setAttribute('aria-hidden','true');
     checkbox.type='checkbox';
-    checkbox.checked=selected.has(name);
+    checkbox.checked=selected.has(id);
     checkbox.addEventListener('change',()=>{
-      if(checkbox.checked)selected.add(name);
-      else selected.delete(name);
+      if(checkbox.checked)selected.add(id);
+      else selected.delete(id);
       try { localStorage.setItem(storedKey,JSON.stringify([...selected])); } catch {}
       queueDraw();
     });
@@ -242,9 +248,10 @@
     item.append(row);
     list.append(item);
   }
+  document.getElementById('lift-choices-section').hidden=!liftChoices.children.length;
   document.getElementById('slope-names').addEventListener('click',()=>slopeList.showModal());
-  const labels=ranked.map(name=>{
-    const label=labelPoints.get(name);
+  const labels=ranked.map(id=>{
+    const label=labelPoints.get(id);
     const anchor=document.createElement('span');
     anchor.className='map-anchor';
     anchor.dataset.category=label.category;
@@ -252,7 +259,7 @@
     marker.className='trail-marker';
     const text=document.createElement('span');
     text.className='map-label';
-    text.textContent=name;
+    text.textContent=label.name;
     anchor.append(marker,text);
     labelLayer.append(anchor);
     return {...label,anchor,text};
@@ -323,7 +330,7 @@
     const visible=[];
     camera.getWorldDirection(viewDirection);
     for(const label of labels){
-      if(!selected.has(label.name)){label.anchor.hidden=true;continue;}
+      if(!selected.has(label.id)){label.anchor.hidden=true;continue;}
       const [x,z]=label.point;
       const y=displayHeight(x,z);
       const obstructed=[35,85,150,260,450].some(d=>
