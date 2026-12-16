@@ -183,9 +183,13 @@ private extension SkiFix {
 let fallbackPoints = [[-200.0, -100.0], [400.0, -100.0], [400.0, 500.0], [-200.0, 500.0]]
 let automatic = Resort.automaticFence(from: fallbackPoints, latitude: 40)!
 precondition(automatic.ring.count >= 8 && automatic.ring.count % 2 == 0)
-let localRing = stride(from: 0, to: automatic.ring.count, by: 2).map { i in
-    [automatic.ring[i] * 111_195 * cos(40.0 * .pi / 180) / 10_000,
-     automatic.ring[i+1] * 111_195 / 10_000]
+let fallbackEastScale: Double = 111_195.0 * cos(40.0 * Double.pi / 180.0)
+let fallbackNorthScale: Double = 111_195.0
+var localRing: [[Double]] = []
+for i in stride(from: 0, to: automatic.ring.count, by: 2) {
+    let x: Double = automatic.ring[i] * fallbackEastScale / 10_000.0
+    let y: Double = automatic.ring[i + 1] * fallbackNorthScale / 10_000.0
+    localRing.append([x, y])
 }
 precondition(localRing.map { $0[0] }.max()! >= 499.99)
 precondition(localRing.map { $0[0] }.min()! <= -299.99)
