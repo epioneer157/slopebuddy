@@ -42,7 +42,6 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         NSLocationWhenInUseUsageDescription: SlopeBuddy records your ski runs, identifies your resort, and shares your location with buddies when you choose to share.
         NSLocationAlwaysAndWhenInUseUsageDescription: Allow background location to record ski sessions and share your location with your buddies at the resort, even when the screen is locked.
-        NSCameraUsageDescription: SlopeBuddy uses the camera to scan buddy invitation QR codes.
         UIBackgroundModes: [location]
         UILaunchScreen: {}
         UIApplicationSupportsIndirectInputEvents: true

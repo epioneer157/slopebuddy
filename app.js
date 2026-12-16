@@ -30,6 +30,8 @@ const iconPaths = {
   user: 'M12 12a4 4 0 100-8 4 4 0 000 8zm-7 9v-2a5 5 0 015-5h4a5 5 0 015 5v2',
   buddies: 'M9 11a3 3 0 100-6 3 3 0 000 6zm-6 9v-2a4 4 0 014-4h4a4 4 0 014 4v2m1-15a3 3 0 010 6m2 3a4 4 0 013 4v2',
   plus: 'M12 5v14M5 12h14',
+  qr: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h3v3h-3zM21 14v3m-7 4h3m4-4v4',
+  share: 'M12 15V3m-4 4 4-4 4 4M7 10H4v11h16V10h-3',
   back: 'M15 5l-7 7 7 7',
   mountain: 'M2 20L9 8l4 6 4-10 5 16M7 12l2 2 2-2m4-3 2 2 2-2',
   flag: 'M5 22V3m0 1c5-4 8 4 14 0v10c-6 4-9-4-14 0',

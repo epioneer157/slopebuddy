@@ -56,40 +56,28 @@ function BuddyAvatar({name,photo}) {
 function AddBuddySheet({buddy,name,onClose}) {
   const dialog=React.useRef(null);
   const [kind,setKind]=React.useState(null);
-  const [code,setCode]=React.useState('');
   React.useLayoutEffect(()=>{dialog.current.showModal()},[]);
-  const hasName=!!name.trim();
+  const buddyDisabled=!name.trim()||buddy.busy||!buddy.configured;
   function choose(type) {
     setKind(type);
     nativeCommand(type==='install'?'storeQR':'inviteQR');
   }
-  function scan() {
-    onClose();
-    nativeCommand('scanBuddyQR');
-  }
-  function paste() {
-    onClose();
-    nativeCommand('join',code.trim(),{direct:true});
-  }
-  const title=kind==='invite'?'QR Invite':kind==='install'?'App Store Invite':'Add buddies';
+  const title=kind==='invite'?'Buddy Invite':kind==='install'?'App Invite':'Add buddies';
+  const inviteButton=(symbol,label,action,disabled)=>h('button',{
+    type:'button',className:'hot',disabled,'aria-label':(symbol==='qr'?'QR ':'Share ')+label,onClick:action
+  },icon(symbol),h('span',null,label));
   return h('dialog',{ref:dialog,className:'buddy-picker'+(kind?'':' buddy-add-sheet'),'aria-label':title,onClose},
     h(CloseButton,{label:'Close '+title,className:'buddy-picker-close',onClick:()=>dialog.current.close()}),
     h('h2',null,title),
-    !kind&&h(React.Fragment,null,
-      h('div',{className:'buddy-picker-actions'},
-        h('button',{type:'button',className:'hot',disabled:!hasName||buddy.busy||!buddy.configured,onClick:()=>choose('invite')},'QR Invite'),
-        h('button',{type:'button',className:'hot',onClick:()=>choose('install')},'App Store Invite')),
-      !hasName&&h('p',null,'Add your name in Profile to invite a buddy.'),
-      h('button',{type:'button',className:'full',disabled:!hasName||buddy.busy,onClick:scan},'Scan QR'),
-      h('label',{className:'buddy-native-field'},'Invite link or code',h('input',{value:code,onChange:e=>setCode(e.target.value)})),
-      h('button',{type:'button',className:'full',disabled:!hasName||!code.trim()||buddy.busy,onClick:paste},'Open invite')),
-    kind&&buddy.qrCode&&h(React.Fragment,null,
-      h('img',{className:'buddy-qr',src:'data:image/png;base64,'+buddy.qrCode,
-        alt:kind==='install'?'SlopeBuddy App Store QR code':'SlopeBuddy buddy invitation QR code'}),
-      h('p',null,kind==='install'?'Scan with Camera and tap the link to open SlopeBuddy in the App Store.':'Scan with Camera and tap the link to add each other as buddies in SlopeBuddy.'),
-      kind==='invite'&&h('button',{type:'button',className:'full',onClick:()=>nativeCommand('textInvite')},'Share invite')),
+    !kind&&h('div',{className:'buddy-invite-grid'},
+      inviteButton('qr','Buddy Invite',()=>choose('invite'),buddyDisabled),
+      inviteButton('qr','App Invite',()=>choose('install'),false),
+      inviteButton('share','Buddy Invite',()=>nativeCommand('inviteShare'),buddyDisabled),
+      inviteButton('share','App Invite',()=>nativeCommand('storeShare'),false)),
+    kind&&buddy.qrCode&&h('img',{className:'buddy-qr',src:'data:image/png;base64,'+buddy.qrCode,
+      alt:kind==='install'?'SlopeBuddy App Store QR code':'SlopeBuddy buddy invitation QR code'}),
     kind==='invite'&&!buddy.qrCode&&buddy.busy&&h('p',{role:'status'},'Preparing invitation…'),
-    (buddy.qrStatus||(kind!=='install'&&buddy.error))&&h('p',{role:'status'},buddy.qrStatus||buddy.error));
+    (buddy.qrStatus||(kind==='invite'&&buddy.error))&&h('p',{role:'status'},buddy.qrStatus||buddy.error));
 }
 
 function canInviteBuddies(resort,recordingResort,room) {
@@ -251,7 +239,7 @@ function NativeBuddies({native,active}) {
       h('img',{src:'buddy-empty.webp',alt:'A lonely skier resting his chin on his glove beside a snowy tree',width:817,height:900}),
       h('h2',null,'No buddies yet'),
       h('p',null,'Add a buddy to hit the slopes together.')),
-    buddy.pendingCode&&h('section',{className:'panel buddy-invitations'},h('h3',null,'Invitation'),
+    buddy.pendingCode&&(!buddy.joinOnOpen||!buddy.busy)&&h('section',{className:'panel buddy-invitations'},h('h3',null,'Invitation'),
       buddy.inviter?h(React.Fragment,null,h('p',null,buddy.inviter+' invited you to SlopeBuddy.'),
         h('button',{onClick:()=>nativeCommand('accept')},'Accept'),
         h('button',{onClick:()=>nativeCommand('decline')},'Decline')):

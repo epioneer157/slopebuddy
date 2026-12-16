@@ -1,9 +1,7 @@
 import CoreImage.CIFilterBuiltins
 import Combine
 import CoreLocation
-import MessageUI
 import PhotosUI
-import VisionKit
 import QuickLook
 import UniformTypeIdentifiers
 import SwiftUI
@@ -46,7 +44,7 @@ struct PrototypeView: UIViewRepresentable {
     }
 
     @MainActor
-    final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKURLSchemeHandler, MFMessageComposeViewControllerDelegate, UIDocumentPickerDelegate, QLPreviewControllerDataSource, PHPickerViewControllerDelegate, DataScannerViewControllerDelegate {
+    final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKURLSchemeHandler, UIDocumentPickerDelegate, QLPreviewControllerDataSource, PHPickerViewControllerDelegate {
         weak var webView: WKWebView?
         private let recorder: Recorder
         private let buddies = BuddyService()
@@ -62,6 +60,7 @@ struct PrototypeView: UIViewRepresentable {
         private var showingInvitation = false
         private var qrCode: String?
         private var qrRequestID = UUID()
+        private static let appStoreURL = URL(string: "https://apps.apple.com/app/id6846233511")!
         private var profileStatus = ""
         private var profileRevision = 0
         private var resortRequiredMessage: String?
@@ -423,12 +422,16 @@ struct PrototypeView: UIViewRepresentable {
             case "profilePickPhoto": chooseProfilePhoto()
             case "profileFacebook": chooseFacebookPhoto()
             case "profileHeadshots": showHeadshots()
-            case "scanBuddyQR": scanBuddyQR()
             case "storeQR":
                 qrRequestID = UUID()
                 qrCode = nil
                 qrStatus = ""
-                makeQR("https://apps.apple.com/app/id6846233511")
+                makeQR(Self.appStoreURL.absoluteString)
+            case "storeShare":
+                qrRequestID = UUID()
+                qrCode = nil
+                qrStatus = ""
+                shareInvitation(Self.appStoreURL, message: "Download SlopeBuddy")
             case "marshallImportModel": importMarshallModel()
             case "marshallViewModel": viewMarshallModel()
             case "end": recorder.end()
@@ -439,7 +442,7 @@ struct PrototypeView: UIViewRepresentable {
             case "retryMap": Task { await maps.load(.sugar) }
             case "choose":
                 if let resort = recorder.candidates.first(where: { $0.id == text }) { recorder.choose(resort) }
-            case "inviteQR":
+            case "inviteQR", "inviteShare":
                 guard !profileName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                     qrStatus = "Add your name in Profile first."
                     scheduleSnapshot()
@@ -454,8 +457,13 @@ struct PrototypeView: UIViewRepresentable {
                     guard qrRequestID == requestID else { return }
                     await buddies.invite(ownName: profileName, name: "New buddy", email: "")
                     guard qrRequestID == requestID else { return }
-                    if let url = buddies.inviteQRCodeURL { makeQR(url.absoluteString) }
-                    else { qrStatus = "Could not create the invitation. Try again." }
+                    if action == "inviteQR", let url = buddies.inviteQRCodeURL {
+                        makeQR(url.absoluteString)
+                    } else if action == "inviteShare", let url = buddies.inviteLink {
+                        shareInvitation(url, message: "Join my SlopeBuddy friends list")
+                    } else {
+                        qrStatus = "Could not create the invitation. Try again."
+                    }
                     scheduleSnapshot()
                 }
             case "join":
@@ -483,20 +491,6 @@ struct PrototypeView: UIViewRepresentable {
                     Task { await buddies.found(text, incident: incident) }
                 }
             case "buddyDismiss": Task { await buddies.dismissReceipt(text) }
-            case "copyInvite":
-                if let url = buddies.inviteLink { UIPasteboard.general.string = url.absoluteString }
-            case "textInvite": textInvite()
-            case "emailInvite":
-                if let url = buddies.inviteLink, let email = buddies.inviteEmail {
-                    var mail = URLComponents()
-                    mail.scheme = "mailto"
-                    mail.path = email
-                    mail.queryItems = [
-                        URLQueryItem(name:"subject", value:"Join my SlopeBuddy friends list"),
-                        URLQueryItem(name:"body", value:"Open this one-time SlopeBuddy invitation: " + url.absoluteString)
-                    ]
-                    if let mailURL = mail.url { UIApplication.shared.open(mailURL) }
-                }
             case "dismissQR":
                 qrRequestID = UUID()
                 qrCode = nil
@@ -842,30 +836,6 @@ struct PrototypeView: UIViewRepresentable {
             }
         }
 
-        private func scanBuddyQR() {
-            guard !profileName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                qrStatus = "Add your name in Profile first."
-                return
-            }
-            qrStatus = ""
-            guard let presenter = webView?.window?.rootViewController, presenter.presentedViewController == nil else { return }
-            guard DataScannerViewController.isSupported, DataScannerViewController.isAvailable else {
-                qrStatus = "Camera scanning is unavailable. Use Camera or paste the invitation link."
-                return
-            }
-            let scanner = DataScannerViewController(recognizedDataTypes: [.barcode(symbologies: [.qr])],
-                recognizesMultipleItems: false, isHighlightingEnabled: true)
-            scanner.delegate = self
-            presenter.present(scanner, animated: true) { try? scanner.startScanning() }
-        }
-
-        func dataScanner(_ dataScanner: DataScannerViewController, didTapOn item: RecognizedItem) {
-            guard case let .barcode(barcode) = item, let code = barcode.payloadStringValue else { return }
-            dataScanner.stopScanning()
-            dataScanner.dismiss(animated: true)
-            openBuddyInvite(code, direct: true)
-        }
-
         private func importMarshallModel() {
             guard let presenter = webView?.window?.rootViewController,
                   presenter.presentedViewController == nil,
@@ -908,23 +878,20 @@ struct PrototypeView: UIViewRepresentable {
             marshallModelURL as NSURL
         }
 
-        private func textInvite() {
-            guard let link = buddies.inviteLink, let presenter = webView?.window?.rootViewController,
-                  presenter.presentedViewController == nil else { return }
-            let message = "Join my SlopeBuddy friends list: " + link.absoluteString
-            if MFMessageComposeViewController.canSendText() {
-                let composer = MFMessageComposeViewController()
-                composer.body = message
-                composer.messageComposeDelegate = self
-                presenter.present(composer, animated: true)
-            } else {
-                let share = UIActivityViewController(activityItems: [message], applicationActivities: nil)
-                presenter.present(share, animated: true)
+        private func shareInvitation(_ url: URL, message: String) {
+            guard let presenter = webView?.window?.rootViewController,
+                  presenter.presentedViewController == nil else {
+                qrStatus = "Couldn’t open sharing. Try again."
+                return
             }
-        }
-
-        func messageComposeViewController(_ controller: MFMessageComposeViewController, didFinishWith result: MessageComposeResult) {
-            controller.dismiss(animated: true)
+            let share = UIActivityViewController(activityItems: [message, url], applicationActivities: nil)
+            if let popover = share.popoverPresentationController {
+                popover.sourceView = presenter.view
+                let bounds = presenter.view.bounds
+                popover.sourceRect = CGRect(x: bounds.midX, y: bounds.midY, width: 1, height: 1)
+                popover.permittedArrowDirections = []
+            }
+            presenter.present(share, animated: true)
         }
 
         func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
