@@ -33,9 +33,11 @@ jobs:
           node ../scripts/check-fallback-fence.mjs
       - name: Check shared approved map library
         run: cd .. && node scripts/check-shared-map-library.mjs
+      - name: Check Trap Door search interaction
+        run: cd .. && node scripts/check-trap-door.mjs
       - name: Check ski run detection
         run: |
-          swiftc SlopeBuddy/SkiSession.swift SlopeBuddy/Resort.swift WatchShared/WatchTransfer.swift Checks/main.swift -o "$RUNNER_TEMP/check-ski-runs"
+          swiftc -D SLOPEBUDDY_INTERNAL SlopeBuddy/SkiSession.swift SlopeBuddy/Resort.swift WatchShared/WatchTransfer.swift Checks/main.swift -o "$RUNNER_TEMP/check-ski-runs"
           "$RUNNER_TEMP/check-ski-runs"
       - name: Compile simulator app
         run: xcodebuild -project SlopeBuddy.xcodeproj -scheme SlopeBuddy -configuration Debug -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO SWIFT_ACTIVE_COMPILATION_CONDITIONS=SLOPEBUDDY_INTERNAL build

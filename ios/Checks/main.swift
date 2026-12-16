@@ -199,3 +199,16 @@ precondition(localRing.allSatisfy { hypot($0[0], $0[1]) <= automatic.radius + 0.
 precondition(Resort.automaticFence(from: [[0,0],[1,1],[2,2]], latitude: 40) == nil)
 precondition(Resort.automaticFence(from: [[0,0],[100_000,1],[2,2]], latitude: 40) == nil)
 print("Verified automatic session-fence clearance, geographic scaling and invalid geometry rejection.")
+
+#if SLOPEBUDDY_INTERNAL
+let trapCatalog = try Data(contentsOf: URL(fileURLWithPath: "../resort-catalog.json"))
+let bigSkyResults = Resort.trapDoorSearch("big sky", catalogData: trapCatalog)
+precondition(bigSkyResults.contains { $0.name == "Big Sky Resort" }, "Trap Door must find Big Sky without a network")
+precondition(Resort.trapDoorSearch("yellowstone club", catalogData: trapCatalog).contains { $0.name == "Yellowstone Club" })
+precondition(Resort.trapDoorSearch("ober", catalogData: trapCatalog).contains { $0.name == "Ober Mountain" })
+let crystals = Resort.trapDoorSearch("crystal mountain", catalogData: trapCatalog).filter { $0.name == "Crystal Mountain" }
+precondition(Set(crystals.map(\.index)).count >= 2, "Keep same-name resorts distinct")
+precondition(Resort.trapDoorSearch("zzznosuchresortzzz", catalogData: trapCatalog).isEmpty)
+precondition(Resort.trapDoorSearch("", catalogData: trapCatalog).count == 40)
+print("Verified native offline Trap Door search, duplicate names, no matches and initial suggestions.")
+#endif

@@ -242,6 +242,49 @@ struct Resort: Codable, Identifiable, Equatable {
         return decodeLibrary(data)
     }()
     #if SLOPEBUDDY_INTERNAL
+    struct TrapDoorResult: Encodable {
+        let index: Int
+        let name: String
+        let detail: String
+        let approved: Bool
+    }
+
+    // Query the native catalog directly. Neither WKWebView fetch nor a network
+    // connection is required. Use the original catalog order for virtualEntry.
+    static func trapDoorSearch(_ query: String, catalogData: Data? = nil, manifestData: Data? = nil) -> [TrapDoorResult] {
+        let source = catalogData.flatMap { try? JSONDecoder().decode(Catalog.self, from: $0) } ?? catalog
+        let manifest = (manifestData ?? libraryManifestData).flatMap { try? JSONDecoder().decode(MapManifest.self, from: $0) }
+        let approvedByID = Dictionary(grouping: manifest?.maps ?? [], by: \.appId)
+        func normalize(_ text: String) -> String {
+            text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+        }
+        let words = normalize(query).split(whereSeparator: \.isWhitespace).map(String.init)
+        let matches = (source?.areas ?? []).enumerated().compactMap { index, area -> TrapDoorResult? in
+            let r = area.resort
+            guard !r.name.isEmpty, r.id != "marshall-hill", r.name != "Marshall Hills" else { return nil }
+            let entry = (approvedByID[r.id] ?? []).filter {
+                hypot($0.area.resort.latitude-r.latitude, $0.area.resort.longitude-r.longitude) < 0.15
+            }.min {
+                hypot($0.area.resort.latitude-r.latitude, $0.area.resort.longitude-r.longitude) <
+                hypot($1.area.resort.latitude-r.latitude, $1.area.resort.longitude-r.longitude)
+            }
+            let region = entry?.id.split(separator: "-").first.map(String.init)
+            let detail = region?.count == 2 ? region!.uppercased() :
+                String(format: "%.2f, %.2f", locale: Locale(identifier: "en_US_POSIX"), r.latitude, r.longitude)
+            let searchable = normalize(r.name + " " + detail)
+            guard words.allSatisfy({ searchable.contains($0) }) else { return nil }
+            return TrapDoorResult(index: index, name: r.name, detail: detail, approved: entry != nil)
+        }
+        let prefix = words.joined(separator: " ")
+        return Array(matches.sorted {
+            let lhs = normalize($0.name), rhs = normalize($1.name)
+            if !prefix.isEmpty && lhs.hasPrefix(prefix) != rhs.hasPrefix(prefix) { return lhs.hasPrefix(prefix) }
+            if $0.approved != $1.approved { return $0.approved }
+            if lhs != rhs { return lhs < rhs }
+            return $0.index < $1.index
+        }.prefix(40))
+    }
+
     // Catalog order is identical to the offline Web resource, including duplicate names.
     static func virtualEntry(at index: Int) -> (Resort, SkiFix)? {
         guard areas.indices.contains(index) else { return nil }

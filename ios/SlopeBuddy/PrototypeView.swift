@@ -264,6 +264,14 @@ struct PrototypeView: UIViewRepresentable {
                 activate(UIApplication.shared.applicationState == .active)
                 pushSnapshot()
             #if SLOPEBUDDY_INTERNAL
+            case "trapDoorSearch":
+                // Return only a compact result list over the existing native bridge.
+                guard let request = body["request"] as? Int else { return }
+                let results = Resort.trapDoorSearch(String(text.prefix(200)))
+                if let data = try? JSONEncoder().encode(results), let json = String(data: data, encoding: .utf8) {
+                    webView?.evaluateJavaScript("window.SlopeInternal?.receiveSearch(\(request), \(json))")
+                }
+                return
             case "trapDoorSelect":
                 if let index = Int(text), !sharing, !connectingRoom, recorder.enterVirtualResort(index: index) {
                     buddies.stopSharing()
