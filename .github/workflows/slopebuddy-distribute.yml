@@ -6,20 +6,49 @@ on:
         description: Build number already uploaded to App Store Connect
         required: true
         type: string
+  push:
+    branches: [main]
+    paths: [".github/workflows/slopebuddy-distribute.yml"]
 permissions:
   contents: read
 jobs:
   distribute:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[redistribute:')
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Assign build to SlopeBuddy groups
+      - name: Assign existing build to SlopeBuddy groups with retry
         env:
           BUILD_NUMBER: ${{ inputs.build }}
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
-        run: node ios/distribute-beta.mjs "$BUILD_NUMBER"
+        run: |
+          set -euo pipefail
+          flags=()
+          if [[ -z "$BUILD_NUMBER" ]]; then
+            marker='\[redistribute:([0-9]+)\]'
+            if [[ "$COMMIT_MESSAGE" =~ $marker ]]; then
+              BUILD_NUMBER="${BASH_REMATCH[1]}"
+              # Push-triggered recovery is explicitly limited to internal beta builds.
+              flags=(--watch-internal --require-internal)
+            else
+              echo "No valid existing build number specified." >&2
+              exit 1
+            fi
+          fi
+          [[ "$BUILD_NUMBER" =~ ^[0-9]+$ ]]
+          for attempt in 1 2 3 4 5; do
+            if node ios/distribute-beta.mjs "$BUILD_NUMBER" "${flags[@]}"; then
+              echo "Verified distribution for existing build $BUILD_NUMBER."
+              exit 0
+            fi
+            if [[ "$attempt" == 5 ]]; then exit 1; fi
+            echo "Distribution verification failed on attempt $attempt; retrying without uploading again."
+            sleep "$((attempt * 15))"
+          done
