@@ -122,7 +122,7 @@ final class HeadshotStore: ObservableObject {
             switch try await product.purchase(options: [.appAccountToken(account)]) {
             case .success(let result):
                 guard case .verified = result else {
-                    status = "Apple couldn’t verify this purchase."
+                    status = "Apple couldn’t verify your purchase. Try again."
                     return
                 }
                 await deliver(result)
@@ -132,10 +132,10 @@ final class HeadshotStore: ObservableObject {
             case .userCancelled:
                 break
             @unknown default:
-                status = "Apple couldn’t complete this purchase."
+                status = "Couldn’t complete your purchase. Try again."
             }
         } catch {
-            status = "Couldn’t start the purchase. Try again."
+            status = "Couldn’t complete your purchase. Try again."
         }
     }
 
@@ -184,7 +184,7 @@ final class HeadshotStore: ObservableObject {
         }
         if case .some(.verified(let app)) = try? await AppTransaction.shared,
            app.environment == .sandbox, !sandboxAvailable {
-            status = "Headshot purchases are unavailable in this test build."
+            status = "Headshot purchases are currently unavailable."
             return
         }
         let products = try? await Product.products(for: [Self.productID])
@@ -249,23 +249,17 @@ final class HeadshotStore: ObservableObject {
             }
             deliveryRevision += 1
         } catch let error as HeadshotServiceError where error.status == 422 {
-            status = "Choose a selfie to finish this purchase."
+            status = "Choose a selfie to finish your saved purchase."
         } catch let error as HeadshotServiceError where error.status == 409 {
             status = "Your headshots are still being created. Check again in a moment."
         } catch let error as HeadshotServiceError {
             if error.reason?.hasPrefix("apple_") == true {
-                status = "Apple couldn’t verify the saved purchase. Retry with Finish purchase. If it fails again, contact support with code \(error.reason ?? "apple")."
-            } else if error.reason == "image_billing" {
-                status = "The image service is out of credits. Your purchase is saved for a retry."
-            } else if error.reason == "image_timeout" {
-                status = "The image service took too long. Your purchase is saved. Tap Finish purchase to retry."
-            } else if let reason = error.reason, reason.hasPrefix("image_") {
-                status = "The image service couldn’t create the pack. Your purchase is saved. Support code: \(reason)."
+                status = "Apple couldn’t verify your purchase. Tap Finish purchase to retry. If it fails again, contact support."
             } else {
-                status = "Your purchase is saved. Try again to finish creating your headshots."
+                status = "Your purchase is saved. Tap Finish purchase to retry later."
             }
         } catch {
-            status = "Your purchase is saved. Try again to finish creating your headshots."
+            status = "Your purchase is saved. Tap Finish purchase to retry later."
         }
     }
 }
@@ -337,22 +331,43 @@ struct HeadshotEditor: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() }.tint(Self.ink) }
             }
-            .alert("Delete avatar?", isPresented: $confirmDeletion, presenting: pendingDeletion) { target in
-                Button("Cancel", role: .cancel) { pendingDeletion = nil }
-                Button("Delete", role: .destructive) {
-                    pendingDeletion = nil
-                    Task { await deleteAvatar(target) }
-                }
-            } message: { target in
-                Text(target.isPurchased ? "You purchased this avatar. Deleting it is permanent. Are you sure?" :
-                    "This removes the original photo from SlopeBuddy. Are you sure?")
-            }
+            .disabled(confirmDeletion)
             .task { await store.open(name: name) }
             .onChange(of: picker) { _, item in
                 guard let item else { return }
                 Task {
                     await store.prepareSelfie(item)
                     picker = nil
+                }
+            }
+        }
+        .overlay {
+            if confirmDeletion, let target = pendingDeletion {
+                ZStack {
+                    Color.black.opacity(0.40).ignoresSafeArea()
+                    VStack(alignment: .leading, spacing: 16) {
+                        HStack(spacing: 10) {
+                            NotificationSnowball(size: 52)
+                            Text("Delete avatar?").font(.title2.bold())
+                        }
+                        Text(target.isPurchased ? "You purchased this avatar. Deleting it is permanent. Are you sure?" :
+                            "This removes the original photo from SlopeBuddy. Are you sure?")
+                        HStack {
+                            Button("Cancel") { pendingDeletion = nil; confirmDeletion = false }
+                                .buttonStyle(HeadshotButtonStyle(primary: false))
+                            Button("Delete", role: .destructive) {
+                                pendingDeletion = nil
+                                confirmDeletion = false
+                                Task { await deleteAvatar(target) }
+                            }
+                            .buttonStyle(HeadshotButtonStyle(primary: true))
+                        }
+                    }
+                    .padding(22)
+                    .frame(maxWidth: 420)
+                    .background(.white, in: RoundedRectangle(cornerRadius: 18))
+                    .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Self.ink, lineWidth: 2))
+                    .padding(16)
                 }
             }
         }
@@ -523,26 +538,22 @@ struct HeadshotEditor: View {
     }
 }
 
+private struct NotificationSnowball: View {
+    let size: CGFloat
+    var body: some View {
+        Image("NotificationSnowball")
+            .resizable().scaledToFit()
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
+    }
+}
+
 private struct HeadshotToast: View {
     let message: String
 
     var body: some View {
         HStack(spacing: 10) {
-            ZStack {
-                Circle().fill(LinearGradient(colors: [.white, Color(red: 0.83, green: 0.94, blue: 1)],
-                                             startPoint: .top, endPoint: .bottom))
-                Circle().strokeBorder(Color(red: 0.08, green: 0.24, blue: 0.38), lineWidth: 1.5)
-                VStack(spacing: 1) {
-                    HStack(spacing: 5) {
-                        Circle().frame(width: 3, height: 3)
-                        Circle().frame(width: 3, height: 3)
-                    }
-                    Text("◡").font(.system(size: 10, weight: .bold))
-                }
-                .foregroundStyle(Color(red: 0.08, green: 0.24, blue: 0.38))
-            }
-            .frame(width: 28, height: 28)
-            .accessibilityHidden(true)
+            NotificationSnowball(size: 36)
             Text(message).font(.footnote.weight(.semibold))
                 .foregroundStyle(Color(red: 0.09, green: 0.16, blue: 0.27))
                 .frame(maxWidth: .infinity, alignment: .leading)

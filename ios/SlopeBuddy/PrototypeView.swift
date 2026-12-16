@@ -62,6 +62,9 @@ struct PrototypeView: UIViewRepresentable {
         private var showingInvitation = false
         private var qrCode: String?
         private var profileStatus = ""
+        private var profileRevision = 0
+        private var resortRequiredMessage: String?
+        private var marshallSetup = false
         private var appNotice = ""
         private var qrStatus = ""
         private let photoURL = URL.applicationSupportDirectory.appending(path: "SlopeBuddy-Profile.jpg")
@@ -235,9 +238,11 @@ struct PrototypeView: UIViewRepresentable {
                 history: recorder.history.map(Day.init),
                 historyStatus: recorder.historyStatus,
                 notice: appNotice,
+                resortRequiredMessage: resortRequiredMessage,
+                marshallSetup: marshallSetup,
                 continuableSession: recorder.continuableSession.map(Day.init),
                 startResort: recorder.startResort,
-                profile: NativeProfileData(name: profileName, photo: localPhoto, facebookPhoto: facebookPhoto, status: profileStatus,
+                profile: NativeProfileData(name: profileName, photo: localPhoto, facebookPhoto: facebookPhoto, status: profileStatus, revision: profileRevision,
                                            silenceInvitesOffSlopes: silenceInvitesOffSlopes),
                 marshall: MarshallTest(enabled: recorder.marshallEnabled, pin: recorder.marshallPin, watching: recorder.marshallWatching,
                     detected: recorder.marshallDetected, status: recorder.marshallStatus, alignment: recorder.marshallAlignment,
@@ -323,6 +328,15 @@ struct PrototypeView: UIViewRepresentable {
                 openSessionOnResume = true
             #endif
             case "checkStartResort": showResortRequired()
+            case "dismissResortRequired":
+                resortRequiredMessage = nil
+                if text == "check" { recorder.locate() }
+            case "marshallSetupAction":
+                guard recorder.marshallEnabled, recorder.session == nil else { return }
+                marshallSetup = false
+                if text == "pin", recorder.marshallPin == nil { recorder.useCurrentLocationForMarshall() }
+                if text == "entrance", recorder.marshallPin != nil { captureMarshallLandmark(.entrance) }
+                if text == "house", recorder.marshallPin != nil { captureMarshallLandmark(.house) }
             case "start":
                 let id = (body["resumeId"] as? String).flatMap(UUID.init(uuidString:))
                 let room = (body["room"] as? String).flatMap(UUID.init(uuidString:))
@@ -475,14 +489,10 @@ struct PrototypeView: UIViewRepresentable {
         }
 
         private func showResortRequired() {
-            guard let presenter = webView?.window?.rootViewController, presenter.presentedViewController == nil else { return }
-            let message = recorder.authorization == .denied || recorder.authorization == .restricted
+            resortRequiredMessage = recorder.authorization == .denied || recorder.authorization == .restricted
                 ? "Allow Location in Settings so SlopeBuddy can verify the resort."
                 : "Move inside a ski resort and get a fresh GPS fix before starting a session."
-            let alert = UIAlertController(title: "Ski resort required", message: message, preferredStyle: .alert)
-            alert.addAction(UIAlertAction(title: "OK", style: .cancel))
-            alert.addAction(UIAlertAction(title: "Check location", style: .default) { [weak self] _ in self?.recorder.locate() })
-            presenter.present(alert, animated: true)
+            scheduleSnapshot()
         }
 
         private func connectLiveSession(_ room: UUID, invitees: [String]?, openBuddies: Bool = false,
@@ -597,7 +607,7 @@ struct PrototypeView: UIViewRepresentable {
             if useFacebook, FileManager.default.fileExists(atPath: photoURL.path) {
                 do { try FileManager.default.removeItem(at: photoURL) }
                 catch {
-                    profileStatus = "Could not replace your profile photo."
+                    profileStatus = "Couldn’t save your profile photo. Try again."
                     return
                 }
                 localPhoto = nil
@@ -611,21 +621,27 @@ struct PrototypeView: UIViewRepresentable {
 
         private func syncProfile() {
             let name = profileName, facebook = facebookPhoto, avatar = sharedAvatar
+            profileRevision += 1
+            let revision = profileRevision
             guard !name.isEmpty else {
                 profileStatus = "Photo saved. Add your name and save your profile to share it with buddies."
+                scheduleSnapshot()
                 return
             }
             let previous = profileUpdate
-            profileStatus = "Saved on this iPhone."
+            profileStatus = ""
             profileUpdate = Task { [weak self] in
                 await previous?.value
                 guard let self else { return }
+                let message: String
                 do {
                     try await buddies.saveProfile(name: name, facebookPhoto: facebook, avatar: avatar)
-                    if buddies.configured { profileStatus = "Profile saved." }
+                    message = "Profile saved."
                 } catch {
-                    profileStatus = "Saved on this iPhone. The buddy profile couldn’t be updated yet."
+                    message = "Profile saved on this iPhone. Couldn’t sync with buddies yet."
                 }
+                guard profileRevision == revision else { return }
+                profileStatus = message
                 scheduleSnapshot()
             }
         }
@@ -639,28 +655,10 @@ struct PrototypeView: UIViewRepresentable {
         }
 
         private func configureLocalResort() {
-            guard recorder.marshallEnabled, recorder.session == nil, let presenter = webView?.window?.rootViewController,
-                  presenter.presentedViewController == nil else { return }
+            guard recorder.marshallEnabled, recorder.session == nil else { return }
             recorder.refreshPrivateResort()
-            let message = recorder.marshallPin == nil
-                ? "At home, save the pin once. If you already saved it elsewhere, wait for iCloud Keychain to sync."
-                : "Pin saved. Set the two driveway points to align the Runs map. Your Apple devices can sync both points with iCloud Keychain."
-            let setup = UIAlertController(title: "Marshall Hills", message: message, preferredStyle: .alert)
-            if recorder.marshallPin == nil {
-                setup.addAction(UIAlertAction(title: "Use my current location", style: .default) { [weak self] _ in
-                    self?.recorder.useCurrentLocationForMarshall()
-                })
-            }
-            if recorder.marshallPin != nil {
-                setup.addAction(UIAlertAction(title: "Save GPS at driveway entrance", style: .default) { [weak self] _ in
-                    self?.captureMarshallLandmark(.entrance)
-                })
-                setup.addAction(UIAlertAction(title: "Save GPS at house end", style: .default) { [weak self] _ in
-                    self?.captureMarshallLandmark(.house)
-                })
-            }
-            setup.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-            presenter.present(setup, animated: true)
+            marshallSetup = true
+            scheduleSnapshot()
         }
 
         private func captureMarshallLandmark(_ point: Recorder.MarshallLandmark) {
@@ -717,7 +715,7 @@ struct PrototypeView: UIViewRepresentable {
                     guard let self else { return }
                     if let image = object as? UIImage { storePhoto(image) }
                     else {
-                        profileStatus = "Could not open this photo. Try selecting it again."
+                        profileStatus = "Couldn’t open your photo. Choose another photo."
                         scheduleSnapshot()
                     }
                 }
@@ -744,7 +742,7 @@ struct PrototypeView: UIViewRepresentable {
         @discardableResult
         private func storePhoto(_ photo: UIImage, headshotID: String? = nil) -> Bool {
             guard let jpeg = avatarJPEG(photo) else {
-                profileStatus = "Could not prepare the photo."
+                profileStatus = "Couldn’t save your profile photo. Try again."
                 scheduleSnapshot()
                 return false
             }
@@ -765,7 +763,7 @@ struct PrototypeView: UIViewRepresentable {
                 UserDefaults.standard.set("", forKey: "slope.profile.facebookPhoto")
                 syncProfile()
             } catch {
-                profileStatus = "Could not save the photo."
+                profileStatus = "Couldn’t save your profile photo. Try again."
                 scheduleSnapshot()
                 return false
             }
@@ -951,6 +949,8 @@ private struct Snapshot: Encodable {
     let history: [Day]
     let historyStatus: String
     let notice: String
+    let resortRequiredMessage: String?
+    let marshallSetup: Bool
     let continuableSession: Day?
     let startResort: Resort?
     let profile: NativeProfileData
@@ -981,6 +981,7 @@ private struct NativeProfileData: Encodable {
     let photo: String?
     let facebookPhoto: String
     let status: String
+    let revision: Int
     let silenceInvitesOffSlopes: Bool
 }
 

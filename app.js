@@ -93,13 +93,13 @@ function FeedbackCard({text,onClose}) {
     onClose&&h(CloseButton,{label:'Dismiss message',className:'feedback-close',onClick:onClose}));
 }
 
-function AppFeedback({profile,history,historyCount,buddy,message}) {
+function AppFeedback({profile,profileRevision,history,historyCount,buddy,message}) {
   const [current,setCurrent]=React.useState(null);
   const previous=React.useRef({});
   const serial=React.useRef(0);
   const timeout=React.useRef(null);
   React.useEffect(()=>{
-    const next={profile,history:history?historyCount+':'+history:'',buddy,message};
+    const next={profile:profile?profileRevision+':'+profile:'',history:history?historyCount+':'+history:'',buddy,message};
     const changed=[['profile',profile],['history',history],['buddy',buddy],['message',message]]
       .filter(([key,text])=>text&&next[key]!==previous.current[key]);
     previous.current=next;
@@ -108,7 +108,7 @@ function AppFeedback({profile,history,historyCount,buddy,message}) {
     clearTimeout(timeout.current);
     setCurrent({text:latest[1],id:++serial.current});
     timeout.current=setTimeout(()=>setCurrent(null),5500);
-  },[profile,history,historyCount,buddy,message]);
+  },[profile,profileRevision,history,historyCount,buddy,message]);
   React.useEffect(()=>()=>clearTimeout(timeout.current),[]);
   return current&&h('div',{className:'feedback-stack',key:current.id},
     h(FeedbackCard,{text:current.text,onClose:()=>{clearTimeout(timeout.current);setCurrent(null)}}));
@@ -1295,10 +1295,20 @@ return h('div',{className:(welcome?'welcome-shell':'app-shell'+(recording?' reco
   !welcome&&h('header',{className:'app-header'},brand()),
   window.SlopeInternal?.Banner&&h(window.SlopeInternal.Banner,{native}),
   h('main',{className:recording?'dark':''},v),
-  h(AppFeedback,{profile:native?.profile?.status,history:native?.historyStatus,historyCount:s.history.length,
+  h(AppFeedback,{profile:native?.profile?.status,profileRevision:native?.profile?.revision,history:native?.historyStatus,historyCount:s.history.length,
     buddy:native?.buddy?.sessionStatus,message:buddyMessage||
       (native?.status?.startsWith('Session ended after')?native.status:null)||native?.notice||
       (/saved to Keychain|Could not save the pin/.test(native?.marshall?.status)?native.marshall.status:null)}),
+  nativeUI&&native?.resortRequiredMessage&&h(BuddyMessageDialog,{title:'Ski resort required',onClose:()=>nativeCommand('dismissResortRequired')},
+    h('p',null,native.resortRequiredMessage),
+    h('div',{className:'buddy-picker-actions'},
+      h('button',{type:'button',onClick:()=>nativeCommand('dismissResortRequired')},'OK'),
+      h('button',{className:'hot',type:'button',onClick:()=>nativeCommand('dismissResortRequired','check')},'Check location'))),
+  nativeUI&&native?.marshallSetup&&h(BuddyMessageDialog,{title:'Marshall Hills',onClose:()=>nativeCommand('marshallSetupAction','cancel')},
+    h('p',null,native.marshall?.pin?'Pin saved. Set the two driveway points to align the Runs map. Your Apple devices can sync both points with iCloud Keychain.':'At home, save the pin once. If you already saved it elsewhere, wait for iCloud Keychain to sync.'),
+    native.marshall?.pin?h('div',{className:'buddy-picker-actions'},h('button',{type:'button',onClick:()=>nativeCommand('marshallSetupAction','entrance')},'Save GPS at driveway entrance'),h('button',{type:'button',onClick:()=>nativeCommand('marshallSetupAction','house')},'Save GPS at house end')):
+      h('button',{className:'hot full',type:'button',onClick:()=>nativeCommand('marshallSetupAction','pin')},'Use my current location'),
+    h('button',{className:'full',type:'button',onClick:()=>nativeCommand('marshallSetupAction','cancel')},'Cancel')),
   nativeUI&&h(BuddyInviteToast,{native,onBuddies:s.tab==='Buddies'}),
   deleteDay&&h(DeleteSessionPrompt,{day:deleteDay,onClose:()=>setDeleteDay(null),onDelete:()=>{
     nativeCommand('deleteSavedSession',deleteDay.id);setDeleteDay(null);

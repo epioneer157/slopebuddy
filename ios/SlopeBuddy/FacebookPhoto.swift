@@ -39,7 +39,7 @@ final class FacebookPhoto {
                         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
                               http.url?.scheme == "https", bytes.count <= 10_000_000,
                               let image = UIImage(data: bytes) else {
-                            completion(nil, "Couldn’t load your Facebook profile photo.")
+                            completion(nil, "Couldn’t load your Facebook profile photo. Try again.")
                             return
                         }
                         completion(image, nil)

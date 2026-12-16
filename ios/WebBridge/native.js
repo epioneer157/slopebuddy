@@ -435,9 +435,9 @@ function BuddyMessageDialog({title,onClose,children,severity,urgent=false}) {
       emergency||warning?h(BuddyAlertIcon,{severity}):h(SnowballMascot),h('h2',{id:titleID},title)),children);
 }
 
-function FoundYouConfirmation({name,onOkay,busy,error}) {
+function FoundYouConfirmation({name,foundMember,onOkay,busy,error}) {
   return h(BuddyMessageDialog,{title:'Found You'},
-    h('p',null,name+' found you. Help is on the way.'),
+    h('p',null,name+' found '+(foundMember||'you')+'. Help is on the way.'),
     h('button',{className:'hot full',disabled:busy,onClick:onOkay},'OK'),
     error&&h('p',{role:'status'},error));
 }
@@ -449,7 +449,7 @@ function BuddyReceipt({buddy}) {
 
 function BuddyFoundPrompt({member,buddy,onClose}) {
   const current=buddy.roster?.skiers?.find(skier=>skier.id===member.id&&skier.incident===member.incident);
-  if(current?.foundBy)return h(FoundYouConfirmation,{name:current.foundBy,onOkay:onClose});
+  if(current?.foundBy)return h(FoundYouConfirmation,{name:current.foundBy,foundMember:member.name,onOkay:onClose});
   return h(BuddyMessageDialog,{title:'Found You',onClose,severity:current?.safety||member.safety},
     h('p',null,'Send '+member.name+' a message that you found them and help is on the way.'),
     h('button',{className:'hot full',disabled:!current||buddy.busy,
