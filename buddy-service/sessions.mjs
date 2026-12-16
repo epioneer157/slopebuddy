@@ -141,8 +141,40 @@ export class BuddySessions {
       const member = this.rows("SELECT accepted,inviter FROM buddy_session_members WHERE session=? AND id=?",group,id)[0];
       if (!session || session.resort !== resort || !member ||
           (!member.accepted && !this.areFriends(id,member.inviter))) return 403;
+      // Resolve the recipient's current membership on the server, not just from
+      // the device's cached previousGroup. All membership changes are atomic.
+      const prior = this.rows(`SELECT s.* FROM buddy_sessions s
+        JOIN buddy_session_members m ON m.session=s.id
+        WHERE m.id=? AND m.accepted=1 AND s.id<>? AND s.ended IS NULL AND s.started>?
+        ORDER BY (s.id=?) DESC, s.started DESC LIMIT 1`, id,group,now()-liveDuration,previousGroup ?? "")[0];
+      if (!member.accepted && !this.canJoin(member.inviter,group)) return 403;
+      const accepted = this.rows("SELECT id FROM buddy_session_members WHERE session=? AND accepted=1",group);
+
+      // A solo inviter creates a temporary room when sending their first invite.
+      // If the recipient already has a session at the same resort, accepting
+      // brings that inviter into the existing room rather than moving the recipient.
+      // Never merge two populated groups, nor move anyone across resort areas.
+      if (!member.accepted && prior?.resort === session.resort &&
+          accepted.length === 1 && accepted[0].id === member.inviter &&
+          !this.canJoin(member.inviter,prior.id)) {
+        const inviter = member.inviter;
+        const pending = this.rows(`SELECT id,inviter,invited_at FROM buddy_session_members
+          WHERE session=? AND accepted=0 AND id<>? AND inviter=?`,group,id,inviter)
+          .filter(person => this.areFriends(inviter,person.id));
+        const existing = new Set(this.rows("SELECT id FROM buddy_session_members WHERE session=?",prior.id).map(person=>person.id));
+        for (const person of [inviter,...pending.map(person=>person.id)]) existing.add(person);
+        if (existing.size > 51) return 409;
+        this.sql.exec(`INSERT INTO buddy_session_members (session,id,accepted) VALUES (?,?,1)
+          ON CONFLICT(session,id) DO UPDATE SET accepted=1`,prior.id,inviter);
+        // Keep the sender's other unanswered invitations, but do not accept
+        // them on anyone's behalf or expose the sender's old GPS fix.
+        for (const person of pending) this.addInvite(prior.id,person.id,inviter,person.invited_at ?? now());
+        this.leave(inviter,group);
+        return 200;
+      }
+
       this.sql.exec("UPDATE buddy_session_members SET accepted=1 WHERE session=? AND id=?",group,id);
-      if (previousGroup && previousGroup !== group) this.leave(id, previousGroup);
+      if (prior) this.leave(id, prior.id);
       return 200;
     });
   }

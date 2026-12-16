@@ -31,6 +31,7 @@ jobs:
         run: |
           node ../scripts/check-fallback-fence.mjs
           node check-fallback-terrain.mjs
+          node check-session-directions.mjs
       - name: Check deployment credentials
         run: |
           : "${CLOUDFLARE_API_TOKEN:?Missing CLOUDFLARE_API_TOKEN repository secret}"

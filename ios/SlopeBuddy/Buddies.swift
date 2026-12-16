@@ -434,31 +434,50 @@ final class BuddyService: ObservableObject {
         selectedGroup = group
     }
 
-    func joinSession(in group: UUID, resortID: String, resortName: String, invitees: [String]?, replacing previousRoom: UUID? = nil) async -> Bool {
-        guard !sessionBusy else { return false }
+    func joinSession(in group: UUID, resortID: String, resortName: String, invitees: [String]?, replacing previousRoom: UUID? = nil) async -> LiveSession? {
+        guard !sessionBusy else { return nil }
         sessionBusy = true
         sessionStatus = ""
         defer { sessionBusy = false }
         let id = group.uuidString.lowercased()
+        let inviterID = roster?.liveSessions?.first { $0.id == id && !$0.joined }?.inviterID
         do {
             let action = invitees == nil ? "session-join" : "session-start"
             let result: Roster = try await request(action,
                 payload: Payload(name: resortName, group: id, resort: resortID, recipients: invitees,
                                  previousGroup: previousRoom?.uuidString.lowercased()))
             apply(result)
+            // The server may keep the recipient in their existing room and
+            // move the solo inviter into it. Use the authoritative roster ID.
+            let joined = (result.liveSessions ?? []).filter { $0.joined }
+            let resolved = joined.first { $0.id == id } ??
+                (invitees == nil && joined.count == 1 ? joined.first : nil)
+            guard let resolved else {
+                sessionStatus = "Couldn’t resolve your buddy session. Try again."
+                return nil
+            }
             sessionStatus = invitees == nil ? "Joined your buddies’ session." : "Session invitations sent."
-            return true
+            return resolved
         } catch {
-            if let previousRoom, let result: Roster = try? await request("status"),
-               result.liveSessions?.contains(where: { $0.id == id && $0.joined }) == true,
-               result.liveSessions?.contains(where: { $0.id == previousRoom.uuidString.lowercased() && $0.joined }) == false {
-                apply(result)
-                sessionStatus = "Joined your buddies’ session."
-                return true
+            if let result: Roster = try? await request("status") {
+                let rooms = result.liveSessions ?? []
+                let joined = rooms.filter { $0.joined }
+                // Recover if the server committed a reverse-direction acceptance
+                // but its HTTP response was lost.
+                let redirected = invitees == nil && joined.count == 1 &&
+                    !rooms.contains(where: { $0.id == id }) &&
+                    inviterID != nil && joined.first?.participants?.contains(where: {
+                        $0.id == inviterID && $0.joined
+                    }) == true ? joined.first : nil
+                if let resolved = joined.first(where: { $0.id == id }) ?? redirected {
+                    apply(result)
+                    sessionStatus = "Joined your buddies’ session."
+                    return resolved
+                }
             }
             sessionStatus = previousRoom == nil ? "Couldn’t join live sharing. Your location is private." :
                 "Couldn’t switch buddy sessions. Try the invitation again."
-            return false
+            return nil
         }
     }
 

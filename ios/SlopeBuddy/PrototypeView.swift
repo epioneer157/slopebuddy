@@ -498,21 +498,24 @@ struct PrototypeView: UIViewRepresentable {
             scheduleSnapshot()
             Task {
                 defer { connectingRoom = false; scheduleSnapshot() }
-                guard await buddies.joinSession(in: room, resortID: resortID, resortName: resortName,
-                                                invitees: invitees, replacing: previousRoom) else { return }
+                guard let resolved = await buddies.joinSession(in: room, resortID: resortID, resortName: resortName,
+                                                invitees: invitees, replacing: previousRoom),
+                      let resolvedRoom = UUID(uuidString: resolved.id) else { return }
                 guard activeRoom == previousRoom,
                       acceptedInvitation != nil || (Resort.sameSessionArea(recorder.startResort?.id, resortID) &&
                         (recorder.session == nil || Resort.sameSessionArea(recorder.session?.resort?.id, resortID))) else {
-                    buddies.endRoom(room)
+                    if resolvedRoom != previousRoom { buddies.endRoom(resolvedRoom) }
                     return
                 }
-                activeRoom = room
-                activeRoomResortID = resortID
-                UserDefaults.standard.set(room.uuidString, forKey: Self.roomKey)
-                UserDefaults.standard.set(resortID, forKey: Self.roomResortKey)
-                if Resort.sameSessionArea(recorder.session?.resort?.id, resortID) { recorder.attachBuddySession(room) }
-                buddies.select(room.uuidString.lowercased())
-                setSharing(true)
+                activeRoom = resolvedRoom
+                activeRoomResortID = resolved.resort
+                UserDefaults.standard.set(resolvedRoom.uuidString, forKey: Self.roomKey)
+                UserDefaults.standard.set(resolved.resort, forKey: Self.roomResortKey)
+                if Resort.sameSessionArea(recorder.session?.resort?.id, resolved.resort) { recorder.attachBuddySession(resolvedRoom) }
+                buddies.select(resolved.id)
+                // Staying in the same room must not undo a user's Hide setting.
+                if resolvedRoom != previousRoom { setSharing(true) }
+                else { recorder.setBuddySharing(sharing); refreshBuddyLocation() }
                 if openBuddies { showingInvitation = true }
                 scheduleSnapshot()
             }
@@ -523,6 +526,26 @@ struct PrototypeView: UIViewRepresentable {
                   let rooms = buddies.roster?.liveSessions else { return }
             let key = room.uuidString.lowercased()
             guard rooms.contains(where: { $0.id == key && $0.joined }) else {
+                // A solo inviter can be moved by the server when a recipient
+                // accepts from their existing session. Follow that membership
+                // without restarting recording or overriding Hide.
+                let joined = rooms.filter { $0.joined }
+                if joined.count == 1, let destination = joined.first,
+                   Resort.sameSessionArea(activeRoomResortID, destination.resort),
+                   let replacement = UUID(uuidString: destination.id) {
+                    activeRoom = replacement
+                    activeRoomResortID = destination.resort
+                    UserDefaults.standard.set(replacement.uuidString, forKey: Self.roomKey)
+                    UserDefaults.standard.set(destination.resort, forKey: Self.roomResortKey)
+                    if Resort.sameSessionArea(recorder.session?.resort?.id, destination.resort) {
+                        recorder.attachBuddySession(replacement)
+                    }
+                    buddies.select(destination.id)
+                    recorder.setBuddySharing(sharing)
+                    refreshBuddyLocation()
+                    scheduleSnapshot()
+                    return
+                }
                 finishLiveSharing(endRemotely: false)
                 return
             }
