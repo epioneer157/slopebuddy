@@ -32,7 +32,7 @@ function requireOK(result,label) {
 }
 let build;
 // App Store Connect may take longer than eight minutes to process a signed beta.
-const processingAttempts=watchInternal?180:18;
+const processingAttempts=watchInternal?450:18;
 for(let attempt=0;attempt<processingAttempts;attempt++){
   const query = new URLSearchParams({"filter[app]":app,"filter[version]":buildNumber,include:"buildBetaDetail"});
   const result=requireOK(await request("builds?"+query),"Read build");
@@ -91,7 +91,7 @@ async function assign(group) {
 await assign(fieldTest);
 console.log("Verified build "+buildNumber+" in SlopeBuddy Field Test.");
 const notes=requireOK(await request("builds/"+build.id+"/betaBuildLocalizations"),"Read test notes");
-const watchNotes="SlopeBuddy opens on Session. Start recording and check that speed and stats appear there. In Runs, open a current or saved session to see the map and run grid. Open a saved recording and tap Delete session to check the confirmation warning. Open Slope & Lift Names and select individual lifts. Verify each checkbox shows and hides its black line and name together, and that selections survive reopening the app. Test the orange Buddies map button, Add buddies QR sheet, and photo selection. In Profile, turn on Silence invites when not at the slopes, confirm the setting persists, and check that pending invitations remain available in Buddies. With three updated devices, accept an invitation from a solo skier while already in a Buddy Session; everyone should remain in the existing session.";
+const watchNotes="SlopeBuddy opens on Session. Start recording and check that speed and stats appear there. In Runs, open a current or saved session to see the map and run grid. Open a saved recording and tap Delete session to check the confirmation warning. Open Slope & Lift Names and select individual lifts. Verify each checkbox shows and hides its black line and name together, and that selections survive reopening the app. Test the orange Buddies map button and photo selection. In Add buddies, check the two orange QR Invite and App Store Invite buttons side by side. Scan QR Invite with another iPhone’s Camera and tap the link; verify SlopeBuddy opens and both users appear in each other’s Buddies lists without an extra acceptance screen. Verify App Store Invite points directly to the App Store listing (available after publication). In Profile, turn on Silence invites when not at the slopes, confirm the setting persists, and check that pending invitations remain available in Buddies. With three updated devices, accept an invitation from a solo skier while already in a Buddy Session; everyone should remain in the existing session.";
 const whatToTest=(watchInternal||restrictedBuild) ? watchNotes : "In Buddies, add a friend with a one-time invitation, verify the saved group, and try live locations during a ski session.";
 if(!notes.data.some(entry=>entry.attributes.locale.toLowerCase()==="en-us")){
   requireOK(await request("betaBuildLocalizations",{data:{type:"betaBuildLocalizations",attributes:{locale:"en-US",whatsNew:whatToTest},relationships:{build:{data:{type:"builds",id:build.id}}}}}),"Set beta test notes");
