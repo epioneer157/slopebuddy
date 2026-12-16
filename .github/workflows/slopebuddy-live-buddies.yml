@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ["buddy-service/**", ".github/workflows/slopebuddy-live-buddies.yml"]
+    paths: ["buddy-service/**", "resort-catalog.json", "resort-fallback-footprints.json", ".github/workflows/slopebuddy-live-buddies.yml"]
 permissions:
   contents: read
 concurrency:
@@ -27,6 +27,10 @@ jobs:
           node-version: 24
       - name: Install purchase verification dependency
         run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Check generated map and session fence
+        run: |
+          node ../scripts/check-fallback-fence.mjs
+          node check-fallback-terrain.mjs
       - name: Check deployment credentials
         run: |
           : "${CLOUDFLARE_API_TOKEN:?Missing CLOUDFLARE_API_TOKEN repository secret}"

@@ -2,7 +2,7 @@ name: SlopeBuddy TestFlight
 on:
   push:
     branches: [main, watch-companion, watch-companion-testflight]
-    paths: ["ios/**", "app.js", "styles.css", "index.html", ".github/workflows/slopebuddy-testflight.yml"]
+    paths: ["ios/**", "app.js", "styles.css", "index.html", "resort-catalog.json", "resort-fallback-footprints.json", "resort-location.js", "scripts/**", ".github/workflows/slopebuddy-testflight.yml"]
   workflow_dispatch:
     inputs:
       upload:
@@ -27,6 +27,10 @@ jobs:
         run: |
           brew install xcodegen
           bash generate-project.sh
+      - name: Check connected resort catalog and map import
+        run: |
+          node ../scripts/check-connected-resorts.mjs
+          node ../scripts/check-fallback-fence.mjs
       - name: Check ski run detection
         run: |
           swiftc SlopeBuddy/SkiSession.swift SlopeBuddy/Resort.swift WatchShared/WatchTransfer.swift Checks/main.swift -o "$RUNNER_TEMP/check-ski-runs"

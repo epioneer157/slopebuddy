@@ -47,15 +47,24 @@ const overlappingResortPairs=[
   ['Sugar Bowl Resort','Donner Ski Ranch'],
   ['Donner Ski Ranch','Boreal Mountain Resort'],
 ];
+let connectedResortPairs=[];
+function setConnectedResortPairs(pairs){connectedResortPairs=Array.isArray(pairs)?pairs.filter(p=>Array.isArray(p)&&p.length===2&&p.every(id=>typeof id==='string')):[];}
+function connectedResortIDs(id){
+  if(!id)return new Set();
+  const seen=new Set([id]),pending=[id];
+  while(pending.length){const current=pending.pop();for(const pair of connectedResortPairs)if(pair.includes(current))for(const next of pair)if(!seen.has(next)){seen.add(next);pending.push(next);}}
+  return seen;
+}
+function sameSessionResort(a,b){return !!a&&!!b&&connectedResortIDs(a).has(b);}
 const resortMapLabel=name=>({'Alta Ski Area':'Alta','Sugar Bowl Resort':'Sugar Bowl','Boreal Mountain Resort':'Boreal'}[name]||name);
 function neighboringMapNames(match){
-  return overlappingResortPairs.flatMap(([a,b])=>match?.name===a?[b]:match?.name===b?[a]:[]);
+  const id=match?.key||match?.name;return [...new Set([...connectedResortIDs(id)].filter(x=>x!==id).concat(overlappingResortPairs.flatMap(([a,b])=>match?.name===a?[b]:match?.name===b?[a]:[])))];
 }
 function overlappingMapChoices(match,areas){
   if(!match)return [];
   const neighbors=neighboringMapNames(match);
   return [match,...neighbors.flatMap(name=>{
-    const area=areas.find(area=>area[0]===name);
+    const area=areas.find(area=>(area[4]||area[0])===name||area[0]===name);
     if(!area)return [];
     const [nameOfResort,longitude,latitude,radius,key]=area;
     return [{name:nameOfResort,longitude,latitude,radius,key}];

@@ -108,14 +108,14 @@ struct PrototypeView: UIViewRepresentable {
         // GPS fixes stay on this device until a fresh fix is inside the invited resort.
         private func eligibleBuddyFix(_ fix: SkiFix) -> Bool {
             guard let resortID = activeRoomResortID,
-                  recorder.session?.resort?.id == nil || recorder.session?.resort?.id == resortID else { return false }
+                  recorder.session?.resort?.id == nil || Resort.sameSessionArea(recorder.session?.resort?.id, resortID) else { return false }
             return buddies.canShare(fix) && recorder.canShareLocation(fix, resortID: resortID)
         }
 
         private func refreshBuddyLocation(_ fix: SkiFix? = nil) {
             guard sharing else { return }
             if let fix = fix ?? recorder.location, eligibleBuddyFix(fix) {
-                if let room = activeRoom, recorder.session?.resort?.id == activeRoomResortID,
+                if let room = activeRoom, Resort.sameSessionArea(recorder.session?.resort?.id, activeRoomResortID),
                    recorder.session?.buddySession != room {
                     recorder.attachBuddySession(room)
                 }
@@ -187,7 +187,12 @@ struct PrototypeView: UIViewRepresentable {
                 recorder.recoverWatchSessionsAutomatically()
                 refreshBuddyLocation()
             }
-            buddies.setForeground(active, resort: { [weak self] in self?.recorder.startResort?.id }) { [weak self] in
+            buddies.setForeground(active, resort: { [weak self] in
+                guard let self else { return nil }
+                if let id = self.activeRoomResortID, let fix = self.recorder.location,
+                   self.recorder.canShareLocation(fix, resortID: id) { return id }
+                return self.recorder.startResort?.id
+            }) { [weak self] in
                 guard let self else { return }
                 self.refreshBuddyLocation()
                 if Date.now.timeIntervalSince(self.lastResortRefresh) >= 25 {
@@ -259,13 +264,13 @@ struct PrototypeView: UIViewRepresentable {
                 let room = (body["room"] as? String).flatMap(UUID.init(uuidString:))
                 let invitees = body["invitees"] as? [String] ?? []
                 if recorder.start(resuming: id) {
-                    if let activeRoom, activeRoomResortID == recorder.session?.resort?.id {
+                    if let activeRoom, Resort.sameSessionArea(activeRoomResortID, recorder.session?.resort?.id) {
                         recorder.attachBuddySession(activeRoom)
                     }
                     if let room, room != activeRoom {
                         connectLiveSession(room, invitees: nil, replacing: activeRoom)
                     } else if !invitees.isEmpty {
-                        if let activeRoom, activeRoomResortID == recorder.session?.resort?.id {
+                        if let activeRoom, Resort.sameSessionArea(activeRoomResortID, recorder.session?.resort?.id) {
                             Task { await buddies.inviteToRoom(activeRoom, recipients: invitees) }
                         } else if activeRoom == nil { connectLiveSession(UUID(), invitees: invitees) }
                     }
@@ -286,9 +291,9 @@ struct PrototypeView: UIViewRepresentable {
                 let joined = Set((room?.participants ?? []).filter { $0.joined }.map(\.id))
                 let invitees = Array(Set(requested).intersection(accepted).subtracting(joined)).sorted()
                 guard !invitees.isEmpty, let resort = recorder.startResort,
-                      recorder.session == nil || recorder.session?.resort?.id == resort.id else { return }
+                      recorder.session == nil || Resort.sameSessionArea(recorder.session?.resort?.id, resort.id) else { return }
                 if let activeRoom {
-                    guard activeRoomResortID == resort.id else { return }
+                    guard Resort.sameSessionArea(activeRoomResortID, resort.id) else { return }
                     guard buddies.roster?.liveSessions?.contains(where: {
                         $0.id == activeRoom.uuidString.lowercased() && $0.joined
                     }) == true else { return }
@@ -421,9 +426,16 @@ struct PrototypeView: UIViewRepresentable {
                 resortName = invitation.name
             } else {
                 guard let resort = recorder.startResort,
-                      recorder.session == nil || recorder.session?.resort?.id == resort.id else { return }
-                resortID = resort.id
-                resortName = resort.name
+                      recorder.session == nil || Resort.sameSessionArea(recorder.session?.resort?.id, resort.id) else { return }
+                if invitees == nil,
+                   let invitation = buddies.roster?.liveSessions?.first(where: { $0.id == room.uuidString.lowercased() }) {
+                    guard Resort.sameSessionArea(resort.id, invitation.resort) else { return }
+                    resortID = invitation.resort
+                    resortName = invitation.name
+                } else {
+                    resortID = resort.id
+                    resortName = resort.name
+                }
             }
             connectingRoom = true
             scheduleSnapshot()
@@ -432,8 +444,8 @@ struct PrototypeView: UIViewRepresentable {
                 guard await buddies.joinSession(in: room, resortID: resortID, resortName: resortName,
                                                 invitees: invitees, replacing: previousRoom) else { return }
                 guard activeRoom == previousRoom,
-                      acceptedInvitation != nil || (recorder.startResort?.id == resortID &&
-                        (recorder.session == nil || recorder.session?.resort?.id == resortID)) else {
+                      acceptedInvitation != nil || (Resort.sameSessionArea(recorder.startResort?.id, resortID) &&
+                        (recorder.session == nil || Resort.sameSessionArea(recorder.session?.resort?.id, resortID))) else {
                     buddies.endRoom(room)
                     return
                 }
@@ -441,7 +453,7 @@ struct PrototypeView: UIViewRepresentable {
                 activeRoomResortID = resortID
                 UserDefaults.standard.set(room.uuidString, forKey: Self.roomKey)
                 UserDefaults.standard.set(resortID, forKey: Self.roomResortKey)
-                if recorder.session?.resort?.id == resortID { recorder.attachBuddySession(room) }
+                if Resort.sameSessionArea(recorder.session?.resort?.id, resortID) { recorder.attachBuddySession(room) }
                 buddies.select(room.uuidString.lowercased())
                 setSharing(true)
                 if openBuddies { showingInvitation = true }
@@ -832,6 +844,7 @@ struct PrototypeView: UIViewRepresentable {
 
 private struct Snapshot: Encodable {
     let sessionPanorama = true
+    let connectedResortPairs = Resort.connectedResortPairs
     let terrainService = Bundle.main.object(forInfoDictionaryKey: "BuddyServiceURL") as? String
     let isTablet: Bool
     let openSession: Bool

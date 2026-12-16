@@ -1,0 +1,24 @@
+import {encode} from 'fast-png';
+import {ResortTerrain,terrainRequest} from './terrain.mjs';
+import assert from 'node:assert/strict';
+import catalog from '../resort-catalog.json' with {type:'json'};
+const area=catalog.areas.find(a=>a[0]==='Big Sky Resort');
+const id=area[1].toFixed(5)+','+area[2].toFixed(5);
+const data=new Uint8Array(256*256*3);
+for(let i=0;i<data.length;i+=3)data[i]=132; // Synthetic 1,024m elevation; no external request.
+const png=encode({width:256,height:256,data,channels:3,depth:8});
+let downloads=0;
+global.fetch=async()=>{downloads++;return new Response(png)};
+const store=new Map(),server=new ResortTerrain({storage:{get:k=>store.get(k),put:(k,v)=>store.set(k,v)}});
+const env={TERRAIN:{idFromName:k=>k,get:name=>({fetch:url=>{assert.equal(name,'v2/'+id);return server.fetch(new Request(url))}})}};
+const response=await terrainRequest(id,env,'v2');
+assert.equal(response.status,200);assert.equal(response.headers.get('X-Terrain-Cache'),'miss');
+const m=await response.json();
+assert.equal(m.sessionBoundary.source,'mapped-trails-and-lifts');
+assert.ok(m.extent[1]>=m.sessionBoundary.radius);
+assert.equal(Buffer.from(m.heights,'base64').byteLength,193*193*2);
+const first=downloads;
+assert.equal((await terrainRequest(id,env,'v2')).headers.get('X-Terrain-Cache'),'hit');
+assert.equal(downloads,first);
+assert.equal(terrainRequest('unknown',env,'v2').status,404);
+console.log('Verified v2 mesh and fallback fence from public terrain tiles, footprint coverage, cache retention, and no arbitrary GPS requests.');

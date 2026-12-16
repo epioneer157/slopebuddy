@@ -156,9 +156,42 @@ precondition(!westResort.containsForBuddySharing(overlapFix(600, accuracy: 70), 
 precondition(!westResort.containsForBuddySharing(overlap, now: start.addingTimeInterval(31)), "No sharing from stale GPS")
 print("Validated arrival-gated sharing, including boundary, accuracy and freshness")
 
+// Explicit connection changes the session-area union without merging resort identities.
+let links = [["test-west", "test-east"], ["test-east", "test-third"]]
+precondition(Resort.connectedIDs(for: westResort.id, pairs: links) == Set(["test-west", "test-east", "test-third"]))
+precondition(Resort.connectedIDs(for: "unrelated", pairs: links) == Set(["unrelated"]))
+precondition(!westResort.shouldEndSession(at: eastOnly, members: [eastResort]), "Connected resort crossing must keep the recording")
+precondition(westResort.containsForSession(eastOnly, members: [eastResort]), "Resume within the connected area")
+precondition(westResort.containsForBuddySharing(eastOnly, now: start, members: [eastResort]), "Buddy sharing continues across linked resorts")
+let outsideAll = overlapFix(2400)
+precondition(westResort.shouldEndSession(at: outsideAll, members: [eastResort]), "Exit the union to finish the recording")
+precondition(!westResort.containsForBuddySharing(outsideAll, now: start, members: [eastResort]), "Do not share outside the linked area")
+precondition(!westResort.shouldEndSession(at: overlapFix(2400, accuracy: 70), members: [eastResort]), "Ignore weak GPS when outside connected areas")
+precondition(!westResort.containsForBuddySharing(eastOnly, now: start.addingTimeInterval(31), members: [eastResort]), "Do not share stale GPS in a linked resort")
+print("Validated connected union entry, exit, GPS tolerance, transitive links, resumption eligibility, and privacy")
+
+
 private extension SkiFix {
     func at(_ second: Int) -> SkiFix {
         SkiFix(latitude: latitude, longitude: longitude, elevation: elevation, speed: speed,
                time: start.addingTimeInterval(Double(second)), accuracy: accuracy, verticalAccuracy: verticalAccuracy)
     }
 }
+
+// Fallback boundary is computed locally from public slope/lift geometry and is
+// ready before a phone/Watch session starts; no terrain service or GPS upload.
+let fallbackPoints = [[-200.0, -100.0], [400.0, -100.0], [400.0, 500.0], [-200.0, 500.0]]
+let automatic = Resort.automaticFence(from: fallbackPoints, latitude: 40)!
+precondition(automatic.ring.count >= 8 && automatic.ring.count % 2 == 0)
+let localRing = stride(from: 0, to: automatic.ring.count, by: 2).map { i in
+    [automatic.ring[i] * 111_195 * cos(40.0 * .pi / 180) / 10_000,
+     automatic.ring[i+1] * 111_195 / 10_000]
+}
+precondition(localRing.map { $0[0] }.max()! >= 499.99)
+precondition(localRing.map { $0[0] }.min()! <= -299.99)
+precondition(localRing.map { $0[1] }.max()! >= 599.99)
+precondition(localRing.map { $0[1] }.min()! <= -199.99)
+precondition(localRing.allSatisfy { hypot($0[0], $0[1]) <= automatic.radius + 0.01 })
+precondition(Resort.automaticFence(from: [[0,0],[1,1],[2,2]], latitude: 40) == nil)
+precondition(Resort.automaticFence(from: [[0,0],[100_000,1],[2,2]], latitude: 40) == nil)
+print("Verified automatic session-fence clearance, geographic scaling and invalid geometry rejection.")

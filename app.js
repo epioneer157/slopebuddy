@@ -564,7 +564,7 @@ function terrainKey(match){
 }
 function loadTerrain(service,id){
   if(terrainLoads.has(id))return terrainLoads.get(id);
-  const key='terrain/v1/'+id;
+  const key='terrain/v2/'+id,oldKey='terrain/v1/'+id;
   const valid=m=>m?.size?.[0]===193&&m.size[1]===193&&m.heights?.length===99332&&
     m.geography?.slice(0,2).map(v=>v.toFixed(5)).join(',')===id&&Number.isFinite(m.base);
   const load=(async()=>{
@@ -572,12 +572,24 @@ function loadTerrain(service,id){
       const cached=JSON.parse(localStorage.getItem(key));
       if(valid(cached))return cached;
     }catch{}
-    const response=await fetch(service.replace(/\/$/,'')+'/'+key,{signal:AbortSignal.timeout(25000),credentials:'omit'});
-    if(!response.ok)throw Error('Terrain unavailable');
-    const model=await response.json();
-    if(!valid(model))throw Error('Invalid terrain model');
+    let model;
     try{
-      const keys=Object.keys(localStorage).filter(k=>k.startsWith('terrain/v1/'));
+      const response=await fetch(service.replace(/\/$/,'')+'/'+key,{signal:AbortSignal.timeout(25000),credentials:'omit'});
+      if(!response.ok)throw Error('Terrain unavailable');
+      model=await response.json();
+      if(!valid(model)||!model.sessionBoundary)throw Error('Invalid terrain model');
+    }catch(error){
+      // Existing installs can still record sessions during a worker rollout
+      // or outage. The native fence is calculated offline, never from this response.
+      try{const cached=JSON.parse(localStorage.getItem(oldKey));if(valid(cached))return cached}catch{}
+      const response=await fetch(service.replace(/\/$/,'')+'/'+oldKey,{signal:AbortSignal.timeout(25000),credentials:'omit'});
+      if(!response.ok)throw error;
+      model=await response.json();if(!valid(model))throw Error('Invalid legacy terrain model');
+      // Don't store an old payload in the new version's cache.
+      return model;
+    }
+    try{
+      const keys=Object.keys(localStorage).filter(k=>k.startsWith('terrain/v1/')||k.startsWith('terrain/v2/'));
       if(keys.length>=16)localStorage.removeItem(keys[0]);
       localStorage.setItem(key,JSON.stringify(model));
     }catch{}
@@ -689,7 +701,7 @@ function canContinueAtResort(day,resort) {
   if(!day||!resort||!day.endedAt||toSkiDate(day.endedAt)!==toSkiDate(Date.now()))return false;
   const todayResort=resort.key||resort.name;
   const recordedResort=day.match?.key||day.resort||day.match?.name;
-  return !!todayResort&&todayResort===recordedResort;
+  return sameSessionResort(todayResort,recordedResort);
 }
 
 function SameDaySessionChoice({day,onClose,onChoose}) {
@@ -820,7 +832,7 @@ function useResortMapChoices(match) {
   const [catalog,setCatalog]=React.useState(null);
   const [selection,setSelection]=React.useState(null);
   React.useEffect(()=>{
-    if(!neighboringMapNames(match).length)return;
+    if(!match)return;
     let cancelled=false;
     loadResortIndex().then(data=>{if(!cancelled)setCatalog(data.areas)}).catch(()=>{});
     return ()=>{cancelled=true};
@@ -996,6 +1008,7 @@ function SkiApp({profileId,changeProfile}){
     if(!nativeUI)return;
     window.slopeOpenBuddies=()=>{dispatch({type:'set',key:'tab',value:'Buddies'});window.scrollTo(0,0)};
     window.slopeReceive=value=>{
+      setConnectedResortPairs(value.connectedResortPairs||[]);
       const previous=current.current;
       const data=value.session||value.history[0]||fresh();
       const finished=previous.active&&!value.session?value.history.find(day=>sessionKey(day)===sessionKey(previous.d)):null;
@@ -1135,7 +1148,7 @@ if(s.tab==='Simulator')v=h('div',null,h('h2',null,'Developer Tools'),h('div',{cl
     nativeUI&&!active&&day?.id&&day.endedAt&&b('Delete session',()=>setDeleteDay(day),'delete-saved-session'));
 }else if(s.tab==='Runs'&&!s.active&&!runsHistory&&nativeUI&&native?.buddy?.selectedGroup&&
          native?.startResort&&native.buddy.roster?.liveSessions?.some(room=>room.id===native.buddy.selectedGroup&&
-           room.joined&&room.resort===(native.startResort.key||native.startResort.name))){
+           room.joined&&sameSessionResort(room.resort,native.startResort.key||native.startResort.name))){
   const match=native.startResort;
   const day={id:'buddy:'+native.buddy.selectedGroup,resort:match.key||match.name,match,runs:[],
     movementMode:match.key==='marshall-hill'};

@@ -116,6 +116,7 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
     var startResort: Resort? {
         guard let fix = location, abs(fix.time.timeIntervalSinceNow) < 90 else { return nil }
         if let pin = marshallPin, isNearMarshall(fix, pin: pin) { return pin }
+        if let active = session?.resort, active.containsForSession(fix) { return active }
         if let resort, resort.key != "marshall-hill", resort.containsForStart(fix) { return resort }
         let verified = Resort.nearby(fix).filter { $0.containsForStart(fix) }
         return verified.count == 1 ? verified.first : nil
@@ -125,7 +126,7 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
 
     var continuableSession: SkiSession? {
         guard let last = history.first, let endedAt = last.endedAt,
-              let startResort, last.resort?.id == startResort.id else { return nil }
+              let startResort, Resort.sameSessionArea(last.resort?.id, startResort.id) else { return nil }
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "America/New_York") ?? .current
         return calendar.isDate(endedAt, inSameDayAs: .now) ? last : nil
@@ -251,7 +252,7 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
 
     func canShareLocation(_ fix: SkiFix, resortID: String) -> Bool {
         let match = [session?.resort, resort, marshallPin].compactMap { $0 }
-            .first(where: { $0.id == resortID }) ?? Resort.nearby(fix).first(where: { $0.id == resortID })
+            .first(where: { $0.id == resortID }) ?? Resort.byID(resortID)
         guard let match else { return false }
         return match.containsForBuddySharing(fix)
     }

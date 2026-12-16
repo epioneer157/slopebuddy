@@ -15,6 +15,7 @@ export default {
   async fetch(request, env) {
     const path = new URL(request.url).pathname;
     if (request.method === "GET" && path.startsWith("/terrain/v1/")) return terrainRequest(path.slice(12),env);
+    if (request.method === "GET" && path.startsWith("/terrain/v2/")) return terrainRequest(path.slice(12),env,"v2");
     if (path === "/health/sessions" && request.method === "GET") {
       return env.FRIENDS.get(env.FRIENDS.idFromName("friend-network")).fetch(request);
     }

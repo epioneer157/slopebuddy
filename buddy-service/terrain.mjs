@@ -1,16 +1,20 @@
 import {Buffer} from "node:buffer";
 import {decode} from 'fast-png';
 import catalog from '../resort-catalog.json' with {type:'json'};
+import footprints from '../resort-fallback-footprints.json' with {type:'json'};
+import {publicResortFence} from './fallback-fence.mjs';
 
 // Only public resort centers are accepted. No device position or track is needed.
 const areas = new Map();
-for (const [name,lon,lat,radius] of catalog.areas) {
+for (const record of catalog.areas) {
+  const [name,lon,lat,radius]=record;
   const id = lon.toFixed(5)+','+lat.toFixed(5);
-  if (!areas.has(id) || radius > areas.get(id).radius) areas.set(id,{name,lon,lat,radius});
+  if (!areas.has(id) || radius > areas.get(id).radius) areas.set(id,{name,lon,lat,radius,record});
 }
-export function terrainRequest(id,env) {
-  if (!areas.has(id)) return new Response(null,{status:404});
-  return env.TERRAIN.get(env.TERRAIN.idFromName('v1/'+id)).fetch('https://terrain/'+id);
+export function terrainRequest(id,env,version='v1') {
+  if (!areas.has(id)||!['v1','v2'].includes(version)) return new Response(null,{status:404});
+  // Independent versioned DO and cache; old clients keep the previous API.
+  return env.TERRAIN.get(env.TERRAIN.idFromName(version+'/'+id)).fetch('https://terrain/'+(version==='v2'?'v2/':'')+id);
 }
 export async function generate({lon,lat,radius},read=async url=>{
   const response=await fetch(url,{signal:AbortSignal.timeout(15000)});
@@ -61,12 +65,18 @@ export async function generate({lon,lat,radius},read=async url=>{
 export class ResortTerrain {
   constructor(state){ this.storage=state.storage; }
   async fetch(request){
-    const area=areas.get(new URL(request.url).pathname.slice(1));
+    const path=new URL(request.url).pathname.slice(1);
+    const v2=path.startsWith('v2/'),id=v2?path.slice(3):path;
+    const area=areas.get(id);
     if(!area)return new Response(null,{status:404});
     try {
-      const cached=await this.storage.get('model');
-      if(!cached)this.pending??=generate(area).then(async model=>{
-        await this.storage.put('model',model);
+      const fence=v2?publicResortFence(area.record,footprints.points[id],catalog.reviewedBoundaryIDs||[]):null;
+      const cacheKey=v2?'model-v2':'model';
+      const stored=await this.storage.get(cacheKey);
+      const cached=!fence||JSON.stringify(stored?.sessionBoundary)===JSON.stringify(fence)?stored:null;
+      if(!cached)this.pending??=generate(fence?{...area,radius:fence.radius}:area).then(async model=>{
+        if(fence)model={...model,sessionBoundary:fence};
+        await this.storage.put(cacheKey,model);
         return model;
       }).finally(()=>{this.pending=null;});
       return Response.json(cached||await this.pending,{headers:{

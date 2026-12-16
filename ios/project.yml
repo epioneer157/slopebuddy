@@ -24,6 +24,8 @@ targets:
         buildPhase: resources
       - path: ../resort-catalog.json
         buildPhase: resources
+      - path: ../resort-fallback-footprints.json
+        buildPhase: resources
     dependencies:
       - package: Facebook
         products: [FacebookCore, FacebookLogin]
@@ -73,6 +75,8 @@ targets:
       - path: SlopeBuddy/SkiSession.swift
       - path: SlopeBuddy/Resort.swift
       - path: ../resort-catalog.json
+        buildPhase: resources
+      - path: ../resort-fallback-footprints.json
         buildPhase: resources
     dependencies:
       - target: SlopeBuddyWatchWidgets

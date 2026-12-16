@@ -40,7 +40,7 @@ function NativeStartPicker({onStart,onClose,native}) {
   return h(BuddyMessageDialog,{title:'Start Session',onClose},
     members.length?h(React.Fragment,null,h('p',null,'Choose buddies to invite to live location sharing.'),
       h(BuddyChecklist,{members,selected,onChange:setSelected})):h('p',null,'No buddies to invite yet.'),
-    h(LiveSessionList,{rooms,eligible:room=>room.resort===(resort?.key||resort?.name),onJoin:room=>onStart([],room)}),
+    h(LiveSessionList,{rooms,eligible:room=>sameSessionResort(room.resort,resort?.key||resort?.name),onJoin:room=>onStart([],room)}),
     h('div',{className:'buddy-picker-actions'},
       selected.length>0&&h('button',{type:'button',className:'hot',onClick:()=>onStart(selected)},'Start Session'),
       h('button',{type:'button',className:selected.length?'':'hot',onClick:()=>onStart([])},'Skip')));
@@ -97,7 +97,7 @@ function AddBuddySheet({buddy,name,onClose}) {
 }
 
 function canInviteBuddies(resort,recordingResort,room) {
-  return !!resort&&(!recordingResort||resort===recordingResort)&&(!room||room.resort===resort);
+  return !!resort&&(!recordingResort||sameSessionResort(resort,recordingResort))&&(!room||sameSessionResort(room.resort,resort));
 }
 
 function NativeBuddies({native,active}) {
@@ -359,7 +359,7 @@ function BuddySafetyAlert({buddy}) {
 function sessionBuddySkiers(native, match=native?.session?.match||native?.resort) {
   const buddy=native?.buddy;
   const room=buddy?.roster?.liveSessions?.find(item=>item.id===buddy.selectedGroup&&item.joined);
-  return room&&room.resort===(match?.key||match?.name)?buddy.roster?.skiers||[]:[];
+  return room&&sameSessionResort(room.resort,match?.key||match?.name)?buddy.roster?.skiers||[]:[];
 }
 
 function liveMapPeople(native) {
