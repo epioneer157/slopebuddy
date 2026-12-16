@@ -41,6 +41,8 @@ jobs:
           node scripts/check-native-approved-map.mjs ios/ApprovedMapSeed.json "$RUNNER_TEMP/park-city-approved.json"
       - name: Check Trap Door search interaction
         run: cd .. && node scripts/check-trap-door.mjs
+      - name: Check notification review
+        run: cd .. && node scripts/check-notification-review.mjs
       - name: Check invite silence preference
         run: cd .. && node scripts/check-invite-silence.mjs
       - name: Check ski run detection
@@ -111,6 +113,22 @@ jobs:
           security list-keychains -d user -s "$keychain" "$HOME/Library/Keychains/login.keychain-db"
           profiles="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
           fingerprint="$(node prepare-watch-signing.mjs "$signing" "$signing/phone.mobileprovision" "$profiles" "$signing/profiles.xcconfig" "$options")"
+          # TestFlight requires a production APNs entitlement. Do not break existing
+          # builds if the signing profile has not yet been updated.
+          security cms -D -i "$signing/phone.mobileprovision" -o "$signing/phone.plist"
+          if [[ "$(/usr/bin/plutil -extract Entitlements.aps-environment raw "$signing/phone.plist" 2>/dev/null || true)" == production ]]; then
+            python3 - <<'PUSH'
+          from pathlib import Path
+          p=Path("project.yml")
+          s=p.read_text().replace('        SLOPE_PUSH_ENABLED: "NO"','        SLOPE_PUSH_ENABLED: "YES"')
+          s=s.replace('    settings:\n      base:\n        PRODUCT_BUNDLE_IDENTIFIER: com.epioneer.slopebuddy\n','    entitlements:\n      path: SlopeBuddy/Push.entitlements\n      properties:\n        aps-environment: production\n    settings:\n      base:\n        PRODUCT_BUNDLE_IDENTIFIER: com.epioneer.slopebuddy\n',1)
+          p.write_text(s)
+          PUSH
+            xcodegen generate
+            echo "APNs production capability enabled." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "APNs disabled: iPhone provisioning profile needs the push capability." >> "$GITHUB_STEP_SUMMARY"
+          fi
           /usr/bin/plutil -insert signingStyle -string manual "$options"
           /usr/bin/plutil -insert signingCertificate -string "$fingerprint" "$options"
           meta=(META_FB_APP_ID=0 META_FB_CLIENT_TOKEN=)

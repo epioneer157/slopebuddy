@@ -94,7 +94,10 @@ await call("found",a,{id:friendID,incident:emergency.incident});
 await call("found",c,{id:friendID,incident:emergency.incident},409);
 assert.equal((await friend()).foundBy,"Buddy test host");
 assert.equal((await call("status",a)).receipt,null);
-assert.deepEqual((await call("status",b)).receipt,{incident:emergency.incident,name:"Buddy test host"});
+const foundReceipt=(await call("status",b)).receipt;
+assert.equal(foundReceipt.incident,emergency.incident);
+assert.equal(foundReceipt.name,"Buddy test host");
+assert.equal(foundReceipt.id,(await call("status",a)).selfID);
 assert.equal((await call("dismiss",b,{incident:emergency.incident})).receipt,null);
 assert.equal((await call("safety",b,{status:"ok"})).safety,"ok");
 assert.equal((await friend()).incident,null);
@@ -214,11 +217,13 @@ for(const skier of [a,b,c]){
   assert.equal(rooms[0].participants.filter(person=>person.joined).length,3);
 }
 await call("session-join",a,{group:soloRoom,resort:"sugar",previousGroup:directionRoom,directionAware:true},403);
-for(const skier of [a,b,c])await call("session-end",skier,{group:directionRoom});
+await call("remove",b,{id:ownID});
+assert.equal((await call("status",a)).liveSessions.some(room=>room.id===directionRoom&&room.joined),false);
+assert.equal((await call("status",b)).liveSessions.find(room=>room.id===directionRoom).participants.filter(person=>person.joined).length,2);
+for(const skier of [b,c])await call("session-end",skier,{group:directionRoom});
 await call("remove",b,{id:thirdBuddy});
 for(const skier of [a,b,c,outsider])await call("resort-presence",skier,{});
 assert.deepEqual((await call("status",a)).nearby,[]);
-await call("remove",b,{id:(await call("status",b)).members[0].id});
 assert.equal((await call("status",a)).members.length,1);
 assert.equal((await call("status",b)).members.length,0);
 await call("presence",a,{generation:generation+3,active:false});

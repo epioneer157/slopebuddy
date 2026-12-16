@@ -32,10 +32,22 @@ jobs:
           node ../scripts/check-fallback-fence.mjs
           node check-fallback-terrain.mjs
           node check-session-directions.mjs
+          node check-notification-review.mjs
       - name: Check deployment credentials
         run: |
           : "${CLOUDFLARE_API_TOKEN:?Missing CLOUDFLARE_API_TOKEN repository secret}"
           : "${CLOUDFLARE_ACCOUNT_ID:?Missing CLOUDFLARE_ACCOUNT_ID repository variable}"
+      - name: Configure optional APNs provider
+        env:
+          APNS_KEY_ID: ${{ secrets.APNS_KEY_ID }}
+          APNS_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APNS_PRIVATE_KEY: ${{ secrets.APNS_PRIVATE_KEY }}
+        run: |
+          if [[ -n "$APNS_KEY_ID" && -n "$APNS_TEAM_ID" && -n "$APNS_PRIVATE_KEY" ]]; then
+            node -e 'console.log(JSON.stringify({APNS_KEY_ID:process.env.APNS_KEY_ID,APNS_TEAM_ID:process.env.APNS_TEAM_ID,APNS_PRIVATE_KEY:process.env.APNS_PRIVATE_KEY}))' | npx --yes wrangler@4.173.1 secret bulk
+          else
+            echo "APNs provider key not configured in repository; existing Worker secrets are preserved." >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Deploy and exercise the Live Buddies API
         run: |
           set -euo pipefail

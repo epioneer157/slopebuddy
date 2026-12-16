@@ -60,9 +60,11 @@ targets:
         FacebookAdvertiserIDCollectionEnabled: false
         LSApplicationQueriesSchemes: [fbapi, fb-messenger-share-api]
         BuddyServiceURL: "$(BUDDY_SERVICE_URL)"
+        SlopePushEnabled: "$(SLOPE_PUSH_ENABLED)"
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.epioneer.slopebuddy
+        SLOPE_PUSH_ENABLED: "NO"
         PROVISIONING_PROFILE_SPECIFIER: "$(PHONE_APP_PROFILE)"
         TARGETED_DEVICE_FAMILY: "1,2"
         META_FB_APP_ID: "0"

@@ -5,7 +5,7 @@ import UIKit
 import UserNotifications
 
 @MainActor
-final class SlopeBuddyAppDelegate: NSObject, UIApplicationDelegate {
+final class SlopeBuddyAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     let recorder = Recorder()
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
@@ -14,6 +14,7 @@ final class SlopeBuddyAppDelegate: NSObject, UIApplicationDelegate {
         }
         // Cancel the removed feature's legacy notifications and monitoring on upgrade.
         let notifications = UNUserNotificationCenter.current()
+        notifications.delegate = self
         notifications.removePendingNotificationRequests(withIdentifiers: ["slopebuddy.start-ski-session"])
         notifications.removeDeliveredNotifications(withIdentifiers: ["slopebuddy.start-ski-session"])
         if UserDefaults.standard.bool(forKey: "slope.chairliftReminder.enabled") {
@@ -24,6 +25,23 @@ final class SlopeBuddyAppDelegate: NSObject, UIApplicationDelegate {
         recorder.receiveWatchRecordings()
         return true
     }
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        UserDefaults.standard.set(deviceToken.map { String(format: "%02x", $0) }.joined(), forKey: "slope.push.token")
+    }
+
+    // The in-app toaster is the foreground presentation; never show a duplicate system banner.
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
+        willPresent notification: UNNotification) async -> UNNotificationPresentationOptions { [] }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
+        didReceive response: UNNotificationResponse) async {
+        let kind = response.notification.request.content.userInfo["kind"] as? String ?? ""
+        await MainActor.run {
+            UserDefaults.standard.set(kind, forKey: "slope.push.open")
+            NotificationCenter.default.post(name: Notification.Name("SlopeBuddyPushOpened"), object: nil)
+        }
+    }
+
 
 
 }

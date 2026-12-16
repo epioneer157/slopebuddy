@@ -681,7 +681,7 @@ function useTerrainModel(service,match,libraryURL,libraryRevision){
   return ready?.id===id?ready.model:null;
 }
 
-function SugarPanorama({terrain=null,terrainName='',resort='sugar',segments=[],fix=null,buddies=[],revision=0,sourceId='',allowSample=false,example=false,historyPlayback=false,focusedSegments=null,buddiesControl=false,showBuddies=false,onBuddyVisibilityChange,ownName='',ownStatus,onOwn,onBuddy,onTrackCoverage}) {
+function SugarPanorama({terrain=null,terrainName='',resort='sugar',segments=[],fix=null,buddies=[],revision=0,sourceId='',allowSample=false,example=false,historyPlayback=false,focusedSegments=null,buddiesControl=false,showBuddies=false,assistanceBuddy,onBuddyVisibilityChange,ownName='',ownStatus,onOwn,onBuddy,onTrackCoverage}) {
   const mapName=(terrain?terrainName:resort==='beech'?'Beech Mountain':'Sugar Mountain')+' 3D map';
   const fileOrigin=location.protocol==='slopebuddy:';
   const targetOrigin=fileOrigin?'*':location.origin;
@@ -746,6 +746,7 @@ function SugarPanorama({terrain=null,terrainName='',resort='sugar',segments=[],f
         if(terrain)frame.current.contentWindow.postMessage({type:'terrain-data',model:terrain,name:terrainName},targetOrigin);
         sendMap(true);
       }}),
+    buddiesControl&&assistanceBuddy&&h(MapAssistanceButton,{buddy:assistanceBuddy}),
     h('button',{type:'button',ref:opener,className:'panorama-expand',
       'aria-label':expanded?'Close full-screen map':'Expand map','aria-expanded':expanded,
       onClick:expanded?collapse:()=>setExpanded(true)},icon(expanded?'close':'expand')),
@@ -866,7 +867,7 @@ function MarshallResortMap({track=[],focused,native,active,showBuddies,onBuddyVi
     }):[];
   return h(React.Fragment,null,
     h(MapViewer,{label:'Marshall Hills trail map',rotatable:false,aspect:640/400,
-      controls:active&&h(MapBuddyToggle,{enabled:showBuddies,onClick:()=>onBuddyVisibilityChange(!showBuddies)})},
+      controls:active&&h(MapBuddyToggle,{buddy:native?.buddy,enabled:showBuddies,onClick:()=>onBuddyVisibilityChange(!showBuddies)})},
       h('div',{className:'marshall-resort-map'},
         h('img',{src:'marshall-hills-map.webp',width:640,height:400,
           alt:'Marshall Hills trail map showing the house and driveway.'}),
@@ -956,7 +957,7 @@ function SessionRuns({day,native,active=false,buddyOnly=false}) {
     day.movementMode&&native?.marshall?.enabled!==false?h(MarshallResortMap,{track:day.track,focused:selected,native,active,showBuddies,onBuddyVisibilityChange,
       onOwn:()=>setShowStatus(true),onBuddy:setFound}):
     hasPanorama&&covered!==false?h(SugarPanorama,{key:displayedMap+':'+(terrain?'generated:'+ (terrain.features?.length?'approved':'fallback')+':'+(native?.mapLibraryRevision||'fallback'):'bundled'),terrain,terrainName:mapMatch?.name,resort:terrain?'generated':displayedMap,segments,focusedSegments:focused,sourceId:day.id||day.resort,
-      buddiesControl:active,showBuddies,onBuddyVisibilityChange,onOwn:()=>setShowStatus(true),onBuddy:setFound,
+      buddiesControl:active,showBuddies,assistanceBuddy:native?.buddy,onBuddyVisibilityChange,onOwn:()=>setShowStatus(true),onBuddy:setFound,
       onTrackCoverage:(drawable,reason)=>{if(!otherMap||reason==='failed')setMapCoverage({map:displayedMap,drawable})},
       ownName:native?.profile?.name||native?.buddy?.roster?.name||'You',
       ownStatus:native?.buddy?.roster?.safety,
@@ -1130,7 +1131,14 @@ function SkiApp({profileId,changeProfile}){
     if(nativeUI&&!native?.startResort){nativeCommand('checkStartResort');return}
     if(window.SlopeInternal?.active(native)){startWithBuddies([],null);return}
     if(canContinueAtResort(native?.continuableSession,native?.startResort))setContinueDay(native.continuableSession);
-    else setPickBuddies(true);
+    else openStartPicker();
+  }
+
+  function openStartPicker() {
+    const hasFriends=native?.buddy?.roster?.members?.some(p=>p.status==='accepted');
+    const hasInvites=native?.buddy?.roster?.liveSessions?.some(room=>!room.joined);
+    if(nativeUI&&!hasFriends&&!hasInvites){startWithBuddies([],null);return}
+    setPickBuddies(true);
   }
 
   function startWithBuddies(invitees,room) {
@@ -1313,10 +1321,9 @@ return h('div',{className:(welcome?'welcome-shell':'app-shell'+(recording?' reco
   deleteDay&&h(DeleteSessionPrompt,{day:deleteDay,onClose:()=>setDeleteDay(null),onDelete:()=>{
     nativeCommand('deleteSavedSession',deleteDay.id);setDeleteDay(null);
   }}),
-  nativeUI&&native?.buddy?.roster?.receipt&&h(BuddyReceipt,{key:native.buddy.roster.receipt.incident,buddy:native.buddy}),
   canContinueAtResort(continueDay,native?.startResort)&&h(SameDaySessionChoice,{
     day:continueDay,onClose:()=>setContinueDay(null),
-    onChoose:id=>{resumeId.current=id;setContinueDay(null);setPickBuddies(true)}}),
+    onChoose:id=>{resumeId.current=id;setContinueDay(null);openStartPicker()}}),
   pickBuddies&&(nativeUI?h(NativeStartPicker,{native,onStart:startWithBuddies,onClose:()=>setPickBuddies(false)}):
     h(BuddyPicker,{profileId,onStart:startWithBuddies,onClose:()=>setPickBuddies(false)})),
   h('nav',{className:'nav','aria-label':'Main navigation'},
@@ -1326,7 +1333,7 @@ return h('div',{className:(welcome?'welcome-shell':'app-shell'+(recording?' reco
         'aria-label':tab,'aria-describedby':notify?'buddy-invite-activity':undefined},
         icon(symbol),tab,notify&&h('span',{className:'buddy-inbox-dot',id:'buddy-invite-activity','aria-label':'New invite activity'}));
     })),
-  nativeUI&&h(BuddySafetyAlert,{buddy:native?.buddy}));
+  nativeUI&&h(BuddySafetyAlert,{buddy:native?.buddy,sessionVisible:s.tab==='Session',onOpenSession:()=>{set('tab','Session');window.scrollTo(0,0)}}));
 }
 ReactDOM.createRoot(document.getElementById('root')).render(h(App));
 if(!window.slopeNative&&'serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});

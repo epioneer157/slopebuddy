@@ -100,3 +100,14 @@ assert.equal(join(jim,modern,legacy,"beech",false),200);
 expect(legacy,dave);
 expect(modern,amy,jim);
 console.log("Passed both invitation directions, pending invites, privacy, duplicates, established group switching, resort isolation and missing client state.");
+
+// Removing a friend from a shared room must preserve the caller's session and others.
+sql.exec("INSERT INTO active_groups VALUES (?,?)",jim,modern);
+sql.exec("INSERT INTO locations VALUES (?,?)",jim,Date.now()/1000);
+storage.transactionSync(()=>service.removeFriend(amy,jim));
+expect(modern,amy);
+assert.equal(service.canJoin(jim,modern),false);
+assert.equal(service.active(modern).id,modern);
+assert.equal(service.rows("SELECT id FROM locations WHERE id=?",jim).length,0);
+expect(legacy,dave);
+console.log("Verified friend removal clears only shared-room membership and GPS.");

@@ -399,3 +399,17 @@ html:has(.panorama-expanded) { overflow:hidden; }
 
 .buddy-arrival-identity { min-width:0; display:grid; gap:3px; text-align:left; }
 .buddy-arrival-identity small { font-size:.72rem; font-weight:650; color:var(--ink); white-space:normal; }
+
+/* Persistent assistance control is above the map's buddy button and navigation. */
+.session-assistance-button{position:fixed;z-index:12;right:16px;bottom:calc(154px + env(safe-area-inset-bottom));width:53px;height:53px;min-height:0;padding:0;display:grid;place-items:center;background:#b54a0a;color:#fff;border:2px solid white;border-radius:50%;box-shadow:0 2px 7px #0b233570}
+.session-assistance-button.emergency{background:#b2192e}.session-assistance-button svg{width:30px;height:30px}
+.buddy-alert-link{display:flex;align-items:center;gap:10px;text-align:left;flex:1;background:transparent;border:0;padding:0;color:inherit;box-shadow:none;font:inherit}
+.buddy-alert-link .buddy-avatar,.feedback-card .buddy-avatar,.toast-dialog-heading .buddy-avatar{width:45px;height:45px;flex:0 0 45px}
+.buddy-emergency-incoming .toast-dialog-heading .buddy-avatar{width:90px;height:90px;flex-basis:auto}
+
+.map-assistance-button{position:absolute;z-index:5;right:12px;bottom:73px;width:53px;height:53px;min-height:0;padding:0;display:grid;place-items:center;background:#b54a0a;color:#fff;border:2px solid #fff;border-radius:50%;box-shadow:0 2px 7px #0b233570}
+.map-assistance-button.emergency{background:#b2192e}.map-assistance-button svg{width:30px;height:30px}
+/* The embedded panorama includes its own map key and footer beneath its Buddy control. */
+.session-panorama .map-assistance-button{bottom:104px}
+.map-dialog .map-assistance-button{bottom:calc(max(12px,env(safe-area-inset-bottom)) + 61px);right:max(12px,env(safe-area-inset-right))}
+.panorama-expanded .map-assistance-button{bottom:calc(104px + env(safe-area-inset-bottom))}

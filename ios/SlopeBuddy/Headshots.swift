@@ -479,7 +479,7 @@ struct HeadshotEditor: View {
                 }
                 .foregroundStyle(Self.ink)
             }
-            Text("Choose a selfie to send to OpenAI. Your headshots are saved here. Buddies only see the one you use as your avatar.")
+            Text("Your selected selfie is sent to OpenAI only when you choose to generate headshots. Buddies only see the avatar you choose.")
                 .font(.subheadline).foregroundStyle(Self.muted)
             if let selfie = store.selfie {
                 HStack {
@@ -495,13 +495,6 @@ struct HeadshotEditor: View {
                     .buttonStyle(HeadshotButtonStyle(primary: false))
                     .disabled(store.busy || store.pending)
             }
-            if store.selfie != nil {
-                Toggle("I agree to send this selfie to OpenAI", isOn: Binding(
-                    get: { store.hasSelfieConsent }, set: { store.setSelfieConsent($0) }))
-                    .font(.subheadline)
-                    .tint(Color(red: 1, green: 0.41, blue: 0.02))
-                    .disabled(store.busy || store.pending)
-            }
             if store.purchasingPack || store.generating {
                 Button {} label: {
                     HStack(spacing: 10) {
@@ -513,17 +506,17 @@ struct HeadshotEditor: View {
                 .disabled(true)
                 .accessibilityLabel(store.generating ? "Creating your four headshots" : "Processing your purchase")
             } else if store.needsDelivery {
-                Button("Finish purchase") { Task { await store.retry() } }
+                Button("Finish purchase & send selfie to OpenAI") { store.setSelfieConsent(true); Task { await store.retry() } }
                     .buttonStyle(HeadshotButtonStyle(primary: true))
-                    .disabled(store.busy || store.selfie == nil || !store.hasSelfieConsent)
+                    .disabled(store.busy || store.selfie == nil)
             } else if store.pending {
                 Button("Check purchase") { Task { await store.retry() } }
                     .buttonStyle(HeadshotButtonStyle(primary: true))
                     .disabled(store.busy)
             } else if store.price != nil {
-                Button(purchaseLabel) { Task { await store.buy() } }
+                Button(purchaseLabel + " · Send selfie to OpenAI") { store.setSelfieConsent(true); Task { await store.buy() } }
                     .buttonStyle(HeadshotButtonStyle(primary: true))
-                    .disabled(store.busy || store.selfie == nil || !store.hasSelfieConsent)
+                    .disabled(store.busy || store.selfie == nil)
             } else if !store.busy && !name.isEmpty {
                 Button("Refresh") { Task { await store.open(name: name) } }
                     .buttonStyle(HeadshotButtonStyle(primary: false))

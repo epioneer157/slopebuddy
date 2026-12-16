@@ -182,6 +182,18 @@ struct PrototypeView: UIViewRepresentable {
                 .sink { [weak self] _ in self?.activate(true) }.store(in: &subscriptions)
             NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)
                 .sink { [weak self] _ in self?.activate(false) }.store(in: &subscriptions)
+            NotificationCenter.default.publisher(for: Notification.Name("SlopeBuddyPushOpened"))
+                .sink { [weak self] _ in self?.openPushDestination() }.store(in: &subscriptions)
+
+        }
+
+        private func openPushDestination() {
+            let defaults = UserDefaults.standard
+            guard let kind = defaults.string(forKey: "slope.push.open") else { return }
+            defaults.removeObject(forKey: "slope.push.open")
+            if kind == "invite" { showingInvitation = true }
+            else if kind == "safety" || kind == "found" { openSessionOnResume = true }
+            scheduleSnapshot()
         }
 
         private func activate(_ active: Bool) {
@@ -189,6 +201,7 @@ struct PrototypeView: UIViewRepresentable {
             foreground = active
             if active {
                 openSessionOnResume = true
+                openPushDestination()
                 scheduleSnapshot()
                 recorder.refreshPrivateResort()
                 recorder.resume()
@@ -401,6 +414,7 @@ struct PrototypeView: UIViewRepresentable {
             case "silenceInvitesOffSlopes":
                 guard let enabled = body["enabled"] as? Bool else { return }
                 UserDefaults.standard.set(enabled, forKey: Self.silenceInvitesKey)
+                Task { await buddies.syncPush() }
                 scheduleSnapshot()
             case "profileSave":
                 saveProfile(name: text, facebook: body["facebookPhoto"] as? String ?? "",

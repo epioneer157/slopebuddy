@@ -1,5 +1,6 @@
 import { Headshots } from "./headshots.mjs";
 import { BuddySessions } from "./sessions.mjs";
+import { BuddyPush, pushConfigured } from "./push.mjs";
 
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const secret = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}(?:\.[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})?$/i;
@@ -36,6 +37,8 @@ export class SkiFriends {
     this.headshots=new Headshots(state.storage,env);
     this.sql=state.storage.sql;
     this.sessions=new BuddySessions(state.storage);
+    this.push=new BuddyPush(state,env);
+    this.pushAvailable=pushConfigured(env);
     this.sql.exec("CREATE TABLE IF NOT EXISTS profiles(id TEXT PRIMARY KEY, token TEXT UNIQUE, name TEXT NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS profile_photos(id TEXT PRIMARY KEY, url TEXT NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS profile_avatars(id TEXT PRIMARY KEY, image TEXT NOT NULL)");
@@ -49,6 +52,7 @@ export class SkiFriends {
     this.sql.exec("CREATE TABLE IF NOT EXISTS ski_safety(id TEXT PRIMARY KEY,host TEXT,status TEXT,incident TEXT,time REAL,found_by TEXT,found_at REAL,dismissed INTEGER DEFAULT 0)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS buddy_safety_alerts(incident TEXT PRIMARY KEY, host TEXT, id TEXT, status TEXT, time REAL)");
     this.sql.exec("CREATE INDEX IF NOT EXISTS buddy_safety_alerts_room ON buddy_safety_alerts(host,time)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS buddy_found_profiles(incident TEXT PRIMARY KEY, id TEXT NOT NULL)");
   }
 
   rows(query,...params) { return this.sql.exec(query,...params).toArray(); }
@@ -80,17 +84,27 @@ export class SkiFriends {
     if(!me)return fail(403);
     const id=me.id;
     if(action==="status")return json(this.snapshot(me));
+    if(action==="push-register"){const status=this.push.register(id,body);return status===200?json({registered:true}):fail(status);}
     if(action.startsWith("headshot"))return this.headshots.handle(action,id,body);
     if(action==="resort-presence"){
       const status=this.sessions.setResort(id,body.resort ?? null);
       return status===200?json(this.snapshot(me)):fail(status);
     }
     if(["session-start","session-join","session-end","session-invite","session-remove"].includes(action)){
+      const mayInvite=(action==="session-start"||action==="session-invite")&&typeof body.group==="string"&&uuid.test(body.group);
+      const pending=()=>this.rows("SELECT id,invited_at FROM buddy_session_members WHERE session=? AND accepted=0 AND inviter=?",body.group??"",id);
+      const before=mayInvite?new Map(pending().map(p=>[p.id,p.invited_at])):new Map();
       const status=action==="session-start"?this.sessions.start(id,body):
         action==="session-join"?this.sessions.join(id,body):
         action==="session-invite"?this.sessions.invite(id,body):
         action==="session-remove"?this.sessions.remove(id,body):
         this.sessions.end(id,body.group);
+      if(status===200&&mayInvite){
+        const room=this.sessions.active(body.group);
+        if(room)for(const recipient of pending().filter(p=>before.get(p.id)!==p.invited_at)){
+          this.push.notify([recipient.id],{kind:"invite",id:room.id,title:"SlopeBuddy invitation",body:me.name+" invited you to a session at "+room.name+"."},{invite:true});
+        }
+      }
       return status===200?json(this.snapshot(me)):fail(status);
     }
     if(action==="profile"){
@@ -129,6 +143,7 @@ export class SkiFriends {
     if(action==="remove"){
       if(typeof body.id!=="string"||!uuid.test(body.id))return fail(400);
       this.storage.transactionSync(()=>{
+        if(this.sessions.areFriends(id,body.id)) this.sessions.removeFriend(id,body.id);
         this.sql.exec("DELETE FROM friends WHERE a=? AND b=?",...[id,body.id].sort());
         this.sql.exec("DELETE FROM ski_groups WHERE (host=? AND guest=?) OR (host=? AND guest=?)",id,body.id,body.id,id);
         this.sql.exec("DELETE FROM invites WHERE id=? AND sender=?",body.id,id);
@@ -168,7 +183,8 @@ export class SkiFriends {
       const host=body.group||this.liveGroup(id);
       if(!host||!this.canJoin(id,host))return fail(409);
       if(body.status==="ok")this.sql.exec("DELETE FROM ski_safety WHERE id=? AND host=?",id,host);
-      else this.storage.transactionSync(()=>{
+      else {
+        const newIncident=this.storage.transactionSync(()=>{
         const incident=crypto.randomUUID(),time=now();
         const changed=this.rows(`INSERT INTO ski_safety VALUES (?,?,?,?,?,NULL,NULL,0)
           ON CONFLICT(id) DO UPDATE SET host=excluded.host,status=excluded.status,incident=excluded.incident,
@@ -177,7 +193,14 @@ export class SkiFriends {
           RETURNING incident`,id,host,body.status,incident,time);
         if(changed.length)this.sql.exec("INSERT INTO buddy_safety_alerts VALUES (?,?,?,?,?)",incident,host,id,body.status,time);
         this.sql.exec("DELETE FROM buddy_safety_alerts WHERE time<=?",time-safetyAlertTTL);
+        return changed.length?incident:null;
       });
+      if(newIncident){
+        const recipients=this.rows("SELECT id FROM buddy_session_members WHERE session=? AND accepted=1 AND id<>?",host,id).map(p=>p.id);
+        const emergency=body.status==="emergency";
+        this.push.notify(recipients,{kind:"safety",id:newIncident,title:emergency?"SlopeBuddy Emergency":"SlopeBuddy buddy alert",body:me.name+(emergency?" reported an emergency. Contact ski patrol or call 911 if needed.":" reported they’re hurt.")});
+      }
+      }
       return json(this.snapshot(me));
     }
     if(action==="found"){
@@ -185,7 +208,12 @@ export class SkiFriends {
          typeof body.incident!=="string"||!uuid.test(body.incident))return fail(400);
       const host=body.group||this.liveGroup(id);
       if(!host||!this.canJoin(id,host)||!this.canJoin(body.id,host))return fail(409);
-      const updated=this.rows("UPDATE ski_safety SET found_by=?,found_at=? WHERE id=? AND host=? AND incident=? AND found_by IS NULL RETURNING id",me.name,now(),body.id,host,body.incident);
+      const updated=this.storage.transactionSync(()=>{
+        const result=this.rows("UPDATE ski_safety SET found_by=?,found_at=? WHERE id=? AND host=? AND incident=? AND found_by IS NULL RETURNING id",me.name,now(),body.id,host,body.incident);
+        if(result.length)this.sql.exec("INSERT OR REPLACE INTO buddy_found_profiles VALUES (?,?)",body.incident,id);
+        return result;
+      });
+      if(updated.length)this.push.notify([body.id],{kind:"found",id:body.incident,title:"Found You",body:me.name+" found you. Help is on the way."});
       return updated.length?json(this.snapshot(me)):fail(409);
     }
     if(action==="dismiss"){
@@ -222,13 +250,16 @@ export class SkiFriends {
     const groups=this.rows("SELECT DISTINCT profiles.id,profiles.name FROM ski_groups JOIN profiles ON profiles.id=host WHERE host=? OR guest=? ORDER BY host=? DESC,profiles.name",id,id,id);
     const liveSessions=this.sessions.listFor(id);
     const host=this.liveGroup(id,ttl)||liveSessions.find(room=>room.joined)?.id;
-    const safetyAlerts=host?this.rows(`SELECT s.id,p.name,s.status,s.incident
+    const safetyAlerts=host?this.rows(`SELECT s.id,p.name,s.status,s.incident,a.image AS avatar,ph.url AS facebookPhoto
       FROM buddy_safety_alerts s JOIN profiles p ON p.id=s.id
+      LEFT JOIN profile_avatars a ON a.id=s.id LEFT JOIN profile_photos ph ON ph.id=s.id
       WHERE s.host=? AND s.id<>? AND s.time>? ORDER BY s.time DESC LIMIT 20`,host,id,now()-safetyAlertTTL)
         .filter(alert=>this.canJoin(alert.id,host)):[];
     const own=this.rows("SELECT status,incident,found_by AS foundBy,found_at AS foundAt,dismissed FROM ski_safety WHERE id=?",id)[0];
     const receipt=own?.foundBy&&!own.dismissed&&own.foundAt>now()-receiptTTL?
-      {incident:own.incident,name:own.foundBy}:null;
+      {incident:own.incident,name:own.foundBy,...(this.rows(`SELECT f.id,a.image AS avatar,p.url AS facebookPhoto
+        FROM buddy_found_profiles f LEFT JOIN profile_avatars a ON a.id=f.id LEFT JOIN profile_photos p ON p.id=f.id
+        WHERE f.incident=?`,own.incident)[0]||{})}:null;
     const skiers=host?this.rows(`SELECT profiles.id,profiles.name,latitude,longitude,locations.time,accuracy,
       speed,elevation,ski_safety.status AS safety,incident,found_by AS foundBy
       FROM active_groups JOIN locations USING(id) JOIN profiles USING(id)
@@ -238,7 +269,7 @@ export class SkiFriends {
         .filter(member=>this.canJoin(member.id,host))
         .map(({id,name,time,latitude,longitude,accuracy,speed,elevation,safety,incident,foundBy})=>
           ({id,name,status:"accepted",safety:safety||"ok",incident,foundBy,location:{time,latitude,longitude,accuracy,speed,elevation}})):[];
-    return {selfID:id,nearby:this.sessions.nearby(id),name:me.name,facebookPhoto:this.rows("SELECT url FROM profile_photos WHERE id=?",id)[0]?.url,groups,skiers,liveSessions,safetyAlerts,safety:host&&own?this.rows("SELECT status FROM ski_safety WHERE id=? AND host=?",id,host)[0]?.status||"ok":"ok",receipt,members:[
+    return {pushAvailable:this.pushAvailable,selfID:id,nearby:this.sessions.nearby(id),name:me.name,facebookPhoto:this.rows("SELECT url FROM profile_photos WHERE id=?",id)[0]?.url,groups,skiers,liveSessions,safetyAlerts,safety:host&&own?this.rows("SELECT status FROM ski_safety WHERE id=? AND host=?",id,host)[0]?.status||"ok":"ok",receipt,members:[
       ...list.map(({id,name,facebookPhoto,avatar})=>({id,name,facebookPhoto,avatar,status:"accepted",location:null})),
       ...this.rows("SELECT id,name,'invited' AS status FROM invites WHERE sender=? AND expires>?",id,now())
     ]};
@@ -248,6 +279,7 @@ export class SkiFriends {
     this.sql.exec("DELETE FROM locations WHERE time<=?",now()-ttl);
     this.sql.exec("DELETE FROM location_metrics WHERE time<=?",now()-ttl);
     this.sql.exec("DELETE FROM ski_safety WHERE COALESCE(found_at,time)<=? AND id NOT IN (SELECT id FROM locations)",now()-receiptTTL);
+    this.sql.exec("DELETE FROM buddy_found_profiles WHERE incident NOT IN (SELECT incident FROM ski_safety)");
     const next=this.rows("SELECT MIN(time) AS min FROM locations")[0].min;
     if(next!==null)await this.storage.setAlarm(Math.max(Date.now()+1000,(next+ttl)*1000));
   }

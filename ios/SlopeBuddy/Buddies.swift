@@ -1,6 +1,8 @@
 import Foundation
 import Security
 import SwiftUI
+import UserNotifications
+import UIKit
 
 struct BuddyLocation: Codable {
     let latitude: Double
@@ -70,15 +72,22 @@ final class BuddyService: ObservableObject {
     struct Receipt: Codable {
         let incident: String
         let name: String
+        let id: String?
+        let avatar: String?
+        let facebookPhoto: String?
     }
 
     struct SafetyAlert: Codable {
+        let id: String?
+        let avatar: String?
+        let facebookPhoto: String?
         let name: String
         let status: String
         let incident: String
     }
 
     struct Roster: Codable {
+        let pushAvailable: Bool?
         let selfID: String?
         let nearby: [String]?
         let name: String
@@ -115,6 +124,8 @@ final class BuddyService: ObservableObject {
         var recipients: [String]? = nil
         var previousGroup: String? = nil
         var directionAware: Bool? = nil
+        var deviceToken: String? = nil
+        var silence: Bool? = nil
     }
 
     @Published private(set) var roster: Roster?
@@ -147,6 +158,9 @@ final class BuddyService: ObservableObject {
     private var resortSentAt: Date = .distantPast
     private var seen: String? = UserDefaults.standard.string(forKey: "slope.friends.seen")
     private var signature: String?
+    private var pushRegistered: String?
+    private var requestedPushPermission = false
+    private var pushSyncing = false
 
     private let keychainQuery: [String: Any] = [
         kSecClass as String: kSecClassGenericPassword,
@@ -197,10 +211,39 @@ final class BuddyService: ObservableObject {
                     } else if !Task.isCancelled {
                         await self.refresh()
                     }
-                    if !Task.isCancelled { refreshLocation() }
+                    if !Task.isCancelled { refreshLocation(); await self.syncPush() }
                 }
                 try? await Task.sleep(for: .seconds(5))
             }
+        }
+    }
+
+    func syncPush() async {
+        guard hasIdentity, roster?.pushAvailable == true,
+              Bundle.main.object(forInfoDictionaryKey: "SlopePushEnabled") as? String == "YES",
+              !pushSyncing else { return }
+        pushSyncing = true
+        defer { pushSyncing = false }
+        let notifications = UNUserNotificationCenter.current()
+        let settings = await notifications.notificationSettings()
+        if settings.authorizationStatus == .notDetermined && !requestedPushPermission {
+            requestedPushPermission = true
+            if (try? await notifications.requestAuthorization(options: [.alert, .sound, .badge])) == true {
+                UIApplication.shared.registerForRemoteNotifications()
+            }
+        } else if settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional {
+            if !requestedPushPermission {
+                requestedPushPermission = true
+                UIApplication.shared.registerForRemoteNotifications()
+            }
+        } else { return }
+        guard let deviceToken = UserDefaults.standard.string(forKey: "slope.push.token") else { return }
+        let silence = UserDefaults.standard.bool(forKey: "slope.profile.silenceInvitesOffSlopes")
+        let signature = deviceToken + ":" + String(silence)
+        if pushRegistered == signature { return }
+        struct Registration: Decodable { let registered: Bool }
+        if let result: Registration = try? await request("push-register", payload: Payload(deviceToken: deviceToken, silence: silence)), result.registered {
+            pushRegistered = signature
         }
     }
 
@@ -457,7 +500,7 @@ final class BuddyService: ObservableObject {
                 sessionStatus = "Couldn’t resolve your buddy session. Try again."
                 return nil
             }
-            sessionStatus = invitees == nil ? "Joined your buddies’ session." : "Session invitations sent."
+            sessionStatus = ""
             return resolved
         } catch {
             if let result: Roster = try? await request("status") {
@@ -472,7 +515,7 @@ final class BuddyService: ObservableObject {
                     }) == true ? joined.first : nil
                 if let resolved = joined.first(where: { $0.id == id }) ?? redirected {
                     apply(result)
-                    sessionStatus = "Joined your buddies’ session."
+                    sessionStatus = ""
                     return resolved
                 }
             }
@@ -491,7 +534,7 @@ final class BuddyService: ObservableObject {
             let result: Roster = try await request("session-invite",
                 payload: Payload(group: group.uuidString.lowercased(), recipients: recipients))
             apply(result)
-            sessionStatus = "Session invitations sent."
+            sessionStatus = ""
         } catch {
             sessionStatus = "Couldn’t send the invitations. Try again."
         }

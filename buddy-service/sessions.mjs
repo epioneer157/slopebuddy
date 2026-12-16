@@ -185,6 +185,19 @@ export class BuddySessions {
     });
   }
 
+  // Removing a friendship also removes that buddy from only the shared rooms.
+  // The caller and unrelated members remain, and personal ski recordings are unaffected.
+  removeFriend(id, recipient) {
+    const shared = this.rows(`SELECT s.id FROM buddy_sessions s
+      JOIN buddy_session_members a ON a.session=s.id AND a.id=? AND a.accepted=1
+      JOIN buddy_session_members b ON b.session=s.id AND b.id=?
+      WHERE s.ended IS NULL AND s.started>?`,id,recipient,now()-liveDuration);
+    for (const room of shared) this.leave(recipient,room.id);
+    // Cancel pending invitations in either direction, without touching other buddies.
+    this.sql.exec(`DELETE FROM buddy_session_members WHERE accepted=0 AND
+      ((id=? AND inviter=?) OR (id=? AND inviter=?))`,id,recipient,recipient,id);
+  }
+
   end(id, group) {
     if (!validID(group)) return 400;
     this.storage.transactionSync(() => this.leave(id, group));

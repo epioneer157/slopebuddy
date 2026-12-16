@@ -275,6 +275,7 @@ function BuddyCardPreview({person,selfID,online,buddy,room,photo,onClose,canDele
   const own=person.id===selfID;
   const reported=own?buddy.roster?.safety:person.safety;
   const status=Object.hasOwn(buddySafetyLabels,reported)?reported:'ok';
+  const inRoom=room?.participants?.some(p=>p.id===person.id&&p.joined);
   return h(BuddyMessageDialog,{title:person.name,onClose,severity:status},
     h('div',{className:'buddy-card-preview'},
       h(BuddyAvatar,{name:person.name,photo:photo(person)}),
@@ -286,15 +287,15 @@ function BuddyCardPreview({person,selfID,online,buddy,room,photo,onClose,canDele
       h('p',{role:'status'},person.foundBy+' found '+person.name+'. Help is on the way.'):
       h('button',{type:'button',className:'hot full',disabled:buddy.busy,
         onClick:()=>nativeCommand('buddyFound',person.id,{incident:person.incident})},'I found you. Help is on the way.')),
-    !own&&canDelete&&(confirmDelete?h('div',{className:'buddy-delete-confirm'},
-      h('p',null,'Remove '+person.name+' from your buddies?'+(person.joined?' This will not end your current buddy session.':' You can invite them again later.')),
+    !own&&canDelete&&(confirmDelete&&!inRoom?h('div',{className:'buddy-delete-confirm'},
+      h('p',null,'Remove '+person.name+' from your buddies? You can invite them again later.'),
       h('div',{className:'buddy-picker-actions'},
         h('button',{type:'button',onClick:()=>setConfirmDelete(false)},'Cancel'),
         h('button',{type:'button',className:'buddy-delete-button',disabled:buddy.busy,onClick:()=>{
           nativeCommand('remove',person.id);
           onClose();
         }},'Remove Friend'))):
-      h('button',{type:'button',className:'buddy-delete-button full',disabled:buddy.busy,onClick:()=>setConfirmDelete(true)},'Remove Friend')),
+      h('button',{type:'button',className:'buddy-delete-button full',disabled:buddy.busy,onClick:()=>{if(inRoom){nativeCommand('remove',person.id);onClose()}else setConfirmDelete(true)}},'Remove Friend')),
     buddy.error&&h('p',{role:'status'},buddy.error));
 }
 
@@ -303,11 +304,12 @@ function BuddyInviteToast({native,onBuddies}) {
   const [dismissed,setDismissed]=React.useState([]);
   const keyFor=item=>item.id+':'+(item.invitedAt||0);
   const room=buddy.roster?.liveSessions?.find(item=>!item.joined&&!dismissed.includes(keyFor(item)));
-  if(!room||onBuddies)return null;
+  if(!room||onBuddies||(native?.profile?.silenceInvitesOffSlopes&&(!native.startResort||window.SlopeInternal?.active(native))))return null;
   const key=keyFor(room);
+  const inviter=buddy.roster?.members?.find(member=>member.id===room.inviterID);
   return h('div',{className:'feedback-stack session-invite-toast',key},
     h('div',{className:'feedback-card'},
-      h(SnowballMascot),h('p',{role:'status'},(room.inviter||room.host)+' invited you to a session at '+room.name+'.'),
+      h(BuddyAvatar,{name:room.inviter||room.host,photo:inviter?.avatar||inviter?.facebookPhoto}),h('p',{role:'status'},(room.inviter||room.host)+' invited you to a session at '+room.name+'.'),
       h('button',{type:'button',className:'hot',onClick:()=>{
         nativeCommand('acceptSessionInvite',room.id);
         setDismissed(previous=>[...previous,key]);
@@ -334,26 +336,71 @@ function BuddyAlertIcon({severity}) {
   return h('span',{className:'buddy-alert-icon '+severity,'aria-hidden':true},h(SnowballMascot,{status:severity}));
 }
 
-function BuddySafetyAlert({buddy}) {
+function assistancePhoto(buddy,person) {
+  const member=buddy?.roster?.members?.find(m=>m.id===person?.id);
+  return person?.avatar||person?.facebookPhoto||member?.avatar||member?.facebookPhoto;
+}
+
+// Keep the alert available even after the transient toast has been opened.
+function currentAssistance(buddy) {
+  const receipt=buddy?.roster?.receipt;
+  const alerts=buddy?.roster?.safetyAlerts||[];
+  return alerts.find(a=>a.status==='emergency')||(receipt?{...receipt,kind:'receipt'}:alerts.find(a=>a.status==='hurt'));
+}
+function MapAssistanceButton({buddy}) {
+  const item=currentAssistance(buddy);
+  return item&&h('button',{type:'button',className:'map-assistance-button '+(item.status==='emergency'?'emergency':''),'aria-label':'Open buddy alert',
+    onClick:()=>window.dispatchEvent(new Event('slope-open-assistance'))},icon('alert'));
+}
+function BuddySafetyAlert({buddy,onOpenSession,sessionVisible}) {
   const [dismissed,setDismissed]=React.useState({});
-  const alerts=(buddy?.roster?.safetyAlerts||[]).filter(item=>!dismissed[item.incident]&&
-    (item.status==='emergency'||item.status==='hurt'));
-  const alert=alerts.find(item=>item.status==='emergency')||alerts[0];
-  if(!alert)return null;
-  const dismiss=()=>setDismissed(previous=>({...previous,[alert.incident]:true}));
-  if(alert.status==='emergency'){
-    return h(BuddyMessageDialog,{key:alert.incident,title:'Emergency',severity:'emergency',urgent:true,onClose:dismiss},
-      h('div',{className:'buddy-emergency-content'},
-        h('p',{className:'buddy-emergency-name'},alert.name),
-        h('p',null,'has reported an emergency.'),
-        h('p',{className:'buddy-emergency-guidance'},'Contact ski patrol or call 911 if immediate assistance is needed.'),
-        h('button',{type:'button',className:'full buddy-emergency-dismiss',onClick:dismiss},'Dismiss Alert')));
-  }
-  return h('div',{className:'feedback-stack buddy-safety-alert',key:alert.incident},
+  const [opened,setOpened]=React.useState(null);
+  const receipt=buddy?.roster?.receipt;
+  const alerts=(buddy?.roster?.safetyAlerts||[]).filter(item=>
+    item.status==='emergency'||item.status==='hurt');
+  const emergency=alerts.find(item=>item.status==='emergency'&&!dismissed[item.incident]);
+  const hurt=alerts.find(item=>item.status==='hurt'&&!dismissed[item.incident]);
+  const group=buddy?.roster?.liveSessions?.find(room=>room.joined&&room.id===buddy.selectedGroup);
+  const observed=(group?.participants||[]).find(person=>person.id!==buddy.roster.selfID&&person.joined&&person.incident&&person.foundBy&&!dismissed['found:'+person.incident]);
+  const active=currentAssistance(buddy);
+  const current=opened==='receipt'?receipt:alerts.find(a=>a.incident===opened);
+  const mark=incident=>setDismissed(previous=>({...previous,[incident]:true}));
+  const open=(item,kind)=>{onOpenSession?.();setOpened(kind==='receipt'?'receipt':item.incident);mark(item.incident)};
+  const close=()=>setOpened(null);
+  React.useEffect(()=>{
+    const show=()=>{if(active)open(active,active.kind)};
+    window.addEventListener('slope-open-assistance',show);
+    return()=>window.removeEventListener('slope-open-assistance',show);
+  },[active?.incident,active?.kind,onOpenSession]);
+  const photo=item=>assistancePhoto(buddy,item);
+  const warning=hurt&&h('div',{className:'feedback-stack buddy-safety-alert',key:hurt.incident},
     h('div',{className:'feedback-card buddy-warning-card',role:'alert'},
-      h(BuddyAlertIcon,{severity:'hurt'}),
-      h('p',null,alert.name+' reported they’re hurt.'),
-      h(CloseButton,{label:'Dismiss warning',className:'feedback-close',onClick:dismiss})));
+      h('button',{type:'button',className:'buddy-alert-link',onClick:()=>open(hurt)},
+        h(BuddyAvatar,{name:hurt.name,photo:photo(hurt)}),h('span',null,hurt.name+' reported they’re hurt.')),
+      h(CloseButton,{label:'Dismiss warning',className:'feedback-close',onClick:()=>mark(hurt.incident)})));
+  const foundToast=receipt&&!dismissed[receipt.incident]&&h('div',{className:'feedback-stack buddy-safety-alert',key:receipt.incident},
+    h('div',{className:'feedback-card',role:'status'},
+      h('button',{type:'button',className:'buddy-alert-link',onClick:()=>open(receipt,'receipt')},
+        h(BuddyAvatar,{name:receipt.name,photo:photo(receipt)}),h('span',null,receipt.name+' found you. Help is on the way.')),
+      h(CloseButton,{label:'Dismiss message',className:'feedback-close',onClick:()=>mark(receipt.incident)})));
+  const observedToast=observed&&h('div',{className:'feedback-stack buddy-safety-alert',key:'found:'+observed.incident},
+    h('div',{className:'feedback-card',role:'status'},
+      h(BuddyAvatar,{name:observed.name,photo:photo(observed)}),
+      h('p',null,observed.foundBy+' found '+observed.name+'. Help is on the way.'),
+      h(CloseButton,{label:'Dismiss message',className:'feedback-close',onClick:()=>mark('found:'+observed.incident)})));
+  const urgent=emergency&&!current&&h(BuddyMessageDialog,{key:emergency.incident,title:'Emergency',severity:'emergency',urgent:true,person:{name:emergency.name,photo:photo(emergency)},onClose:()=>mark(emergency.incident)},
+    h('div',{className:'buddy-emergency-content'},
+      h('p',{className:'buddy-emergency-name'},emergency.name),h('p',null,'has reported an emergency.'),
+      h('p',{className:'buddy-emergency-guidance'},'Contact ski patrol or call 911 if immediate assistance is needed.'),
+      h('button',{type:'button',className:'full buddy-emergency-dismiss',onClick:()=>open(emergency)},'Open Session'),
+      h('button',{type:'button',className:'full buddy-emergency-dismiss',onClick:()=>mark(emergency.incident)},'Dismiss Alert')));
+  const detail=current&&(opened==='receipt'?h(FoundYouConfirmation,{key:current.incident,name:current.name,photo:photo(current),onOkay:()=>{nativeCommand('buddyDismiss',current.incident);close()},busy:buddy.busy,error:buddy.error}):
+    h(BuddyMessageDialog,{key:current.incident,title:current.status==='emergency'?'Emergency':'Buddy needs help',severity:current.status,person:{name:current.name,photo:photo(current)},onClose:close},
+      h('p',null,current.name+(current.status==='emergency'?' has reported an emergency.':' reported they’re hurt.')),
+      h('p',null,'Contact ski patrol or call 911 if immediate assistance is needed.'),
+      h('button',{className:'hot full',disabled:buddy.busy,onClick:()=>{nativeCommand('buddyFound',current.id,{incident:current.incident});close()}},'Send Found You')));
+  return h(React.Fragment,null,!current&&!emergency&&(foundToast||warning||observedToast),urgent,detail,
+    active&&sessionVisible&&h('button',{type:'button',className:'session-assistance-button '+(active.status==='emergency'?'emergency':''),'aria-label':'Open buddy alert',onClick:()=>open(active,active.kind)},icon('alert')));
 }
 
 function sessionBuddySkiers(native, match=native?.session?.match||native?.resort) {
@@ -379,13 +426,13 @@ function LiveTerrainRuns({native,day,match=day.match,active=true,fitResortOnly=f
   const features=fitResortOnly?[]:[...runs.flatMap(run=>run.segments.flat()),...people.map(person=>person.location)];
   return h('figure',{className:'trail-map'},
     h(MapViewer,{label:match.name+' terrain map',rotatable:true,aspect:1.5,
-      controls:active&&h(MapBuddyToggle,{enabled:showBuddies,onClick:()=>onBuddyVisibilityChange(!showBuddies)})},
+      controls:active&&h(MapBuddyToggle,{buddy:native?.buddy,enabled:showBuddies,onClick:()=>onBuddyVisibilityChange(!showBuddies)})},
       h(NativeTerrainImage,{match,coordinate,runs,features,focusRun,people:active&&showBuddies?people:null,onOwn,onBuddy})),
     h(NativeTerrainCredit,{}));
 }
 
-function MapBuddyToggle({enabled,onClick}) {
-  return h('button',{type:'button',className:'map-buddy-toggle','aria-label':'Buddies','aria-pressed':enabled,onClick},icon('buddies'));
+function MapBuddyToggle({enabled,onClick,buddy}) {
+  return h(React.Fragment,null,h(MapAssistanceButton,{buddy}),h('button',{type:'button',className:'map-buddy-toggle','aria-label':'Buddies','aria-pressed':enabled,onClick},icon('buddies')));
 }
 
 function MapBuddyPin({person,x,y,onClick}) {
@@ -420,7 +467,7 @@ function BuddySafetyControls({buddy,heading=true}) {
     h('p',null,'Status alerts your ski group. In an emergency, contact ski patrol or call 911.'));
 }
 
-function BuddyMessageDialog({title,onClose,children,severity,urgent=false}) {
+function BuddyMessageDialog({title,onClose,children,severity,urgent=false,person}) {
   const dialog=React.useRef(null);
   const titleID=React.useId();
   const emergency=severity==='emergency';
@@ -432,11 +479,11 @@ function BuddyMessageDialog({title,onClose,children,severity,urgent=false}) {
     role:urgent?'alertdialog':undefined,onClose,onCancel:onClose?undefined:event=>event.preventDefault()},
     onClose&&h(CloseButton,{className:'buddy-picker-close',label:urgent?'Dismiss emergency alert':'Close message',onClick:()=>dialog.current.close()}),
     h('div',{className:'toast-dialog-heading'},
-      emergency||warning?h(BuddyAlertIcon,{severity}):h(SnowballMascot),h('h2',{id:titleID},title)),children);
+      person?h(BuddyAvatar,{name:person.name,photo:person.photo}):emergency||warning?h(BuddyAlertIcon,{severity}):h(SnowballMascot),h('h2',{id:titleID},title)),children);
 }
 
-function FoundYouConfirmation({name,foundMember,onOkay,busy,error}) {
-  return h(BuddyMessageDialog,{title:'Found You'},
+function FoundYouConfirmation({name,foundMember,photo,foundPhoto,onOkay,busy,error}) {
+  return h(BuddyMessageDialog,{title:'Found You',person:{name:foundMember||name,photo:foundMember?foundPhoto:photo}},
     h('p',null,name+' found '+(foundMember||'you')+'. Help is on the way.'),
     h('button',{className:'hot full',disabled:busy,onClick:onOkay},'OK'),
     error&&h('p',{role:'status'},error));
@@ -444,17 +491,16 @@ function FoundYouConfirmation({name,foundMember,onOkay,busy,error}) {
 
 function BuddyReceipt({buddy}) {
   const {incident,name}=buddy.roster.receipt;
-  return h(FoundYouConfirmation,{name,onOkay:()=>nativeCommand('buddyDismiss',incident),busy:buddy.busy,error:buddy.error});
+  return h(FoundYouConfirmation,{name,photo:assistancePhoto(buddy,buddy.roster.receipt),onOkay:()=>nativeCommand('buddyDismiss',incident),busy:buddy.busy,error:buddy.error});
 }
 
 function BuddyFoundPrompt({member,buddy,onClose}) {
   const current=buddy.roster?.skiers?.find(skier=>skier.id===member.id&&skier.incident===member.incident);
-  if(current?.foundBy)return h(FoundYouConfirmation,{name:current.foundBy,foundMember:member.name,onOkay:onClose});
+  if(current?.foundBy)return h(FoundYouConfirmation,{name:current.foundBy,foundMember:member.name,foundPhoto:assistancePhoto(buddy,member),onOkay:onClose});
   return h(BuddyMessageDialog,{title:'Found You',onClose,severity:current?.safety||member.safety},
     h('p',null,'Send '+member.name+' a message that you found them and help is on the way.'),
     h('button',{className:'hot full',disabled:!current||buddy.busy,
       onClick:()=>nativeCommand('buddyFound',member.id,{incident:member.incident})},'Send Found You'),
-    !current&&h('p',{role:'status'},'This alert is no longer on the map.'),
     buddy.error&&h('p',{role:'status'},buddy.error));
 }
 
