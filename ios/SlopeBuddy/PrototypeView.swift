@@ -81,6 +81,16 @@ struct PrototypeView: UIViewRepresentable {
         private static let roomResortKey = "slope.friends.activeRoomResort"
         private static let roomSharingKey = "slope.friends.activeRoomSharing"
         private static let joinedSessionKey = "slope.friends.joinedSession"
+        private static let silenceInvitesKey = "slope.profile.silenceInvitesOffSlopes"
+        private var silenceInvitesOffSlopes: Bool {
+            UserDefaults.standard.bool(forKey: Self.silenceInvitesKey)
+        }
+        private var showInviteActivity: Bool {
+            // Silence the alert, not the invitation roster or unread state.
+            // A stale or simulated GPS fix is not physical resort presence.
+            buddies.activity && (!silenceInvitesOffSlopes ||
+                (!recorder.isVirtualResort && recorder.startResort != nil))
+        }
         private var connectingRoom = false
         private var lastResortRefresh: Date = .distantPast
         private var sharing: Bool {
@@ -227,7 +237,8 @@ struct PrototypeView: UIViewRepresentable {
                 notice: appNotice,
                 continuableSession: recorder.continuableSession.map(Day.init),
                 startResort: recorder.startResort,
-                profile: NativeProfileData(name: profileName, photo: localPhoto, facebookPhoto: facebookPhoto, status: profileStatus),
+                profile: NativeProfileData(name: profileName, photo: localPhoto, facebookPhoto: facebookPhoto, status: profileStatus,
+                                           silenceInvitesOffSlopes: silenceInvitesOffSlopes),
                 marshall: MarshallTest(enabled: recorder.marshallEnabled, pin: recorder.marshallPin, watching: recorder.marshallWatching,
                     detected: recorder.marshallDetected, status: recorder.marshallStatus, alignment: recorder.marshallAlignment,
                     modelReady: FileManager.default.fileExists(atPath: marshallModelURL.path),
@@ -237,7 +248,7 @@ struct PrototypeView: UIViewRepresentable {
                 buddy: BuddyState(configured: buddies.configured, hasIdentity: buddies.hasIdentity,
                     roster: buddies.roster, selectedGroup: buddies.selectedGroup, pendingCode: buddies.pendingCode, inviter: buddies.inviter, joinOnOpen: buddies.joinOnOpen,
                     invitationReady: buddies.inviteLink != nil, busy: buddies.busy,
-                    activity: buddies.activity, error: buddies.error, sharing: sharing,
+                    activity: showInviteActivity, error: buddies.error, sharing: sharing,
                     waitingForResort: activeRoom != nil && !(recorder.location.map { eligibleBuddyFix($0) } ?? false),
                     sharedLocationTime: buddies.sharedLocationTime,
                     openInvitation: showingInvitation, qrCode: qrCode, qrStatus: qrStatus,
@@ -373,6 +384,10 @@ struct PrototypeView: UIViewRepresentable {
                 }
             case "deleteSavedSession":
                 if let id = UUID(uuidString: text) { recorder.deleteSession(id) }
+            case "silenceInvitesOffSlopes":
+                guard let enabled = body["enabled"] as? Bool else { return }
+                UserDefaults.standard.set(enabled, forKey: Self.silenceInvitesKey)
+                scheduleSnapshot()
             case "profileSave":
                 saveProfile(name: text, facebook: body["facebookPhoto"] as? String ?? "",
                             useFacebook: body["useFacebook"] as? Bool ?? false)
@@ -966,6 +981,7 @@ private struct NativeProfileData: Encodable {
     let photo: String?
     let facebookPhoto: String
     let status: String
+    let silenceInvitesOffSlopes: Bool
 }
 
 private struct MarshallTest: Encodable {

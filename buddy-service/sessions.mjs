@@ -12,6 +12,9 @@ export class BuddySessions {
     this.sql = storage.sql;
     this.sql.exec("CREATE TABLE IF NOT EXISTS buddy_sessions(id TEXT PRIMARY KEY, owner TEXT NOT NULL, resort TEXT NOT NULL, name TEXT NOT NULL, started REAL NOT NULL, ended REAL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS buddy_session_members(session TEXT, id TEXT, accepted INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(session,id))");
+    if (!this.rows("PRAGMA table_info(buddy_sessions)").some(column => column.name === "direction_aware")) {
+      this.sql.exec("ALTER TABLE buddy_sessions ADD COLUMN direction_aware INTEGER NOT NULL DEFAULT 0");
+    }
     this.sql.exec("CREATE TABLE IF NOT EXISTS resort_presence(id TEXT PRIMARY KEY, resort TEXT NOT NULL, time REAL NOT NULL)");
     this.sql.exec("CREATE INDEX IF NOT EXISTS buddy_session_members_id ON buddy_session_members(id)");
     if (!this.rows("PRAGMA table_info(buddy_session_members)").some(column => column.name === "inviter")) {
@@ -95,13 +98,14 @@ export class BuddySessions {
       }));
   }
 
-  start(id, {group, resort, name, recipients}) {
+  start(id, {group, resort, name, recipients, directionAware}) {
     if (!validID(group) || typeof resort !== "string" || !resort || resort.length > 150 ||
         typeof name !== "string" || !name || name.length > 150 || !this.allowedRecipients(id, recipients)) return 400;
     return this.storage.transactionSync(() => {
       const current = this.rows("SELECT owner FROM buddy_sessions WHERE id=?",group)[0];
       if (current) return current.owner === id && this.canJoin(id, group) ? 200 : 409;
-      this.sql.exec("INSERT INTO buddy_sessions VALUES (?,?,?,?,?,NULL)",group,id,resort,name,now());
+      this.sql.exec("INSERT INTO buddy_sessions (id,owner,resort,name,started,ended,direction_aware) VALUES (?,?,?,?,?,NULL,?)",
+        group,id,resort,name,now(),directionAware === true ? 1 : 0);
       this.sql.exec("INSERT INTO buddy_session_members (session,id,accepted) VALUES (?,?,1)",group,id);
       for (const recipient of recipients) this.addInvite(group, recipient, id);
       return 200;
@@ -134,7 +138,7 @@ export class BuddySessions {
     return this.end(id, group);
   }
 
-  join(id, {group, resort, previousGroup}) {
+  join(id, {group, resort, previousGroup, directionAware}) {
     if (!validID(group) || (previousGroup != null && !validID(previousGroup))) return 400;
     return this.storage.transactionSync(() => {
       const session = this.active(group);
@@ -147,14 +151,16 @@ export class BuddySessions {
         JOIN buddy_session_members m ON m.session=s.id
         WHERE m.id=? AND m.accepted=1 AND s.id<>? AND s.ended IS NULL AND s.started>?
         ORDER BY (s.id=?) DESC, s.started DESC LIMIT 1`, id,group,now()-liveDuration,previousGroup ?? "")[0];
-      if (!member.accepted && !this.canJoin(member.inviter,group)) return 403;
       const accepted = this.rows("SELECT id FROM buddy_session_members WHERE session=? AND accepted=1",group);
 
       // A solo inviter creates a temporary room when sending their first invite.
       // If the recipient already has a session at the same resort, accepting
       // brings that inviter into the existing room rather than moving the recipient.
       // Never merge two populated groups, nor move anyone across resort areas.
-      if (!member.accepted && prior?.resort === session.resort &&
+      // Only redirect if both installed clients understand the resolved room;
+      // older TestFlight versions cannot follow a server-side room replacement.
+      if (directionAware === true && session.direction_aware === 1 &&
+          !member.accepted && prior?.resort === session.resort &&
           accepted.length === 1 && accepted[0].id === member.inviter &&
           !this.canJoin(member.inviter,prior.id)) {
         const inviter = member.inviter;

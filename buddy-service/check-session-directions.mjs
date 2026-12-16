@@ -30,8 +30,8 @@ const group=id(), provisional=id(), established=id(), remote=id();
 for (const [a,b] of [[tom,amy],[tom,dave],[jim,amy],[jim,tricia],[jim,dave]]) {
   sql.exec("INSERT INTO friends VALUES (?,?)",...[a,b].sort());
 }
-const start=(who,room,recipients,resort="sugar")=>service.start(who,{group:room,resort,name:resort,recipients});
-const join=(who,room,previousGroup,resort="sugar")=>service.join(who,{group:room,resort,previousGroup});
+const start=(who,room,recipients,resort="sugar",directionAware=true)=>service.start(who,{group:room,resort,name:resort,recipients,directionAware});
+const join=(who,room,previousGroup,resort="sugar",directionAware=true)=>service.join(who,{group:room,resort,previousGroup,directionAware});
 const members=room=>service.rows("SELECT id FROM buddy_session_members WHERE session=? AND accepted=1",room).map(row=>row.id).sort();
 const expect=(room,...people)=>assert.deepEqual(members(room),people.sort());
 
@@ -86,4 +86,17 @@ assert.equal(start(dave,draft,[jim],"beech"),200);
 assert.equal(join(jim,draft,undefined,"beech"),200);
 expect(remote,jim,amy,dave);
 assert.equal(service.active(draft),undefined);
+// Older clients must never receive a room redirect they cannot follow.
+assert.equal(service.end(dave,remote),200);
+const legacy=id();
+assert.equal(start(dave,legacy,[jim],"beech",false),200);
+assert.equal(join(jim,legacy,remote,"beech"),200);
+expect(remote,amy);
+expect(legacy,dave,jim);
+assert.equal(service.end(amy,remote),200);
+const modern=id();
+assert.equal(start(amy,modern,[jim],"beech"),200);
+assert.equal(join(jim,modern,legacy,"beech",false),200);
+expect(legacy,dave);
+expect(modern,amy,jim);
 console.log("Passed both invitation directions, pending invites, privacy, duplicates, established group switching, resort isolation and missing client state.");

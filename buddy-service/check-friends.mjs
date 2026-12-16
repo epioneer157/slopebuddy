@@ -203,17 +203,17 @@ await call("session-end",outsider,{group:lateGroup});
 assert.equal((await call("status",outsider)).liveSessions.length,0);
 // Both invitation directions must preserve the established room.
 const directionRoom=crypto.randomUUID(), soloRoom=crypto.randomUUID();
-await call("session-start",a,{group:directionRoom,resort:"sugar",name:"Sugar Mountain Resort",recipients:[firstBuddy]});
+await call("session-start",a,{group:directionRoom,resort:"sugar",name:"Sugar Mountain Resort",recipients:[firstBuddy],directionAware:true});
 await call("session-join",b,{group:directionRoom,resort:"sugar"});
-await call("session-start",c,{group:soloRoom,resort:"sugar",name:"Sugar Mountain Resort",recipients:[ownID]});
-const preserved=await call("session-join",a,{group:soloRoom,resort:"sugar",previousGroup:directionRoom});
+await call("session-start",c,{group:soloRoom,resort:"sugar",name:"Sugar Mountain Resort",recipients:[ownID],directionAware:true});
+const preserved=await call("session-join",a,{group:soloRoom,resort:"sugar",previousGroup:directionRoom,directionAware:true});
 assert.deepEqual(preserved.liveSessions.filter(room=>room.joined).map(room=>room.id),[directionRoom]);
 for(const skier of [a,b,c]){
   const rooms=(await call("status",skier)).liveSessions.filter(room=>room.joined);
   assert.deepEqual(rooms.map(room=>room.id),[directionRoom]);
   assert.equal(rooms[0].participants.filter(person=>person.joined).length,3);
 }
-await call("session-join",a,{group:soloRoom,resort:"sugar",previousGroup:directionRoom},403);
+await call("session-join",a,{group:soloRoom,resort:"sugar",previousGroup:directionRoom,directionAware:true},403);
 for(const skier of [a,b,c])await call("session-end",skier,{group:directionRoom});
 await call("remove",b,{id:thirdBuddy});
 for(const skier of [a,b,c,outsider])await call("resort-presence",skier,{});

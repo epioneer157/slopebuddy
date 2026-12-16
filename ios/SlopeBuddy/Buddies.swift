@@ -114,6 +114,7 @@ final class BuddyService: ObservableObject {
         var resort: String? = nil
         var recipients: [String]? = nil
         var previousGroup: String? = nil
+        var directionAware: Bool? = nil
     }
 
     @Published private(set) var roster: Roster?
@@ -445,7 +446,7 @@ final class BuddyService: ObservableObject {
             let action = invitees == nil ? "session-join" : "session-start"
             let result: Roster = try await request(action,
                 payload: Payload(name: resortName, group: id, resort: resortID, recipients: invitees,
-                                 previousGroup: previousRoom?.uuidString.lowercased()))
+                                 previousGroup: previousRoom?.uuidString.lowercased(), directionAware: true))
             apply(result)
             // The server may keep the recipient in their existing room and
             // move the solo inviter into it. Use the authoritative roster ID.
