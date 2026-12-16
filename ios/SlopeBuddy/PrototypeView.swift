@@ -254,6 +254,13 @@ struct PrototypeView: UIViewRepresentable {
             webView.evaluateJavaScript("window.slopeReceive?.(\(json))")
         }
 
+        // The custom app URL scheme cannot reliably perform fetch/XHR on iOS.
+        // Return JSON as inert base64 data, never as executable server text.
+        private func sendMapData(_ request: Int, _ data: Data?) {
+            let payload = data.map { "'" + $0.base64EncodedString() + "'" } ?? "null"
+            webView?.evaluateJavaScript("window.slopeReceiveMapData?.(\(request), \(payload))")
+        }
+
         func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
             guard message.frameInfo.isMainFrame, message.frameInfo.request.url?.scheme == "slopebuddy",
                   let body = message.body as? [String: Any], let action = body["action"] as? String else { return }
@@ -263,6 +270,25 @@ struct PrototypeView: UIViewRepresentable {
                 ready = true
                 activate(UIApplication.shared.applicationState == .active)
                 pushSnapshot()
+            case "mapLibraryData":
+                guard let request = body["request"] as? Int else { return }
+                switch text {
+                case "manifest":
+                    sendMapData(request, Resort.libraryManifestData)
+                case "catalog":
+                    let data = Bundle.main.url(forResource: "resort-catalog", withExtension: "json").flatMap { try? Data(contentsOf: $0) }
+                    sendMapData(request, data)
+                case "package":
+                    guard let id = body["id"] as? String, let revision = body["revision"] as? String else {
+                        sendMapData(request, nil); return
+                    }
+                    Task { @MainActor [weak self] in
+                        let data = await Resort.downloadApprovedMap(id: id, revision: revision)
+                        self?.sendMapData(request, data)
+                    }
+                default: sendMapData(request, nil)
+                }
+                return
             #if SLOPEBUDDY_INTERNAL
             case "trapDoorSearch":
                 // Return only a compact result list over the existing native bridge.

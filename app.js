@@ -626,7 +626,8 @@ const approvedMapLoads=new Map();
 async function loadApprovedMap(service,match,revision){
   if(!service||!match||!revision||['sugar','beech','marshall-hill'].includes(match.key))return null;
   const manifest=await loadSharedMapManifest(revision);
-  const entry=closestApprovedMap(manifest?.maps,match.key||match.name,match.longitude,match.latitude);
+  if(!manifest)throw Error("Approved map catalog unavailable");
+  const entry=closestApprovedMap(manifest.maps,match.key||match.name,match.longitude,match.latitude);
   if(!entry||!/^([a-z0-9-]+)$/.test(entry.id)||!/^([0-9a-f]{64})$/.test(entry.revision))return null;
   const key='approved-map/v1/'+entry.id+'/'+entry.revision;
   if(approvedMapLoads.has(key))return approvedMapLoads.get(key);
@@ -637,9 +638,14 @@ async function loadApprovedMap(service,match,revision){
   const promise=(async()=>{
     let pkg;try{pkg=JSON.parse(localStorage.getItem(key))}catch{}
     if(!valid(pkg)){
-      const r=await fetch(service.replace(/\/$/,'')+'/v1/maps/'+entry.id+'/'+entry.revision,{signal:AbortSignal.timeout(15000),credentials:'omit'});
-      if(!r.ok)throw Error('Approved map unavailable');
-      pkg=await r.json();if(!valid(pkg))throw Error('Invalid approved map package');
+      if(location.protocol==='slopebuddy:'&&window.slopeNative){
+        pkg=await nativeMapData('package',{id:entry.id,revision:entry.revision});
+      }else{
+        const r=await fetch(service.replace(/\/$/,'')+'/v1/maps/'+entry.id+'/'+entry.revision,{signal:AbortSignal.timeout(15000),credentials:'omit'});
+        if(!r.ok)throw Error('Approved map unavailable');
+        pkg=await r.json();
+      }
+      if(!valid(pkg))throw Error('Invalid approved map package');
       try{
         const keys=Object.keys(localStorage).filter(k=>k.startsWith('approved-map/v1/'));
         while(keys.length>=16)localStorage.removeItem(keys.shift());
@@ -658,9 +664,17 @@ function useTerrainModel(service,match,libraryURL,libraryRevision){
   React.useEffect(()=>{
     if((!service&&!libraryURL)||!id)return;
     let cancelled=false,timer,attempts=0;
-    const run=()=>loadApprovedMap(libraryURL,match,libraryRevision).catch(()=>null).then(model=>model||loadTerrain(service,id)).then(model=>{
-      if(!cancelled)setReady({id,model});
-    }).catch(()=>{if(!cancelled&&++attempts<3)timer=setTimeout(run,attempts*10000)});
+    const run=async()=>{
+      let model=null,failed=false;
+      try{model=await loadApprovedMap(libraryURL,match,libraryRevision)}catch{failed=true}
+      if(cancelled)return;
+      if(model){setReady({id,model});return}
+      try{
+        const fallback=await loadTerrain(service,id);
+        if(!cancelled)setReady({id,model:fallback});
+      }catch{failed=true}
+      if(!cancelled&&failed&&++attempts<3)timer=setTimeout(run,attempts*5000);
+    };
     run();
     return ()=>{cancelled=true;clearTimeout(timer)};
   },[service,id,libraryURL,libraryRevision]);
@@ -938,6 +952,7 @@ function SessionRuns({day,native,active=false,buddyOnly=false}) {
           if(displayedMap===resortMapIdentity(choice))return;
           setMapCoverage(null);mapChoice.choose(choice);
         }},resortMapLabel(choice.name)))),
+    terrain&&!terrain.features?.length&&h('p',{className:'resort-location-status',role:'status'},'Trail map unavailable · terrain only'),
     day.movementMode&&native?.marshall?.enabled!==false?h(MarshallResortMap,{track:day.track,focused:selected,native,active,showBuddies,onBuddyVisibilityChange,
       onOwn:()=>setShowStatus(true),onBuddy:setFound}):
     hasPanorama&&covered!==false?h(SugarPanorama,{key:displayedMap+':'+(terrain?'generated:'+ (terrain.features?.length?'approved':'fallback')+':'+(native?.mapLibraryRevision||'fallback'):'bundled'),terrain,terrainName:mapMatch?.name,resort:terrain?'generated':displayedMap,segments,focusedSegments:focused,sourceId:day.id||day.resort,

@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import {importApprovedMaps} from './import-map-studio.mjs';
 const catalog=JSON.parse(fs.readFileSync(new URL('../resort-catalog.json',import.meta.url)));
-const context=vm.createContext({console});
+const context=vm.createContext({console,window:{}});
 vm.runInContext(fs.readFileSync(new URL('../resort-location.js',import.meta.url),'utf8'),context);
 const same=(a,b)=>context.sameSessionResort(a,b);
 context.setConnectedResortPairs(catalog.connectedResortPairs);

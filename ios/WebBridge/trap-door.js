@@ -61,7 +61,7 @@
   }
   function Banner({native}) {
     if(!native?.trapDoor?.resort)return null;
-    return H('div',{role:'status',style:{background:'#fff0d7',color:'#743b00',padding:'8px 16px',
+    return H('div',{role:'status',style:{background:'#fff0d7',color:'#743b00',padding:'calc(8px + env(safe-area-inset-top)) 16px 8px',
       display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,fontSize:13}},
       H('span',null,'Virtual resort · '+native.trapDoor.resort.name),
       H('button',{type:'button',style:{fontSize:12},onClick:()=>nativeCommand('trapDoorExit')},'Exit'));

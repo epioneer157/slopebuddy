@@ -26,6 +26,8 @@ targets:
         buildPhase: resources
       - path: ../resort-fallback-footprints.json
         buildPhase: resources
+      - path: ApprovedMapSeed.json
+        buildPhase: resources
     dependencies:
       - package: Facebook
         products: [FacebookCore, FacebookLogin]
@@ -77,6 +79,8 @@ targets:
       - path: ../resort-catalog.json
         buildPhase: resources
       - path: ../resort-fallback-footprints.json
+        buildPhase: resources
+      - path: ApprovedMapSeed.json
         buildPhase: resources
     dependencies:
       - target: SlopeBuddyWatchWidgets

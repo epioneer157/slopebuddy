@@ -33,6 +33,12 @@ jobs:
           node ../scripts/check-fallback-fence.mjs
       - name: Check shared approved map library
         run: cd .. && node scripts/check-shared-map-library.mjs
+      - name: Check actual approved Park City map loading
+        run: |
+          map_revision=$(python3 -c 'import json; print(next(x["revision"] for x in json.load(open("ApprovedMapSeed.json"))["maps"] if x["id"] == "ut-parkcitymountainresort"))')
+          curl --fail --silent --show-error --location --retry 2 --max-time 30 "https://slopebuddy-approved-maps.epioneer.chatgpt.site/v1/maps/ut-parkcitymountainresort/$map_revision" --output "$RUNNER_TEMP/park-city-approved.json"
+          cd ..
+          node scripts/check-native-approved-map.mjs ios/ApprovedMapSeed.json "$RUNNER_TEMP/park-city-approved.json"
       - name: Check Trap Door search interaction
         run: cd .. && node scripts/check-trap-door.mjs
       - name: Check ski run detection

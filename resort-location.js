@@ -4,10 +4,32 @@ let mapLibraryRevision='',sharedManifestPromise;
 function setMapLibraryRevision(revision){
   if(revision!==mapLibraryRevision){mapLibraryRevision=revision;resortIndex=null;sharedManifestPromise=null;}
 }
+// The iOS WebView uses a custom scheme; fetch can fail for these resources even
+// when the native file/HTTPS endpoint is healthy. Use the existing iOS bridge.
+let mapDataSequence=0;
+const mapDataRequests=new Map();
+window.slopeReceiveMapData=(request,encoded)=>{
+  const pending=mapDataRequests.get(request);if(!pending)return;
+  clearTimeout(pending.timer);mapDataRequests.delete(request);
+  try{pending.resolve(encoded?JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(encoded),c=>c.charCodeAt(0)))):null)}
+  catch(error){pending.reject(error)}
+};
+function nativeMapData(kind,fields={}){
+  return new Promise((resolve,reject)=>{
+    const request=++mapDataSequence;
+    const timer=setTimeout(()=>{mapDataRequests.delete(request);reject(Error('Map request timed out'))},30000);
+    mapDataRequests.set(request,{resolve,reject,timer});
+    try{window.slopeNative('mapLibraryData',kind,{...fields,request})}
+    catch(error){clearTimeout(timer);mapDataRequests.delete(request);reject(error)}
+  });
+}
 function loadSharedMapManifest(revision=mapLibraryRevision){
   if(!revision||location.protocol!=='slopebuddy:')return Promise.resolve(null);
-  if(!sharedManifestPromise)sharedManifestPromise=fetch('shared-map-manifest.json?v='+encodeURIComponent(revision))
-    .then(r=>r.ok?r.json():null).then(v=>v?.revision===revision?v:null).catch(()=>null);
+  if(!sharedManifestPromise){
+    const attempt=nativeMapData('manifest').then(v=>v?.revision===revision?v:null).catch(()=>null);
+    sharedManifestPromise=attempt;
+    attempt.then(v=>{if(!v&&sharedManifestPromise===attempt)sharedManifestPromise=null});
+  }
   return sharedManifestPromise;
 }
 
@@ -50,11 +72,11 @@ function closestApprovedMap(entries,id,lon,lat){
 }
 function loadResortIndex() {
   if(!resortIndex){
-    resortIndex=fetch('resort-catalog.json?v=0.5.15')
-      .then(response=>{
+    resortIndex=(location.protocol==='slopebuddy:'&&window.slopeNative?
+      nativeMapData('catalog'):fetch('resort-catalog.json?v=0.5.15').then(response=>{
         if(!response.ok)throw Error('Resort catalog unavailable');
         return response.json();
-      })
+      }))
       .then(async data=>{
         const manifest=await loadSharedMapManifest();
         return {...data,areas:data.areas.map(a=>closestApprovedMap(manifest?.maps,a[4]||a[0],a[1],a[2])?.area||a)};

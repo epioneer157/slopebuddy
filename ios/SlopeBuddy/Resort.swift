@@ -238,7 +238,11 @@ struct Resort: Codable, Identifiable, Equatable {
     // is active. Cache is persisted atomically so reopening a paused ski day
     // continues using the same geometry and connected resort relationships.
     private static var library: Library? = {
-        guard let data = try? Data(contentsOf: cacheURL) else { return nil }
+        if let data = try? Data(contentsOf: cacheURL), let cached = decodeLibrary(data) { return cached }
+        // A fresh install can start with the approved geometry immediately, even
+        // before the network refresh finishes or the user enters a session.
+        guard let seed = Bundle.main.url(forResource: "ApprovedMapSeed", withExtension: "json"),
+              let data = try? Data(contentsOf: seed) else { return nil }
         return decodeLibrary(data)
     }()
     #if SLOPEBUDDY_INTERNAL
@@ -318,6 +322,19 @@ struct Resort: Codable, Identifiable, Equatable {
         guard let (data, response) = try? await URLSession.shared.data(for: request),
               (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
         return data
+    }
+    static func downloadApprovedMap(id: String, revision: String) async -> Data? {
+        guard id.range(of: "^[a-z0-9-]+$", options: .regularExpression) != nil,
+              revision.range(of: "^[0-9a-f]{64}$", options: .regularExpression) != nil,
+              let data = libraryManifestData,
+              let manifest = try? JSONDecoder().decode(MapManifest.self, from: data),
+              manifest.maps.contains(where: { $0.id == id && $0.revision == revision }) else { return nil }
+        let url = libraryURL.appending(path: "v1").appending(path: "maps").appending(path: id).appending(path: revision)
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 25
+        guard let (bytes, response) = try? await URLSession.shared.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200, bytes.count <= 8_000_000 else { return nil }
+        return bytes
     }
     @discardableResult
     static func installLibrary(_ data: Data) -> Bool {
