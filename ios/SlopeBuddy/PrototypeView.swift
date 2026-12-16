@@ -61,6 +61,7 @@ struct PrototypeView: UIViewRepresentable {
         private var openedInvitation: UUID?
         private var showingInvitation = false
         private var qrCode: String?
+        private var qrRequestID = UUID()
         private var profileStatus = ""
         private var profileRevision = 0
         private var resortRequiredMessage: String?
@@ -423,7 +424,11 @@ struct PrototypeView: UIViewRepresentable {
             case "profileFacebook": chooseFacebookPhoto()
             case "profileHeadshots": showHeadshots()
             case "scanBuddyQR": scanBuddyQR()
-            case "storeQR": makeQR("https://apps.apple.com/app/id6846233511")
+            case "storeQR":
+                qrRequestID = UUID()
+                qrCode = nil
+                qrStatus = ""
+                makeQR("https://apps.apple.com/app/id6846233511")
             case "marshallImportModel": importMarshallModel()
             case "marshallViewModel": viewMarshallModel()
             case "end": recorder.end()
@@ -434,7 +439,7 @@ struct PrototypeView: UIViewRepresentable {
             case "retryMap": Task { await maps.load(.sugar) }
             case "choose":
                 if let resort = recorder.candidates.first(where: { $0.id == text }) { recorder.choose(resort) }
-            case "invite":
+            case "inviteQR":
                 guard !profileName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                     qrStatus = "Add your name in Profile first."
                     scheduleSnapshot()
@@ -442,9 +447,16 @@ struct PrototypeView: UIViewRepresentable {
                 }
                 qrCode = nil
                 qrStatus = ""
+                let requestID = UUID()
+                qrRequestID = requestID
                 Task {
                     await profileUpdate?.value
+                    guard qrRequestID == requestID else { return }
                     await buddies.invite(ownName: profileName, name: "New buddy", email: "")
+                    guard qrRequestID == requestID else { return }
+                    if let url = buddies.inviteQRCodeURL { makeQR(url.absoluteString) }
+                    else { qrStatus = "Could not create the invitation. Try again." }
+                    scheduleSnapshot()
                 }
             case "join":
                 let direct = body["direct"] as? Bool ?? false
@@ -485,9 +497,10 @@ struct PrototypeView: UIViewRepresentable {
                     ]
                     if let mailURL = mail.url { UIApplication.shared.open(mailURL) }
                 }
-            case "qr":
-                if let url = buddies.inviteLink { makeQR(url.absoluteString) }
-            case "dismissQR": qrCode = nil; qrStatus = ""
+            case "dismissQR":
+                qrRequestID = UUID()
+                qrCode = nil
+                qrStatus = ""
             default: break
             }
             scheduleSnapshot()
@@ -500,6 +513,7 @@ struct PrototypeView: UIViewRepresentable {
                let bitmap = CIContext().createCGImage(image, from: image.extent) {
                 qrCode = UIImage(cgImage: bitmap).pngData()?.base64EncodedString()
             }
+            if qrCode == nil { qrStatus = "Could not generate the QR code. Try again." }
         }
 
         private func showResortRequired() {
@@ -631,6 +645,11 @@ struct PrototypeView: UIViewRepresentable {
             UserDefaults.standard.set(name, forKey: "slope.profile.name")
             UserDefaults.standard.set(facebook, forKey: "slope.profile.facebookPhoto")
             syncProfile()
+            // A new install may need a profile before accepting its first buddy.
+            // Resume the tapped invitation after the profile is saved.
+            if buddies.joinOnOpen, let code = buddies.pendingCode {
+                openBuddyInvite(code, direct: true)
+            }
         }
 
         private func syncProfile() {
@@ -661,10 +680,21 @@ struct PrototypeView: UIViewRepresentable {
         }
 
         private func openBuddyInvite(_ code: String, direct: Bool) {
+            qrStatus = ""
+            if direct { showingInvitation = true }
+            scheduleSnapshot()
             Task {
                 await profileUpdate?.value
+                // Don't silently drop a Camera link if a QR is being generated
+                // or another buddy request is finishing.
+                while buddies.busy {
+                    try? await Task.sleep(for: .milliseconds(100))
+                    if Task.isCancelled { return }
+                }
                 await buddies.openInvite(code, ownName: profileName,
                                          facebookPhoto: facebookPhoto, avatar: sharedAvatar, joinOnOpen: direct)
+                if direct { showingInvitation = true }
+                scheduleSnapshot()
             }
         }
 
@@ -833,10 +863,7 @@ struct PrototypeView: UIViewRepresentable {
             guard case let .barcode(barcode) = item, let code = barcode.payloadStringValue else { return }
             dataScanner.stopScanning()
             dataScanner.dismiss(animated: true)
-            let url = URLComponents(string: code)
-            let payload = url?.scheme == "slopebuddy" && url?.host == "invite"
-                ? url?.queryItems?.first(where: { $0.name == "code" })?.value ?? code : code
-            openBuddyInvite(payload, direct: false)
+            openBuddyInvite(code, direct: true)
         }
 
         private func importMarshallModel() {

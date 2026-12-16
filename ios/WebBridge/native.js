@@ -55,45 +55,41 @@ function BuddyAvatar({name,photo}) {
 
 function AddBuddySheet({buddy,name,onClose}) {
   const dialog=React.useRef(null);
-  const [kind,setKind]=React.useState('invite');
+  const [kind,setKind]=React.useState(null);
   const [code,setCode]=React.useState('');
-  const requested=React.useRef(false);
   React.useLayoutEffect(()=>{dialog.current.showModal()},[]);
-  React.useEffect(()=>{
-    if(kind==='scan'&&buddy.pendingCode&&buddy.inviter&&!buddy.busy)onClose();
-  },[kind,buddy.pendingCode,buddy.inviter,buddy.busy]);
-  React.useEffect(()=>{
-    if(requested.current&&!buddy.busy&&buddy.invitationReady){
-      requested.current=false;
-      nativeCommand('qr');
-    }
-  },[buddy.busy,buddy.invitationReady]);
+  const hasName=!!name.trim();
   function choose(type) {
     setKind(type);
-    nativeCommand('dismissQR');
-    if(type==='install')nativeCommand('storeQR');
+    nativeCommand(type==='install'?'storeQR':'inviteQR');
   }
-  return h('dialog',{ref:dialog,className:'buddy-picker buddy-add-sheet','aria-label':'Add buddies',onClose},
-    h(CloseButton,{label:'Close add buddies',className:'buddy-picker-close',onClick:()=>dialog.current.close()}),
-    h('h2',null,'Add buddies'),
-    h('div',{className:'buddy-picker-actions'},
-      ...[['invite','Invite QR'],['scan','Scan QR'],['install','App Store QR']].map(([key,text])=>
-        h('button',{key,type:'button','aria-pressed':key===kind,onClick:()=>choose(key)},text))),
-    kind==='invite'&&h(React.Fragment,null,
-      !name&&h('p',null,'Add your name in Profile to send an invitation.'),
-      h('button',{className:'hot full',disabled:!name.trim()||buddy.busy||!buddy.configured,
-        onClick:()=>{requested.current=true;nativeCommand('invite')}},'Create Invite QR'),
-      buddy.invitationReady&&h('button',{className:'full',onClick:()=>nativeCommand('textInvite')},'Share invite')),
-    kind==='scan'&&h(React.Fragment,null,
-      !name.trim()&&h('p',null,'Add your name in Profile to scan an invitation.'),
-      h('button',{className:'hot full',disabled:!name.trim(),onClick:()=>nativeCommand('scanBuddyQR')},'Scan invite QR'),
+  function scan() {
+    onClose();
+    nativeCommand('scanBuddyQR');
+  }
+  function paste() {
+    onClose();
+    nativeCommand('join',code.trim(),{direct:true});
+  }
+  const title=kind==='invite'?'QR Invite':kind==='install'?'App Store Invite':'Add buddies';
+  return h('dialog',{ref:dialog,className:'buddy-picker'+(kind?'':' buddy-add-sheet'),'aria-label':title,onClose},
+    h(CloseButton,{label:'Close '+title,className:'buddy-picker-close',onClick:()=>dialog.current.close()}),
+    h('h2',null,title),
+    !kind&&h(React.Fragment,null,
+      h('div',{className:'buddy-picker-actions'},
+        h('button',{type:'button',className:'hot',disabled:!hasName||buddy.busy||!buddy.configured,onClick:()=>choose('invite')},'QR Invite'),
+        h('button',{type:'button',className:'hot',onClick:()=>choose('install')},'App Store Invite')),
+      !hasName&&h('p',null,'Add your name in Profile to invite a buddy.'),
+      h('button',{type:'button',className:'full',disabled:!hasName||buddy.busy,onClick:scan},'Scan QR'),
       h('label',{className:'buddy-native-field'},'Invite link or code',h('input',{value:code,onChange:e=>setCode(e.target.value)})),
-      h('button',{className:'full',disabled:!name.trim()||!code.trim()||buddy.busy,
-        onClick:()=>nativeCommand('join',code.trim())},'Open invite')),
-    buddy.qrCode&&h('img',{className:'buddy-qr',src:'data:image/png;base64,'+buddy.qrCode,
-      alt:kind==='install'?'SlopeBuddy App Store QR code':'SlopeBuddy invite QR code'}),
-    kind==='install'&&h('p',null,'The App Store page becomes available when SlopeBuddy is released. Beta testers need a TestFlight invitation.'),
-    (buddy.error||buddy.qrStatus)&&h('p',{role:'status'},buddy.error||buddy.qrStatus));
+      h('button',{type:'button',className:'full',disabled:!hasName||!code.trim()||buddy.busy,onClick:paste},'Open invite')),
+    kind&&buddy.qrCode&&h(React.Fragment,null,
+      h('img',{className:'buddy-qr',src:'data:image/png;base64,'+buddy.qrCode,
+        alt:kind==='install'?'SlopeBuddy App Store QR code':'SlopeBuddy buddy invitation QR code'}),
+      h('p',null,kind==='install'?'Scan with Camera and tap the link to open SlopeBuddy in the App Store.':'Scan with Camera and tap the link to add each other as buddies in SlopeBuddy.'),
+      kind==='invite'&&h('button',{type:'button',className:'full',onClick:()=>nativeCommand('textInvite')},'Share invite')),
+    kind==='invite'&&!buddy.qrCode&&buddy.busy&&h('p',{role:'status'},'Preparing invitation…'),
+    (buddy.qrStatus||(kind!=='install'&&buddy.error))&&h('p',{role:'status'},buddy.qrStatus||buddy.error));
 }
 
 function canInviteBuddies(resort,recordingResort,room) {
@@ -110,6 +106,12 @@ function NativeBuddies({native,active}) {
     try{return JSON.parse(localStorage.getItem('slope.buddyAvatars'))||{}}catch{return {}}
   });
   const buddy=native?.buddy||{};
+  React.useEffect(()=>{
+    if(adding&&buddy.openInvitation){
+      nativeCommand('dismissQR');
+      setAdding(false);
+    }
+  },[adding,buddy.openInvitation]);
   const name=native?.profile?.name||buddy.roster?.name||'';
   const nearby=new Set(buddy.roster?.nearby||[]);
   const resort=native?.startResort?.key||native?.startResort?.name;
@@ -255,7 +257,7 @@ function NativeBuddies({native,active}) {
         h('button',{onClick:()=>nativeCommand('decline')},'Decline')):
         h(React.Fragment,null,!name.trim()&&h('p',null,'Add your name in Profile to open this invitation.'),
         h('button',{disabled:!name.trim(),onClick:()=>nativeCommand('join',buddy.pendingCode,{direct:buddy.joinOnOpen})},'Open invitation'))),
-    !adding&&buddy.error&&h('p',{role:'status'},buddy.error),
+    !adding&&(buddy.error||buddy.qrStatus)&&h('p',{role:'status'},buddy.error||buddy.qrStatus),
     changed&&h(BuddyMessageDialog,{key:changed.id,title:'Update '+changed.name+'’s avatar?',onClose:()=>reviewAvatar(false)},
       h('div',{className:'buddy-avatar-preview'},h(BuddyAvatar,{name:changed.name,photo:photo(changed)})),
       h('div',{className:'buddy-picker-actions'},
@@ -442,15 +444,6 @@ function MapBuddyPin({person,x,y,onClick}) {
   return onClick?h('button',{...props,type:'button',onClick},tag):h('div',props,tag);
 }
 
-function BuddyQR({code}) {
-  const dialog=React.useRef(null);
-  React.useLayoutEffect(()=>{dialog.current.showModal()},[]);
-  return h('dialog',{className:'buddy-picker',ref:dialog,'aria-labelledby':'buddy-qr-title',onClose:()=>nativeCommand('dismissQR')},
-    h(CloseButton,{className:'buddy-picker-close',label:'Close QR code',onClick:()=>dialog.current.close()}),
-    h('h2',{id:'buddy-qr-title'},'Scan to Join'),
-    h('img',{className:'buddy-qr',src:'data:image/png;base64,'+code,alt:'SlopeBuddy friendship invitation QR code'}),
-    h('p',null,'Scan with your iPhone’s Camera, then tap Join in SlopeBuddy.'));
-}
 
 const buddySafetyLabels={ok:'I’m okay',hurt:'I’m hurt',emergency:'Emergency'};
 

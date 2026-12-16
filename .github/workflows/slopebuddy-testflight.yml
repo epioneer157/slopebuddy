@@ -45,6 +45,8 @@ jobs:
         run: cd .. && node scripts/check-notification-review.mjs
       - name: Check invite silence preference
         run: cd .. && node scripts/check-invite-silence.mjs
+      - name: Check QR invitation flows
+        run: cd .. && node scripts/check-qr-invites.mjs
       - name: Check ski run detection
         run: |
           swiftc -D SLOPEBUDDY_INTERNAL SlopeBuddy/SkiSession.swift SlopeBuddy/Resort.swift WatchShared/WatchTransfer.swift Checks/main.swift -o "$RUNNER_TEMP/check-ski-runs"

@@ -176,6 +176,17 @@ final class BuddyService: ObservableObject {
 
     var configured: Bool { endpoint != nil }
 
+    // Keep the shareable web link available, but QR badges for installed users
+    // must route straight to the registered in-app invitation handler.
+    var inviteQRCodeURL: URL? {
+        guard let code = inviteLink?.fragment else { return nil }
+        var url = URLComponents()
+        url.scheme = "slopebuddy"
+        url.host = "invite"
+        url.queryItems = [URLQueryItem(name: "code", value: code)]
+        return url.url
+    }
+
     init() {
         var result: CFTypeRef?
         var query = keychainQuery
@@ -382,7 +393,12 @@ final class BuddyService: ObservableObject {
         guard !busy else { return }
         let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let url = URLComponents(string: value)
-        let code = url?.fragment ?? value
+        let code: String
+        if url?.scheme == "slopebuddy", url?.host == "invite" {
+            code = url?.queryItems?.first(where: { $0.name == "code" })?.value ?? ""
+        } else {
+            code = url?.fragment ?? value
+        }
         let parts = code.split(separator: ".")
         guard parts.count == 2, parts.allSatisfy({ UUID(uuidString: String($0)) != nil }) else {
             error = "Check the invite link or code."
