@@ -5,7 +5,7 @@ sips -z 1024 1024 ../icon.png --out SlopeBuddy/Assets.xcassets/AppIcon.appiconse
 sips -z 1024 1024 ../icon.png --out WatchApp/Assets.xcassets/AppIcon.appiconset/AppIcon.png >/dev/null
 mkdir -p Web
 cp ../{alpine-header.webp,app.js,beech-official.webp,beech-terrain.webp,beech-thumb.webp,buddies.js,gauge-skier.webp,hatley-terrain.webp,hatley-thumb.webp,icon.png,manifest.json,resort-location.js,ski-hero.webp,styles.css,sugar-illustration.webp,sugar-runs.js,sugar-projection.js,sugar-sample.js,beech-sample.js,sugar-thumb.webp,trail-terrain.webp} Web/
-cp WebBridge/{native.css,native.js,marshall-hills-map.webp,buddy-empty.webp} Web/
+cp WebBridge/{native.css,native.js,trap-door.js,marshall-hills-map.webp,buddy-empty.webp} Web/
 mkdir -p Web/map-study
 cp WebBridge/map-study/* Web/map-study/
 cp ../index.html Web/index.html
@@ -16,7 +16,7 @@ html = target.read_text()
 html = html.replace("https://unpkg.com/react@18.3.1/umd/react.production.min.js", "react.js")
 html = html.replace("https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js", "react-dom.js")
 html = html.replace("</head>", '  <link rel="stylesheet" href="native.css">\n</head>')
-html = html.replace('  <script src="app.js', '  <script src="native.js"></script>\n  <script src="app.js')
+html = html.replace('  <script src="app.js', '  <script src="native.js"></script>\n  <script src="trap-door.js"></script>\n  <script src="app.js')
 target.write_text(html)
 PY
 download() {

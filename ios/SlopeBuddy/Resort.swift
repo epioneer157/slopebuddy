@@ -241,6 +241,28 @@ struct Resort: Codable, Identifiable, Equatable {
         guard let data = try? Data(contentsOf: cacheURL) else { return nil }
         return decodeLibrary(data)
     }()
+    #if SLOPEBUDDY_INTERNAL
+    // Catalog order is identical to the offline Web resource, including duplicate names.
+    static func virtualEntry(at index: Int) -> (Resort, SkiFix)? {
+        guard areas.indices.contains(index) else { return nil }
+        let area = areas[index], r = area.resort
+        func fix(_ x: Double, _ y: Double) -> SkiFix {
+            SkiFix(latitude: r.latitude + y / 10_000, longitude: r.longitude + x / 10_000,
+                   elevation: 0, speed: 0, time: .now, accuracy: 5, verticalAccuracy: -1)
+        }
+        var points = [fix(0, 0)]
+        for ring in area.rings where ring.count >= 6 {
+            let count = Double(ring.count / 2)
+            let xs = stride(from: 0, to: ring.count, by: 2).map { ring[$0] }
+            let ys = stride(from: 1, to: ring.count, by: 2).map { ring[$0] }
+            points.append(fix(xs.reduce(0, +) / count, ys.reduce(0, +) / count))
+            points.append(contentsOf: zip(xs, ys).map { fix($0.0, $0.1) })
+        }
+        guard let point = points.first(where: { area.distance(from: $0) < 0.1 && r.containsForStart($0) }) else { return nil }
+        return (r, point)
+    }
+    #endif
+
     static var libraryRevision: String { library?.revision ?? "" }
     static var libraryManifestData: Data? { library?.data }
     private static var areas: [Area] { library?.areas ?? baseAreas }

@@ -38,7 +38,7 @@ jobs:
           swiftc SlopeBuddy/SkiSession.swift SlopeBuddy/Resort.swift WatchShared/WatchTransfer.swift Checks/main.swift -o "$RUNNER_TEMP/check-ski-runs"
           "$RUNNER_TEMP/check-ski-runs"
       - name: Compile simulator app
-        run: xcodebuild -project SlopeBuddy.xcodeproj -scheme SlopeBuddy -configuration Debug -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+        run: xcodebuild -project SlopeBuddy.xcodeproj -scheme SlopeBuddy -configuration Debug -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO SWIFT_ACTIVE_COMPILATION_CONDITIONS=SLOPEBUDDY_INTERNAL build
       - name: Compile Watch simulator app and complications
         run: xcodebuild -project SlopeBuddy.xcodeproj -scheme SlopeBuddyWatch -configuration Debug -destination 'generic/platform=watchOS Simulator' CODE_SIGNING_ALLOWED=NO build
       - uses: actions/setup-node@v4
@@ -78,10 +78,13 @@ jobs:
           /usr/bin/plutil -insert method -string app-store-connect "$options"
           /usr/bin/plutil -insert destination -string upload "$options"
           /usr/bin/plutil -insert teamID -string "$TEAM" "$options"
+          internalFlags=()
           if [[ "$MARSHALL_INTERNAL" == true ]]; then
+            internalFlags=(SWIFT_ACTIVE_COMPILATION_CONDITIONS=SLOPEBUDDY_INTERNAL)
             /usr/bin/plutil -insert testFlightInternalTestingOnly -bool YES "$options"
           else
-            rm -f Web/internal-resort.txt Web/marshall-hills-map.webp
+            rm -f Web/internal-resort.txt Web/marshall-hills-map.webp Web/trap-door.js
+            sed -i '' '/trap-door.js/d' Web/index.html
           fi
           : "${DIST_P12:?Missing distribution certificate}" "${APP_PROFILE:?Missing iPhone App Store profile}"
           signing="$RUNNER_TEMP/slopebuddy-signing"
@@ -104,7 +107,7 @@ jobs:
           if [[ -n "$META_APP_ID" && -n "$META_CLIENT_TOKEN" ]]; then
             meta=(META_FB_APP_ID="$META_APP_ID" META_FB_CLIENT_TOKEN="$META_CLIENT_TOKEN")
           fi
-          xcodebuild -project SlopeBuddy.xcodeproj -scheme SlopeBuddy -configuration Release -destination 'generic/platform=iOS' -archivePath "$archive" -xcconfig "$signing/profiles.xcconfig" DEVELOPMENT_TEAM="$TEAM" CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" BUDDY_SERVICE_URL="$BUDDY_URL" CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="$fingerprint" "${meta[@]}" archive
+          xcodebuild -project SlopeBuddy.xcodeproj -scheme SlopeBuddy -configuration Release -destination 'generic/platform=iOS' -archivePath "$archive" -xcconfig "$signing/profiles.xcconfig" DEVELOPMENT_TEAM="$TEAM" CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" BUDDY_SERVICE_URL="$BUDDY_URL" CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="$fingerprint" "${meta[@]}" "${internalFlags[@]}" archive
           app="$archive/Products/Applications/SlopeBuddy.app"
           watch="$app/Watch/SlopeBuddyWatch.app"
           widget="$watch/PlugIns/SlopeBuddyWatchWidgets.appex"
@@ -120,10 +123,14 @@ jobs:
           if [[ "$MARSHALL_INTERNAL" == true ]]; then
             test ! -e "$app/Web/internal-resort.txt"
             test -s "$app/Web/marshall-hills-map.webp"
+            test -s "$app/Web/trap-door.js"
+            grep -q 'trap-door.js' "$app/Web/index.html"
             test "$(/usr/bin/plutil -extract testFlightInternalTestingOnly raw "$options")" = true
           else
             test ! -e "$app/Web/internal-resort.txt"
             test ! -e "$app/Web/marshall-hills-map.webp"
+            test ! -e "$app/Web/trap-door.js"
+            ! grep -q 'trap-door.js' "$app/Web/index.html"
           fi
           codesign --verify --deep --strict "$app"
           echo "Verified embedded Watch app, WidgetKit extension, and watchOS 10.0 deployment target."

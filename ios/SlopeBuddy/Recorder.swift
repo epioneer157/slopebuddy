@@ -113,7 +113,46 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
 
     private var pinningCurrentLocation = false
 
+    #if SLOPEBUDDY_INTERNAL
+    @Published private(set) var virtualResort: Resort?
+    private var virtualFix: SkiFix?
+    var virtualLocation: SkiFix? {
+        guard let fix = virtualFix else { return nil }
+        return SkiFix(latitude: fix.latitude, longitude: fix.longitude, elevation: 0, speed: 0,
+                      time: .now, accuracy: fix.accuracy, verticalAccuracy: fix.verticalAccuracy)
+    }
+    func enterVirtualResort(index: Int) -> Bool {
+        guard session == nil, !sharingLocation, let (match, fix) = Resort.virtualEntry(at: index) else { return false }
+        stopLocationUpdates()
+        virtualFix = fix
+        virtualResort = match
+        candidates = []
+        locating = false
+        recordingStatus = "Virtual resort · test mode"
+        return true
+    }
+    func exitVirtualResort() {
+        guard virtualResort != nil else { return }
+        end()
+        virtualFix = nil
+        virtualResort = nil
+        recordingStatus = ""
+        refreshResortIfAuthorized()
+    }
+    #endif
+
+    var isVirtualResort: Bool {
+        #if SLOPEBUDDY_INTERNAL
+        return virtualResort != nil
+        #else
+        return false
+        #endif
+    }
+
     var startResort: Resort? {
+        #if SLOPEBUDDY_INTERNAL
+        if let virtualResort { return virtualResort }
+        #endif
         guard let fix = location, abs(fix.time.timeIntervalSinceNow) < 90 else { return nil }
         if let pin = marshallPin, isNearMarshall(fix, pin: pin) { return pin }
         if let active = session?.resort, active.containsForSession(fix) { return active }
@@ -125,7 +164,7 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
     var displayedResort: Resort? { session?.resort ?? startResort }
 
     var continuableSession: SkiSession? {
-        guard let last = history.first, let endedAt = last.endedAt,
+        guard !isVirtualResort, let last = history.first, let endedAt = last.endedAt,
               let startResort, Resort.sameSessionArea(last.resort?.id, startResort.id) else { return nil }
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "America/New_York") ?? .current
@@ -220,6 +259,17 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
     @discardableResult
     func start(resuming id: UUID? = nil) -> Bool {
         guard session == nil else { return false }
+        #if SLOPEBUDDY_INTERNAL
+        if let virtualResort {
+            guard id == nil else { return false }
+            var test = SkiSession()
+            test.resort = virtualResort
+            session = test
+            paused = false
+            recordingStatus = "Virtual session · not recorded"
+            return true
+        }
+        #endif
         if authorization == .denied || authorization == .restricted {
             recordingStatus = "Allow location access in Settings to record a ski session."
             return false
@@ -245,12 +295,13 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
     }
 
     func attachBuddySession(_ id: UUID) {
-        guard session != nil else { return }
+        guard !isVirtualResort, session != nil else { return }
         session?.buddySession = id
         save()
     }
 
     func canShareLocation(_ fix: SkiFix, resortID: String) -> Bool {
+        guard !isVirtualResort else { return false }
         let match = [session?.resort, resort, marshallPin].compactMap { $0 }
             .first(where: { $0.id == resortID }) ?? Resort.byID(resortID)
         guard let match else { return false }
@@ -387,7 +438,7 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
     }
 
     func resume() {
-        guard session != nil || sharingLocation else { return }
+        guard !isVirtualResort, session != nil || sharingLocation else { return }
         switch manager.authorizationStatus {
         case .authorizedAlways, .authorizedWhenInUse:
             manager.distanceFilter = paused ? kCLDistanceFilterNone : 4
@@ -409,7 +460,7 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
     private var lastLibraryCheck = Date.distantPast
     private var libraryRefreshRunning = false
     func refreshMapLibrary() {
-        guard session == nil, !sharingLocation, !libraryRefreshRunning,
+        guard !isVirtualResort, session == nil, !sharingLocation, !libraryRefreshRunning,
               Date.now.timeIntervalSince(lastLibraryCheck) >= 300 else { return }
         lastLibraryCheck = .now
         libraryRefreshRunning = true
@@ -431,6 +482,7 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
 
     func refreshResortIfAuthorized() {
         refreshMapLibrary()
+        guard !isVirtualResort else { return }
         guard manager.authorizationStatus == .authorizedAlways || manager.authorizationStatus == .authorizedWhenInUse else { return }
         if session != nil || sharingLocation {
             requestResortFix()
@@ -440,6 +492,7 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
     }
 
     func locate() {
+        guard !isVirtualResort else { return }
         // Refresh location without running resort selection during an active day.
         if session?.resort != nil {
             locating = false
@@ -462,6 +515,7 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
     }
 
     func setBuddySharing(_ enabled: Bool) {
+        guard !isVirtualResort || !enabled else { return }
         guard sharingLocation != enabled else { return }
         sharingLocation = enabled
         if enabled { resume() }
@@ -469,7 +523,7 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
     }
 
     func requestResortFix() {
-        guard !requestingResortFix, session != nil || sharingLocation,
+        guard !isVirtualResort, !requestingResortFix, session != nil || sharingLocation,
               authorization == .authorizedAlways || authorization == .authorizedWhenInUse else { return }
         // Refresh resort presence while stationary without feeding this fix into run detection.
         requestingResortFix = true
@@ -477,6 +531,7 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
     }
 
     func choose(_ resort: Resort) {
+        guard !isVirtualResort else { return }
         if let active = session?.resort {
             // A map choice or a new detection can never transfer an active session.
             self.resort = active
@@ -511,6 +566,14 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
     }
 
     func end() {
+        #if SLOPEBUDDY_INTERNAL
+        if isVirtualResort {
+            session = nil
+            paused = false
+            recordingStatus = "Virtual resort · test mode"
+            return
+        }
+        #endif
         guard var finished = session else { return }
         stopLocationUpdates()
         let now = Date.now
@@ -527,6 +590,7 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
     }
 
     private func save() {
+        guard !isVirtualResort else { return }
         do {
             try write(Store(active: session, history: history, paused: paused, deletedSessionIDs: deletedSessionIDs))
         } catch {
@@ -536,7 +600,9 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
 
     private func write(_ store: Store) throws {
         try FileManager.default.createDirectory(at: storeURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try JSONEncoder().encode(store).write(to: storeURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        var persisted = store
+        if isVirtualResort { persisted.active = nil; persisted.paused = false }
+        try JSONEncoder().encode(persisted).write(to: storeURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
@@ -551,6 +617,7 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        guard !isVirtualResort else { return }
         if marshallWatching, manager !== self.manager, manager === marshallManager {
             if let newest = locations.max(by: { $0.timestamp < $1.timestamp }) { updateMarshallLocation(newest) }
             return
@@ -624,6 +691,7 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
     }
 
     func locationManager(_ manager: CLLocationManager, didFailWithError error: any Error) {
+        guard !isVirtualResort else { return }
         if manager === self.manager, captureMarshallLandmark != nil {
             captureMarshallLandmark = nil
             onMarshallAlignmentResult?("Could not get your location. Try again outdoors.")

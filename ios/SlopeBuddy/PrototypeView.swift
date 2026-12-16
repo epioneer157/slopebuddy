@@ -107,7 +107,7 @@ struct PrototypeView: UIViewRepresentable {
         // Membership and the user's sharing preference are independent of arrival.
         // GPS fixes stay on this device until a fresh fix is inside the invited resort.
         private func eligibleBuddyFix(_ fix: SkiFix) -> Bool {
-            guard let resortID = activeRoomResortID,
+            guard !recorder.isVirtualResort, let resortID = activeRoomResortID,
                   recorder.session?.resort?.id == nil || Resort.sameSessionArea(recorder.session?.resort?.id, resortID) else { return false }
             return buddies.canShare(fix) && recorder.canShareLocation(fix, resortID: resortID)
         }
@@ -191,7 +191,7 @@ struct PrototypeView: UIViewRepresentable {
                 guard let self else { return nil }
                 if let id = self.activeRoomResortID, let fix = self.recorder.location,
                    self.recorder.canShareLocation(fix, resortID: id) { return id }
-                return self.recorder.startResort?.id
+                return self.recorder.isVirtualResort ? nil : self.recorder.startResort?.id
             }) { [weak self] in
                 guard let self else { return }
                 self.refreshBuddyLocation()
@@ -218,7 +218,7 @@ struct PrototypeView: UIViewRepresentable {
             guard let webView else { return }
             let encoder = JSONEncoder()
             encoder.dateEncodingStrategy = .millisecondsSince1970
-            let value = Snapshot(
+            var value = Snapshot(
                 isTablet: UIDevice.current.userInterfaceIdiom == .pad,
                 openSession: openSessionOnResume,
                 session: recorder.session.map(Day.init),
@@ -244,6 +244,11 @@ struct PrototypeView: UIViewRepresentable {
                     sessionStatus: buddies.sessionStatus, sessionBusy: buddies.sessionBusy || connectingRoom),
                 officialMapDate: maps.result(for: .sugar)?.date, officialMapFailed: maps.failed == "sugar"
             )
+            #if SLOPEBUDDY_INTERNAL
+            value.trapDoor = TrapDoorState(resort: recorder.virtualResort, canSelect: recorder.session == nil && !sharing && !connectingRoom,
+                                           location: recorder.virtualLocation.map(BuddyLocation.init))
+            if recorder.isVirtualResort { value.location = recorder.virtualLocation.map(BuddyLocation.init) }
+            #endif
             guard let bytes = try? encoder.encode(value), let json = String(data: bytes, encoding: .utf8) else { return }
             openSessionOnResume = false
             webView.evaluateJavaScript("window.slopeReceive?.(\(json))")
@@ -258,12 +263,27 @@ struct PrototypeView: UIViewRepresentable {
                 ready = true
                 activate(UIApplication.shared.applicationState == .active)
                 pushSnapshot()
+            #if SLOPEBUDDY_INTERNAL
+            case "trapDoorSelect":
+                if let index = Int(text), !sharing, !connectingRoom, recorder.enterVirtualResort(index: index) {
+                    buddies.stopSharing()
+                    appNotice = ""
+                    openSessionOnResume = true
+                } else {
+                    appNotice = "End the active session and stop buddy sharing before selecting a virtual resort."
+                }
+            case "trapDoorExit":
+                recorder.exitVirtualResort()
+                appNotice = ""
+                openSessionOnResume = true
+            #endif
             case "checkStartResort": showResortRequired()
             case "start":
                 let id = (body["resumeId"] as? String).flatMap(UUID.init(uuidString:))
                 let room = (body["room"] as? String).flatMap(UUID.init(uuidString:))
                 let invitees = body["invitees"] as? [String] ?? []
                 if recorder.start(resuming: id) {
+                    if recorder.isVirtualResort { scheduleSnapshot(); return }
                     if let activeRoom, Resort.sameSessionArea(activeRoomResortID, recorder.session?.resort?.id) {
                         recorder.attachBuddySession(activeRoom)
                     }
@@ -284,6 +304,7 @@ struct PrototypeView: UIViewRepresentable {
             case "joinLiveSession":
                 if let room = UUID(uuidString: text) { connectLiveSession(room, invitees: nil) }
             case "sendSessionInvites":
+                guard !recorder.isVirtualResort else { return }
                 let requested = body["invitees"] as? [String] ?? []
                 // Location presence controls the Online indicator, not invitation eligibility.
                 let accepted = Set((buddies.roster?.members ?? []).filter { $0.status == "accepted" }.map(\.id))
@@ -361,10 +382,12 @@ struct PrototypeView: UIViewRepresentable {
             case "read": buddies.markRead(text == "yes")
             case "handleInvitation": showingInvitation = false
             case "sharing":
+                guard !recorder.isVirtualResort else { return }
                 guard activeRoom != nil, buddies.selectedGroup != nil else { return }
                 setSharing(text == "yes")
                 scheduleSnapshot()
             case "buddySafety":
+                guard !recorder.isVirtualResort else { return }
                 if activeRoom != nil { Task { await buddies.reportSafety(text) } }
             case "buddyFound":
                 if activeRoom != nil, let incident = body["incident"] as? String {
@@ -416,7 +439,7 @@ struct PrototypeView: UIViewRepresentable {
         private func connectLiveSession(_ room: UUID, invitees: [String]?, openBuddies: Bool = false,
                                         replacing previousRoom: UUID? = nil,
                                         acceptedInvitation: BuddyService.LiveSession? = nil) {
-            guard activeRoom == previousRoom, !connectingRoom else { return }
+            guard !recorder.isVirtualResort, activeRoom == previousRoom, !connectingRoom else { return }
             let resortID: String
             let resortName: String
             if let invitation = acceptedInvitation, invitees == nil, !invitation.joined,
@@ -462,7 +485,7 @@ struct PrototypeView: UIViewRepresentable {
         }
 
         private func restoreLiveSharing() {
-            guard !connectingRoom, !buddies.sessionBusy, let room = activeRoom,
+            guard !recorder.isVirtualResort, !connectingRoom, !buddies.sessionBusy, let room = activeRoom,
                   let rooms = buddies.roster?.liveSessions else { return }
             let key = room.uuidString.lowercased()
             guard rooms.contains(where: { $0.id == key && $0.joined }) else {
@@ -862,13 +885,24 @@ private struct Snapshot: Encodable {
     let marshall: MarshallTest
     let resort: Resort?
     let candidates: [Resort]
-    let location: BuddyLocation?
+    var location: BuddyLocation?
     let paused: Bool
     let status: String
     let buddy: BuddyState
     let officialMapDate: Date?
     let officialMapFailed: Bool
+    #if SLOPEBUDDY_INTERNAL
+    var trapDoor: TrapDoorState? = nil
+    #endif
 }
+
+#if SLOPEBUDDY_INTERNAL
+private struct TrapDoorState: Encodable {
+    let resort: Resort?
+    let canSelect: Bool
+    let location: BuddyLocation?
+}
+#endif
 
 private struct NativeProfileData: Encodable {
     let name: String

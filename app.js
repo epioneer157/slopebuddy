@@ -1113,6 +1113,7 @@ function SkiApp({profileId,changeProfile}){
   function chooseSession() {
     resumeId.current=null;
     if(nativeUI&&!native?.startResort){nativeCommand('checkStartResort');return}
+    if(window.SlopeInternal?.active(native)){startWithBuddies([],null);return}
     if(canContinueAtResort(native?.continuableSession,native?.startResort))setContinueDay(native.continuableSession);
     else setPickBuddies(true);
   }
@@ -1277,6 +1278,7 @@ const currentTab=s.tab==='RunsDay'?'Runs':s.tab;
 const tabs=[['Session','session'],['Runs','route'],['Buddies','buddies'],['Profile','user']];
 return h('div',{className:(welcome?'welcome-shell':'app-shell'+(recording?' recording-shell':''))+(nativeUI?' native-shell':'')},
   !welcome&&h('header',{className:'app-header'},brand()),
+  window.SlopeInternal?.Banner&&h(window.SlopeInternal.Banner,{native}),
   h('main',{className:recording?'dark':''},v),
   h(AppFeedback,{profile:native?.profile?.status,history:native?.historyStatus,historyCount:s.history.length,
     buddy:native?.buddy?.sessionStatus,message:buddyMessage||

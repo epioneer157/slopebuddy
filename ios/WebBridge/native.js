@@ -357,6 +357,7 @@ function BuddySafetyAlert({buddy}) {
 }
 
 function sessionBuddySkiers(native, match=native?.session?.match||native?.resort) {
+  if(window.SlopeInternal?.active(native))return [];
   const buddy=native?.buddy;
   const room=buddy?.roster?.liveSessions?.find(item=>item.id===buddy.selectedGroup&&item.joined);
   return room&&sameSessionResort(room.resort,match?.key||match?.name)?buddy.roster?.skiers||[]:[];
@@ -524,6 +525,7 @@ function NativeProfile({native}) {
         h('button',{type:'button',className:'profile-camera',onClick:()=>setPhotoSources(true)},icon('camera'),'Change Picture')),
       h('label',{className:'buddy-native-field'},'My name',h('input',{value:name,required:true,maxLength:40,onChange:e=>setName(e.target.value)})),
       h('button',{type:'submit',className:'hot full',disabled:!name.trim()},'Save profile')),
+    window.SlopeInternal?.ProfileTool&&h(window.SlopeInternal.ProfileTool,{native}),
     photoSources&&h(BuddyMessageDialog,{title:'Change profile photo',onClose:closeSources},
       h('div',{className:'buddy-picker-actions'},
         h('button',{type:'button',onClick:()=>{closeSources();nativeCommand('profilePickPhoto')}},'Choose from Photos'),
