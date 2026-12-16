@@ -1,5 +1,16 @@
 // The location fix stays on-device. The resort index is derived from OpenSkiMap.
 let resortIndex;
+let mapLibraryRevision='',sharedManifestPromise;
+function setMapLibraryRevision(revision){
+  if(revision!==mapLibraryRevision){mapLibraryRevision=revision;resortIndex=null;sharedManifestPromise=null;}
+}
+function loadSharedMapManifest(revision=mapLibraryRevision){
+  if(!revision||location.protocol!=='slopebuddy:')return Promise.resolve(null);
+  if(!sharedManifestPromise)sharedManifestPromise=fetch('shared-map-manifest.json?v='+encodeURIComponent(revision))
+    .then(r=>r.ok?r.json():null).then(v=>v?.revision===revision?v:null).catch(()=>null);
+  return sharedManifestPromise;
+}
+
 const metresPerDegree=111195;
 const wrapLongitude=longitude=>((longitude+540)%360)-180;
 
@@ -28,12 +39,25 @@ function distanceToResort(area,coords) {
   return nearest;
 }
 
+function closestApprovedMap(entries,id,lon,lat){
+  let found=null,best=.15;
+  for(const entry of entries||[]){
+    if(entry.appId!==id||!Array.isArray(entry.area))continue;
+    const distance=Math.hypot(entry.area[1]-lon,entry.area[2]-lat);
+    if(distance<best){found=entry;best=distance;}
+  }
+  return found;
+}
 function loadResortIndex() {
   if(!resortIndex){
     resortIndex=fetch('resort-catalog.json?v=0.5.15')
       .then(response=>{
         if(!response.ok)throw Error('Resort catalog unavailable');
         return response.json();
+      })
+      .then(async data=>{
+        const manifest=await loadSharedMapManifest();
+        return {...data,areas:data.areas.map(a=>closestApprovedMap(manifest?.maps,a[4]||a[0],a[1],a[2])?.area||a)};
       })
       .catch(error=>{resortIndex=null;throw error});
   }

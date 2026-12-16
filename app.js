@@ -600,18 +600,70 @@ function loadTerrain(service,id){
   if(terrainLoads.size>16)terrainLoads.delete(terrainLoads.keys().next().value);
   return load;
 }
-function useTerrainModel(service,match){
+function approvedViewerModel(model,paths){if(model.curated)return model;
+  const category=d=>d==='novice'||d==='easy'?'easy':d==='intermediate'?'intermediate':d==='unknown'?'unknown':'advanced';
+  const features=(paths?.runs||[]).filter(x=>x[2]?.length>=4).map(([name,d,flat])=>[name,category(d),Array.from({length:flat.length/2},(_,i)=>[flat[i*2],-flat[i*2+1]])]);
+  const [minX,maxX,minZ,maxZ]=model.extent,n=model.size[0],packed=atob(model.heights);
+  const elevation=(x,z)=>{const col=Math.min(n-1,Math.max(0,Math.round((x-minX)/(maxX-minX)*(n-1)))),row=Math.min(n-1,Math.max(0,Math.round((z-minZ)/(maxZ-minZ)*(n-1)))),i=(row*n+col)*2;return (packed.charCodeAt(i)+packed.charCodeAt(i+1)*256)/4-4096;};
+  const bins=new Map(),cell=42;
+  for(const [,,line] of features)for(let i=1;i<line.length;i++){let a=line[i-1],b=line[i],steps=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/15));for(let j=0;j<=steps;j++){let x=a[0]+(b[0]-a[0])*j/steps,z=a[1]+(b[1]-a[1])*j/steps,key=Math.floor(x/cell)+','+Math.floor(z/cell);if(!bins.has(key))bins.set(key,[]);bins.get(key).push([x,z]);}}
+  function near(x,z){let bx=Math.floor(x/cell),bz=Math.floor(z/cell);for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)for(const [u,v] of bins.get((bx+i)+','+(bz+j))||[])if(Math.hypot(x-u,z-v)<27)return true;return false;}
+  const trees=[];let seed=81443;const random=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
+  const area=(maxX-minX)*(maxZ-minZ),attempts=Math.min(23000,Math.max(1200,Math.round(area/640)));
+  for(let i=0;i<attempts;i++){let x=minX+(maxX-minX)*random(),z=minZ+(maxZ-minZ)*random(),h=elevation(x,z),norm=(h-model.min)/(model.max-model.min||1);
+    if(near(x,z)||h>3250||random()<.12+Math.max(0,norm-.65)*.85)continue;
+    trees.push([Math.round(x),Math.round(z),Math.round(9+random()*14),Math.floor(random()*8)]);
+  }
+  const length=line=>line.reduce((sum,p,i)=>i?sum+Math.hypot(p[0]-line[i-1][0],p[1]-line[i-1][1]):sum,0);
+  const longest=features.map(x=>x[2]).sort((a,b)=>length(b)-length(a))[0];
+  let sample=[];
+  if(longest){let line=[...longest];if(elevation(...line[0])<elevation(...line.at(-1)))line.reverse();const [lon,lat,es,ns]=model.geography;sample=[line.map(([x,z])=>({longitude:lon+x/es,latitude:lat-z/ns}))];}
+  // Match the shared viewer's packed-elevation origin, not the prior Canvas exaggeration.
+  const lifts=(paths?.lifts||[]).filter(x=>x[2]?.length>=4).map(([name,,flat],i)=>[name||'Unnamed lift '+(i+1),'lift',Array.from({length:flat.length/2},(_,j)=>[flat[2*j],-flat[2*j+1]])]);
+  return {...model,features:features.concat(lifts),base:Number.isFinite(model.base)?model.base:4096+(model.min+model.max)/2,trees,buildings:[],sample,renderVersion:'slopebuddy-panorama-v12-studio1',trailSnowStyle:'merged-network-v1'};
+}
+const approvedMapLoads=new Map();
+async function loadApprovedMap(service,match,revision){
+  if(!service||!match||!revision||['sugar','beech','marshall-hill'].includes(match.key))return null;
+  const manifest=await loadSharedMapManifest(revision);
+  const entry=closestApprovedMap(manifest?.maps,match.key||match.name,match.longitude,match.latitude);
+  if(!entry||!/^([a-z0-9-]+)$/.test(entry.id)||!/^([0-9a-f]{64})$/.test(entry.revision))return null;
+  const key='approved-map/v1/'+entry.id+'/'+entry.revision;
+  if(approvedMapLoads.has(key))return approvedMapLoads.get(key);
+  const valid=p=>p?.schema==='slopebuddy-map-v1'&&p.revision===entry.revision&&p.model?.size?.[0]===193&&p.model.size[1]===193&&
+    p.model.heights?.length===99332&&p.model.geography?.length===4&&p.model.geography.every(Number.isFinite)&&
+    p.model.extent?.length===4&&p.model.extent.every(Number.isFinite)&&Number.isFinite(p.model.min)&&Number.isFinite(p.model.max)&&
+    Array.isArray(p.paths?.runs)&&p.paths.runs.length>0;
+  const promise=(async()=>{
+    let pkg;try{pkg=JSON.parse(localStorage.getItem(key))}catch{}
+    if(!valid(pkg)){
+      const r=await fetch(service.replace(/\/$/,'')+'/v1/maps/'+entry.id+'/'+entry.revision,{signal:AbortSignal.timeout(15000),credentials:'omit'});
+      if(!r.ok)throw Error('Approved map unavailable');
+      pkg=await r.json();if(!valid(pkg))throw Error('Invalid approved map package');
+      try{
+        const keys=Object.keys(localStorage).filter(k=>k.startsWith('approved-map/v1/'));
+        while(keys.length>=16)localStorage.removeItem(keys.shift());
+        localStorage.setItem(key,JSON.stringify(pkg));
+      }catch{}
+    }
+    return approvedViewerModel(pkg.model,pkg.paths);
+  })();
+  approvedMapLoads.set(key,promise);promise.catch(()=>approvedMapLoads.delete(key));
+  if(approvedMapLoads.size>16)approvedMapLoads.delete(approvedMapLoads.keys().next().value);
+  return promise;
+}
+function useTerrainModel(service,match,libraryURL,libraryRevision){
   const id=terrainKey(match);
   const [ready,setReady]=React.useState(null);
   React.useEffect(()=>{
-    if(!service||!id)return;
+    if((!service&&!libraryURL)||!id)return;
     let cancelled=false,timer,attempts=0;
-    const run=()=>loadTerrain(service,id).then(model=>{
+    const run=()=>loadApprovedMap(libraryURL,match,libraryRevision).catch(()=>null).then(model=>model||loadTerrain(service,id)).then(model=>{
       if(!cancelled)setReady({id,model});
     }).catch(()=>{if(!cancelled&&++attempts<3)timer=setTimeout(run,attempts*10000)});
     run();
     return ()=>{cancelled=true;clearTimeout(timer)};
-  },[service,id]);
+  },[service,id,libraryURL,libraryRevision]);
   return ready?.id===id?ready.model:null;
 }
 
@@ -827,7 +879,7 @@ function useBuddyMapVisibility() {
 }
 
 function resortMapIdentity(match){return match?.key||match?.name||''}
-function useResortMapChoices(match) {
+function useResortMapChoices(match,libraryRevision) {
   const identity=resortMapIdentity(match);
   const [catalog,setCatalog]=React.useState(null);
   const [selection,setSelection]=React.useState(null);
@@ -836,7 +888,7 @@ function useResortMapChoices(match) {
     let cancelled=false;
     loadResortIndex().then(data=>{if(!cancelled)setCatalog(data.areas)}).catch(()=>{});
     return ()=>{cancelled=true};
-  },[identity]);
+  },[identity,libraryRevision]);
   const choices=overlappingMapChoices(match,catalog||[]);
   const preferenceKey='slope.map.resort.'+identity;
   const preferred=selection?.identity===identity?selection.map:load(preferenceKey,null);
@@ -856,12 +908,13 @@ function SessionRuns({day,native,active=false,buddyOnly=false}) {
   const [showStatus,setShowStatus]=React.useState(false);
   const [found,setFound]=React.useState(null);
   const resort=skiResorts[day.resort];
-  const mapChoice=useResortMapChoices(day.match);
+  const mapChoice=useResortMapChoices(day.match,native?.mapLibraryRevision);
   const mapMatch=mapChoice.displayed;
   const displayedMap=resortMapIdentity(mapMatch)||day.resort;
   const otherMap=!!mapMatch&&resortMapIdentity(mapMatch)!==resortMapIdentity(day.match);
   const covered=mapCoverage?.map===displayedMap?mapCoverage.drawable:null;
-  const terrain=useTerrainModel(native?.terrainService,mapMatch);
+  const terrain=useTerrainModel(native?.terrainService,mapMatch,native?.mapLibraryURL,native?.mapLibraryRevision);
+  React.useEffect(()=>setMapCoverage(null),[displayedMap,native?.mapLibraryRevision,terrain]);
   const hasPanorama=!!terrain||['sugar','beech'].includes(displayedMap);
   if(!day.id&&resort&&!hasPanorama)return h(ResortRuns,{resort,day,historyPlayback:!active});
   const trackFor=run=>run.segments||(run.points?[run.points]:[]);
@@ -887,7 +940,7 @@ function SessionRuns({day,native,active=false,buddyOnly=false}) {
         }},resortMapLabel(choice.name)))),
     day.movementMode&&native?.marshall?.enabled!==false?h(MarshallResortMap,{track:day.track,focused:selected,native,active,showBuddies,onBuddyVisibilityChange,
       onOwn:()=>setShowStatus(true),onBuddy:setFound}):
-    hasPanorama&&covered!==false?h(SugarPanorama,{key:displayedMap+':'+(terrain?'generated':'bundled'),terrain,terrainName:mapMatch?.name,resort:terrain?'generated':displayedMap,segments,focusedSegments:focused,sourceId:day.id||day.resort,
+    hasPanorama&&covered!==false?h(SugarPanorama,{key:displayedMap+':'+(terrain?'generated:'+ (terrain.features?.length?'approved':'fallback')+':'+(native?.mapLibraryRevision||'fallback'):'bundled'),terrain,terrainName:mapMatch?.name,resort:terrain?'generated':displayedMap,segments,focusedSegments:focused,sourceId:day.id||day.resort,
       buddiesControl:active,showBuddies,onBuddyVisibilityChange,onOwn:()=>setShowStatus(true),onBuddy:setFound,
       onTrackCoverage:(drawable,reason)=>{if(!otherMap||reason==='failed')setMapCoverage({map:displayedMap,drawable})},
       ownName:native?.profile?.name||native?.buddy?.roster?.name||'You',
@@ -944,7 +997,7 @@ function LiveSpeedGauge({speed,sampleAt,paused}) {
 function SkiApp({profileId,changeProfile}){
   const nativeUI=!!window.slopeNative;
   const [native,setNative]=React.useState(null);
-  useTerrainModel(native?.terrainService,native?.session?.match||native?.startResort);
+  useTerrainModel(native?.terrainService,native?.session?.match||native?.startResort,native?.mapLibraryURL,native?.mapLibraryRevision);
   const stateKey=profileId==='john'?'slope-state-v1':'slope-state-v1:'+profileId;
   const [s,setState]=React.useState(()=>({...init,...load(stateKey,{}),open:true,tab:'Session',selected:null}));
   const [parties,setParties]=React.useState(readBuddyParties);
@@ -1008,6 +1061,7 @@ function SkiApp({profileId,changeProfile}){
     if(!nativeUI)return;
     window.slopeOpenBuddies=()=>{dispatch({type:'set',key:'tab',value:'Buddies'});window.scrollTo(0,0)};
     window.slopeReceive=value=>{
+      setMapLibraryRevision(value.mapLibraryRevision||"");
       setConnectedResortPairs(value.connectedResortPairs||[]);
       const previous=current.current;
       const data=value.session||value.history[0]||fresh();

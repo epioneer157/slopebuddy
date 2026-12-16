@@ -31,6 +31,8 @@ jobs:
         run: |
           node ../scripts/check-connected-resorts.mjs
           node ../scripts/check-fallback-fence.mjs
+      - name: Check shared approved map library
+        run: cd .. && node scripts/check-shared-map-library.mjs
       - name: Check ski run detection
         run: |
           swiftc SlopeBuddy/SkiSession.swift SlopeBuddy/Resort.swift WatchShared/WatchTransfer.swift Checks/main.swift -o "$RUNNER_TEMP/check-ski-runs"

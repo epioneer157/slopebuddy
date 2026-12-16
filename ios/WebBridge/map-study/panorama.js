@@ -30,24 +30,61 @@
   let renderer,data,texture;
   try {
     if(generated){
-      data={...terrain.model,trees:[],features:[],buildings:[]};
-      document.getElementById('slope-names').hidden=true;
+      data={...terrain.model,trees:terrain.model.trees||[],features:terrain.model.features||[],buildings:terrain.model.buildings||[]};
+      document.getElementById('slope-names').hidden=!data.features.length;
       const snow=document.createElement('canvas');
       snow.width=snow.height=data.size[0];
       const ctx=snow.getContext('2d'), image=ctx.createImageData(snow.width,snow.height);
       const bytes=atob(data.heights), n=snow.width;
       const step=(data.extent[1]-data.extent[0])/(n-1);
       const h=i=>(bytes.charCodeAt(i*2)+256*bytes.charCodeAt(i*2+1))/4-data.base;
+      const cover=new Uint8Array(n*n),[w,e,northEdge,southEdge]=data.extent;
+      for(const [x,z] of data.trees){const col=Math.round((x-w)/(e-w)*(n-1)),row=Math.round((z-northEdge)/(southEdge-northEdge)*(n-1));for(let a=-1;a<=1;a++)for(let b=-1;b<=1;b++){const cx=col+a,cy=row+b;if(cx>=0&&cx<n&&cy>=0&&cy<n)cover[cy*n+cx]=Math.min(5,cover[cy*n+cx]+1);}}
+
       for(let i=0;i<n*n;i++){
         const col=i%n;
         const x=(h(col===0?i:i-1)-h(col===n-1?i:i+1))/step;
         const z=(h(i<n?i:i-n)-h(i>=n*(n-1)?i:i+n))/step;
         const light=(.72-.54*x-.44*z)/Math.hypot(1,x,z);
         const value=clamp(.34+.65*light,0,1);
-        image.data.set([55+200*value,120+135*value,167+88*value,255],i*4);
+        const forest=Math.min(.65,cover[i]*.14);
+        const snowColor=[55+200*value,120+135*value,167+88*value];
+        const ground=[45+119*value,82+135*value,59+105*value];
+        image.data.set([...snowColor.map((c,k)=>c*(1-forest)+ground[k]*forest),255],i*4);
       }
       ctx.putImageData(image,0,0);
-      texture=new THREE.CanvasTexture(snow);
+      // Paint snow-covered trail corridors in the same geographic texture as the app map.
+      const terrainTexture=document.createElement('canvas');terrainTexture.width=terrainTexture.height=1024;
+      const tex=terrainTexture.getContext('2d');tex.drawImage(snow,0,0,1024,1024);
+      const [west,east,north,south]=data.extent;
+      tex.lineJoin='round';tex.lineCap='round';
+      // Union all ski corridors before painting their snow.
+      // A single path per pass prevents a later trail border crossing an earlier trail.
+      // Retain only the prior Hatley QA comparison link; all generated maps use blended snow by default.
+      const mergedSnow=true;
+      if(mergedSnow){
+        tex.beginPath();
+        for(const [,category,line] of data.features){
+          if(category==='lift'||line.length<2)continue;
+          for(const [i,[x,z]] of line.entries()){
+            const u=(x-west)/(east-west)*1024,v=(z-north)/(south-north)*1024;
+            i?tex.lineTo(u,v):tex.moveTo(u,v);
+          }
+        }
+        // Feathered snowbank shading, not a line outlining each individual run.
+        // Keep original corridor center and width, and blend every crossing.
+        for(const [metres,color,minPixels] of [[52,'#7e9bad26',2],[44,'#b0c6d359',1.7],[37,'#e1f0f8b3',1.5],[32,'#f5fbff',1.3]]){
+          tex.strokeStyle=color;tex.lineWidth=Math.max(minPixels,metres*1024/(east-west));tex.stroke();
+        }
+      }else{
+      for(const [,category,line] of data.features){
+        if(category==='lift'||line.length<2)continue;
+        tex.beginPath();for(const [i,[x,z]] of line.entries()){const u=(x-west)/(east-west)*1024,v=(z-north)/(south-north)*1024;i?tex.lineTo(u,v):tex.moveTo(u,v);}
+        tex.strokeStyle='#6387a888';tex.lineWidth=Math.max(2,52*1024/(east-west));tex.stroke();
+        tex.strokeStyle='#f5fbff';tex.lineWidth=Math.max(1.3,32*1024/(east-west));tex.stroke();
+      }
+      }
+      texture=new THREE.CanvasTexture(terrainTexture);
     }else{
     const source=document.createElement('script');
     source.src=resort+'-panorama.js?v=9';
@@ -187,7 +224,8 @@
   // Curated names/coordinates take precedence on the two hand-built maps.
   // On other maps, give unnamed mapped lifts a stable descriptive list entry.
   let unnamedLift=0;
-  const liftFeatures=(priorLiftFeatures.length?priorLiftFeatures:cachedLiftFeatures)
+  const sharedLifts=data.features.filter(([,category])=>category==='lift');
+  const liftFeatures=(sharedLifts.length?[]:priorLiftFeatures.length?priorLiftFeatures:cachedLiftFeatures)
     .filter(([,category,line])=>category==='lift'&&line?.length>1)
     .map(([name,category,line])=>[name||'Unnamed lift '+(++unnamedLift),category,line]);
   const features=[...data.features,...liftFeatures];

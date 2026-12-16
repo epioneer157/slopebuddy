@@ -37,6 +37,15 @@ final class WatchRecorder: NSObject, ObservableObject, @preconcurrency CLLocatio
         if let session {
             refreshComplication(session, isRecording: false, force: true)
             status = "Resume your saved ski day."
+        } else { refreshMapLibrary() }
+    }
+
+    private func refreshMapLibrary() {
+        guard session == nil, !checkingResort else { return }
+        Task { @MainActor [weak self] in
+            let data = await Resort.downloadLibrary()
+            guard let self, self.session == nil, !self.checkingResort, let data else { return }
+            Resort.installLibrary(data)
         }
     }
 
@@ -102,6 +111,7 @@ final class WatchRecorder: NSObject, ObservableObject, @preconcurrency CLLocatio
         }
         refreshComplication(current, isRecording: false, force: true)
         status = "Ski day saved."
+        refreshMapLibrary()
     }
 
     private func saveActive(_ session: SkiSession) throws {

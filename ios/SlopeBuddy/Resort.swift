@@ -115,7 +115,7 @@ struct Resort: Codable, Identifiable, Equatable {
         return source.points
     }()
 
-    private static let areas: [Area] = {
+    private static let baseAreas: [Area] = {
         let reviewed = Set(catalog?.reviewedBoundaryIDs ?? [])
         return (catalog?.areas ?? []).map { area in
             let resort = area.resort
@@ -167,9 +167,102 @@ struct Resort: Codable, Identifiable, Equatable {
         guard ring.count >= 6, radius > 0 else { return nil }
         return (ring, radius)
     }
-    private static let resortsByID = Dictionary(areas.map { ($0.resort.id, $0.resort) }, uniquingKeysWith: { first, _ in first })
-    static let connectedResortPairs = (catalog?.connectedResortPairs ?? []).filter {
-        $0.count == 2 && $0[0] != $0[1] && resortsByID[$0[0]] != nil && resortsByID[$0[1]] != nil
+    // The shipped catalog remains an offline fallback. A validated, data-only
+    // approved library replaces only known public resort polygons and links.
+    static let libraryURL = URL(string: "https://slopebuddy-approved-maps.epioneer.chatgpt.site")!
+    private struct MapEntry: Decodable {
+        let id: String
+        let appId: String
+        let revision: String
+        let area: Area
+    }
+    private struct PairDecision: Decodable {
+        let pair: [String]
+        let choice: String
+    }
+    private struct MapManifest: Decodable {
+        let schema: String
+        let revision: String
+        let maps: [MapEntry]
+        let reviewedPairs: [PairDecision]?
+        let connectedResortPairs: [[String]]
+    }
+    private struct Library {
+        let data: Data
+        let revision: String
+        let areas: [Area]
+        let pairs: [[String]]
+        let byID: [String: Resort]
+    }
+    private static let baseByID = Dictionary(baseAreas.map { ($0.resort.id, $0.resort) }, uniquingKeysWith: { first, _ in first })
+    private static let basePairs = (catalog?.connectedResortPairs ?? []).filter {
+        $0.count == 2 && $0[0] != $0[1] && baseByID[$0[0]] != nil && baseByID[$0[1]] != nil
+    }
+    private static let cacheURL = URL.applicationSupportDirectory.appending(path: "ApprovedMapManifest.json")
+    private static func decodeLibrary(_ data: Data) -> Library? {
+        guard data.count <= 4_000_000, let manifest = try? JSONDecoder().decode(MapManifest.self, from: data),
+              manifest.schema == "slopebuddy-map-library-v1", manifest.revision.count == 64,
+              manifest.maps.count <= 1000 else { return nil }
+        var replacements: [String: [Area]] = [:]
+        for entry in manifest.maps {
+            let r = entry.area.resort
+            guard entry.revision.count == 64, entry.appId == r.id, baseByID[r.id] != nil,
+                  r.id != "marshall-hill",
+                  r.latitude.isFinite, r.longitude.isFinite, abs(r.latitude) <= 90, abs(r.longitude) <= 180,
+                  r.radius.isFinite, r.radius > 0, r.radius <= 50_000,
+                  entry.area.rings.allSatisfy({ $0.count >= 6 && $0.count <= 4000 && $0.count % 2 == 0 && $0.allSatisfy(\.isFinite) }) else { continue }
+            replacements[r.id, default: []].append(entry.area)
+        }
+        let merged = baseAreas.map { base -> Area in
+            let r = base.resort
+            let candidates = replacements[r.id] ?? []
+            let best = candidates.min { first, second in
+                hypot(first.resort.latitude - r.latitude, first.resort.longitude - r.longitude) <
+                hypot(second.resort.latitude - r.latitude, second.resort.longitude - r.longitude)
+            }
+            guard let best, hypot(best.resort.latitude - r.latitude, best.resort.longitude - r.longitude) < 0.15 else { return base }
+            return best
+        }
+        let known = Dictionary(merged.map { ($0.resort.id, $0.resort) }, uniquingKeysWith: { first, _ in first })
+        var pairs = basePairs
+        for decision in manifest.reviewedPairs ?? [] {
+            let pair = decision.pair
+            guard pair.count == 2, pair[0] != pair[1], pair.allSatisfy({ known[$0] != nil && $0 != "marshall-hill" }),
+                  ["connected", "separate"].contains(decision.choice) else { continue }
+            pairs.removeAll { Set($0) == Set(pair) }
+            if decision.choice == "connected" { pairs.append(pair) }
+        }
+        return Library(data: data, revision: manifest.revision, areas: merged, pairs: pairs, byID: known)
+    }
+    // Only the recording controllers install a new manifest while no session
+    // is active. Cache is persisted atomically so reopening a paused ski day
+    // continues using the same geometry and connected resort relationships.
+    private static var library: Library? = {
+        guard let data = try? Data(contentsOf: cacheURL) else { return nil }
+        return decodeLibrary(data)
+    }()
+    static var libraryRevision: String { library?.revision ?? "" }
+    static var libraryManifestData: Data? { library?.data }
+    private static var areas: [Area] { library?.areas ?? baseAreas }
+    private static var resortsByID: [String: Resort] { library?.byID ?? baseByID }
+    static var connectedResortPairs: [[String]] { library?.pairs ?? basePairs }
+    static func downloadLibrary() async -> Data? {
+        var request = URLRequest(url: libraryURL.appending(path: "v1/manifest"))
+        request.timeoutInterval = 12
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        return data
+    }
+    @discardableResult
+    static func installLibrary(_ data: Data) -> Bool {
+        guard let next = decodeLibrary(data), next.revision != libraryRevision else { return false }
+        do {
+            try FileManager.default.createDirectory(at: cacheURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try data.write(to: cacheURL, options: .atomic)
+            library = next
+            return true
+        } catch { return false }
     }
 
     static func connectedIDs(for id: String, pairs: [[String]] = Resort.connectedResortPairs) -> Set<String> {
@@ -205,7 +298,11 @@ struct Resort: Codable, Identifiable, Equatable {
     }
 
     func distanceOutsideBoundary(_ fix: SkiFix) -> Double {
-        if let area = Self.areas.first(where: { $0.resort.id == id }) { return area.distance(from: fix) }
+        let matching = Self.areas.filter { $0.resort.id == id }
+        if let area = matching.min(by: { first, second in
+            hypot(first.resort.latitude - latitude, first.resort.longitude - longitude) <
+            hypot(second.resort.latitude - latitude, second.resort.longitude - longitude)
+        }) { return area.distance(from: fix) }
         return max(0, hypot((fix.latitude - latitude) * 111_195,
                             (fix.longitude - longitude) * 111_195 * cos(latitude * .pi / 180)) - radius)
     }

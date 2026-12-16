@@ -818,6 +818,8 @@ struct PrototypeView: UIViewRepresentable {
             var data: Data?
             if filename == "sugar-official.jpg" {
                 data = maps.result(for: .sugar)?.imageData
+            } else if url.path == "/shared-map-manifest.json" {
+                data = Resort.libraryManifestData
             } else if url.path == "/resort-catalog.json",
                       let catalog = Bundle.main.url(forResource: "resort-catalog", withExtension: "json") {
                 // The same bundled public catalog used by native resort detection.
@@ -846,6 +848,8 @@ private struct Snapshot: Encodable {
     let sessionPanorama = true
     let connectedResortPairs = Resort.connectedResortPairs
     let terrainService = Bundle.main.object(forInfoDictionaryKey: "BuddyServiceURL") as? String
+    let mapLibraryRevision = Resort.libraryRevision
+    let mapLibraryURL = Resort.libraryURL.absoluteString
     let isTablet: Bool
     let openSession: Bool
     let session: Day?

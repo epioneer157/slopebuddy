@@ -406,7 +406,31 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
         }
     }
 
+    private var lastLibraryCheck = Date.distantPast
+    private var libraryRefreshRunning = false
+    func refreshMapLibrary() {
+        guard session == nil, !sharingLocation, !libraryRefreshRunning,
+              Date.now.timeIntervalSince(lastLibraryCheck) >= 300 else { return }
+        lastLibraryCheck = .now
+        libraryRefreshRunning = true
+        Task { @MainActor [weak self] in
+            let data = await Resort.downloadLibrary()
+            guard let self else { return }
+            defer { self.libraryRefreshRunning = false }
+            guard self.session == nil, !self.sharingLocation, let data,
+                  Resort.installLibrary(data) else { return }
+            if let fix = self.location {
+                self.candidates = Resort.nearby(fix)
+                if self.resort?.key != "marshall-hill" {
+                    self.resort = self.candidates.first(where: { $0.containsForStart(fix) })
+                }
+            }
+            self.objectWillChange.send()
+        }
+    }
+
     func refreshResortIfAuthorized() {
+        refreshMapLibrary()
         guard manager.authorizationStatus == .authorizedAlways || manager.authorizationStatus == .authorizedWhenInUse else { return }
         if session != nil || sharingLocation {
             requestResortFix()
