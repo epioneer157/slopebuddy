@@ -67,3 +67,7 @@ new-format 14-day share links have expired. No storage migration or destructive
 change is required. Verify on physical iPhones using a new and an existing
 profile, Camera QR, shared link, accepted-before-arrival, and hidden state
 before promoting this build.
+
+## Universal Link correction (December 19)
+
+The Studio already selects Universal Links. The implementation now associates the exact invitation service domain with the native iPhone app and handles HTTPS /join fragment invitations during cold and warm launches. Shared invites open Buddies for explicit acceptance; QR links retain direct joining. The website remains the fallback for devices without the app or where the user has chosen browser handling. Only /join is associated, not the API. The release validates the signed Associated Domains entitlement and live association file; physical iPhone testing is still required.

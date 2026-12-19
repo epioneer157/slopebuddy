@@ -60,6 +60,10 @@ targets:
         LSApplicationQueriesSchemes: [fbapi, fb-messenger-share-api]
         BuddyServiceURL: "$(BUDDY_SERVICE_URL)"
         SlopePushEnabled: "$(SLOPE_PUSH_ENABLED)"
+    entitlements:
+      path: SlopeBuddy/App.entitlements
+      properties:
+        com.apple.developer.associated-domains: [applinks:slopebuddy-sessions.epioneer-6a2.workers.dev]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.epioneer.slopebuddy
@@ -130,3 +134,4 @@ targets:
         PROVISIONING_PROFILE_SPECIFIER: "$(WATCH_WIDGETS_PROFILE)"
         SKIP_INSTALL: true
         APPLICATION_EXTENSION_API_ONLY: true
+

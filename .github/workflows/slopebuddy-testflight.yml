@@ -47,6 +47,10 @@ jobs:
         run: cd .. && node scripts/check-invite-silence.mjs
       - name: Check QR invitation flows
         run: cd .. && node scripts/check-qr-invites.mjs
+      - name: Test native Universal Link and QR parsing
+        run: |
+          swiftc SlopeBuddy/BuddyInviteRoute.swift Checks/InviteRoutes/main.swift -o "$RUNNER_TEMP/check-invite-routes"
+          "$RUNNER_TEMP/check-invite-routes"
       - name: Check ski run detection
         run: |
           swiftc -D SLOPEBUDDY_INTERNAL SlopeBuddy/SkiSession.swift SlopeBuddy/Resort.swift WatchShared/WatchTransfer.swift Checks/main.swift -o "$RUNNER_TEMP/check-ski-runs"
@@ -123,7 +127,7 @@ jobs:
           from pathlib import Path
           p=Path("project.yml")
           s=p.read_text().replace('        SLOPE_PUSH_ENABLED: "NO"','        SLOPE_PUSH_ENABLED: "YES"')
-          s=s.replace('    settings:\n      base:\n        PRODUCT_BUNDLE_IDENTIFIER: com.epioneer.slopebuddy\n','    entitlements:\n      path: SlopeBuddy/Push.entitlements\n      properties:\n        aps-environment: production\n    settings:\n      base:\n        PRODUCT_BUNDLE_IDENTIFIER: com.epioneer.slopebuddy\n',1)
+          s=s.replace('        com.apple.developer.associated-domains: [applinks:slopebuddy-sessions.epioneer-6a2.workers.dev]','        com.apple.developer.associated-domains: [applinks:slopebuddy-sessions.epioneer-6a2.workers.dev]\n        aps-environment: production',1)
           p.write_text(s)
           PUSH
             xcodegen generate
@@ -162,6 +166,8 @@ jobs:
             test ! -e "$app/Web/trap-door.js"
             ! grep -q 'trap-door.js' "$app/Web/index.html"
           fi
+          codesign -d --entitlements :- "$app" > "$signing/signed-entitlements.plist"
+          python3 -c 'import plistlib,sys; assert "applinks:slopebuddy-sessions.epioneer-6a2.workers.dev" in plistlib.load(open(sys.argv[1],"rb"))["com.apple.developer.associated-domains"]' "$signing/signed-entitlements.plist"
           codesign --verify --deep --strict "$app"
           echo "Verified embedded Watch app, WidgetKit extension, and watchOS 10.0 deployment target."
           xcodebuild -exportArchive -archivePath "$archive" -exportOptionsPlist "$options" -exportPath "$RUNNER_TEMP/export" "${auth[@]}"

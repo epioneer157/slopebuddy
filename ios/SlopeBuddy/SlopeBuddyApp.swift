@@ -56,19 +56,12 @@ struct SlopeBuddyApp: App {
         WindowGroup {
             PrototypeView(invitation: invitation, recorder: appDelegate.recorder)
                 .onOpenURL { url in
-                    guard url.scheme == "slopebuddy" else {
-                        if FacebookPhoto.isConfigured {
-                            ApplicationDelegate.shared.application(.shared, open: url, options: [:])
-                        }
-                        return
+                    if let route = BuddyInviteRoute.parse(url) {
+                        // SwiftUI delivers Universal Links here on cold and warm launches.
+                        invitation = PrototypeView.SlopeInvitation(code: route.code, direct: route.direct)
+                    } else if url.scheme != "slopebuddy", FacebookPhoto.isConfigured {
+                        ApplicationDelegate.shared.application(.shared, open: url, options: [:])
                     }
-                    guard url.host == "invite",
-                          let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
-                          let code = items.first(where: { $0.name == "code" })?.value else { return }
-                    // A Camera buddy QR opens directly. Shared web links use
-                    // explicit acceptance (including when a profile already exists).
-                    let confirm = items.contains { $0.name == "confirm" && $0.value == "1" }
-                    invitation = PrototypeView.SlopeInvitation(code: code, direct: !confirm)
                 }
                 .ignoresSafeArea()
                 .preferredColorScheme(.dark)

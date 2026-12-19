@@ -18,8 +18,10 @@ function token() {
   return message + "." + sign("sha256", Buffer.from(message), {key, dsaEncoding:"ieee-p1363"}).toString("base64url");
 }
 
-async function request(path) {
+async function request(path, body) {
   const response = await fetch("https://api.appstoreconnect.apple.com/v1/" + path, {
+    method:body ? "POST" : "GET",
+    ...(body ? {body:JSON.stringify(body)} : {}),
     headers: {Authorization:"Bearer " + token(), "Content-Type":"application/json"},
     signal: AbortSignal.timeout(20000)
   });
@@ -55,6 +57,54 @@ async function installProfile(file, bundleID, requiresAppGroup = false) {
 
 await mkdir(profilesDirectory, {recursive:true});
 const phoneID = "com.epioneer.slopebuddy";
+// Preserve the existing distribution certificate and Watch profiles. If the
+// iPhone profile lacks Associated Domains, enable only that capability and
+// issue a separate App Store profile; never revoke or delete credentials.
+const phonePlist = join(directory, "original-phone.plist");
+execFileSync("security", ["cms", "-D", "-i", phoneProfile, "-o", phonePlist]);
+function profileValue(file, path, type="raw") {
+  return execFileSync("plutil", ["-extract",path,type,"-o","-",file],{encoding:"utf8"}).trim();
+}
+const originalEntitlements = JSON.parse(profileValue(phonePlist,"Entitlements","json"));
+const hasAssociatedDomains = entitlements => {
+  const value = entitlements["com.apple.developer.associated-domains"];
+  return Array.isArray(value) ? value.includes("*") || value.includes("applinks:slopebuddy-sessions.epioneer-6a2.workers.dev") : value === "*";
+};
+if (!hasAssociatedDomains(originalEntitlements)) {
+  const matches = await request("bundleIds?" + new URLSearchParams({"filter[identifier]":phoneID}));
+  if (matches.length !== 1) throw Error("Expected unique SlopeBuddy bundle ID");
+  const bundle = matches[0];
+  const capabilities = await request("bundleIds/"+bundle.id+"/bundleIdCapabilities");
+  if (!capabilities.some(c=>c.attributes.capabilityType==="ASSOCIATED_DOMAINS")) {
+    await request("bundleIdCapabilities",{data:{type:"bundleIdCapabilities",
+      attributes:{capabilityType:"ASSOCIATED_DOMAINS"},
+      relationships:{bundleId:{data:{type:"bundleIds",id:bundle.id}}}}});
+    console.error("Enabled Associated Domains for SlopeBuddy.");
+  }
+  const oldFingerprint = fingerprint(Buffer.from(profileValue(phonePlist,"DeveloperCertificates.0"),"base64"));
+  const name = "SlopeBuddy Universal Links App Store";
+  const profiles = await request("profiles?" + new URLSearchParams({"filter[name]":name,"filter[profileState]":"ACTIVE"}));
+  let profile = profiles.find(p=>p.attributes.name===name && p.attributes.profileType==="IOS_APP_STORE");
+  if (!profile) {
+    const certificates = await request("certificates?limit=200");
+    const certificate = certificates.find(c=>c.attributes.certificateContent &&
+      fingerprint(Buffer.from(c.attributes.certificateContent,"base64"))===oldFingerprint);
+    if (!certificate) throw Error("Cannot find the existing SlopeBuddy distribution certificate");
+    profile = await request("profiles",{data:{type:"profiles",attributes:{name,profileType:"IOS_APP_STORE"},
+      relationships:{bundleId:{data:{type:"bundleIds",id:bundle.id}},certificates:{data:[{type:"certificates",id:certificate.id}]}}}});
+  }
+  const candidate = join(directory,"universal-links.mobileprovision");
+  await writeFile(candidate,Buffer.from(profile.attributes.profileContent,"base64"),{mode:0o600});
+  const candidatePlist = join(directory,"universal-links.plist");
+  execFileSync("security", ["cms","-D","-i",candidate,"-o",candidatePlist]);
+  const entitlements = JSON.parse(profileValue(candidatePlist,"Entitlements","json"));
+  if (!hasAssociatedDomains(entitlements) ||
+      (originalEntitlements["aps-environment"]==="production" && entitlements["aps-environment"]!=="production") ||
+      fingerprint(Buffer.from(profileValue(candidatePlist,"DeveloperCertificates.0"),"base64"))!==oldFingerprint)
+    throw Error("Universal Links profile missing required entitlements or existing certificate");
+  await writeFile(phoneProfile,await readFile(candidate),{mode:0o600});
+  console.error("Verified iPhone distribution profile for Associated Domains.");
+}
 const phone = await installProfile(phoneProfile, phoneID);
 const targets = [
   ["WATCH_APP_PROFILE", phoneID + ".watchkitapp", "SlopeBuddy Watch App Store"],
