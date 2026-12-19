@@ -135,6 +135,11 @@ assert((await call("status",a)).safetyAlerts.some(alert=>alert.id===friendID&&al
 const nextGroup=crypto.randomUUID();
 const ownID=(await call("status",a)).selfID;
 await call("session-start",c,{group:nextGroup,resort:"sugar",name:"Sugar Mountain Resort",recipients:[ownID]});
+// Explicitly starting a new session must atomically clear older membership and GPS.
+assert.deepEqual((await call("status",c)).liveSessions.filter(room=>room.joined).map(room=>room.id),[nextGroup]);
+const cID=(await call("status",c)).selfID;
+assert(!(await call("status",b)).skiers.some(person=>person.id===cID));
+await call("location",c,{generation,location},409);
 const incoming=(await call("status",a)).liveSessions.find(room=>room.id===nextGroup);
 assert.equal(incoming.inviterID,(await call("status",c)).selfID);
 await call("session-join",a,{group:nextGroup,resort:"beech",previousGroup:group},403);
@@ -146,10 +151,11 @@ await call("location",a,{generation,location},409);
 await call("session-end",a,{group:nextGroup});
 await call("session-end",c,{group:nextGroup});
 assert.equal((await call("status",a)).liveSessions.length,0);
-assert.equal((await call("status",c)).liveSessions.length,1);
-assert.deepEqual((await call("status",c)).skiers.map(person=>person.id),[friendID]);
-await call("session-end",b,{group});
+assert.equal((await call("status",c)).liveSessions.length,0);
+// The remaining skier stays in the original session; C cannot see their GPS.
 assert.equal((await call("status",c)).skiers.length,0);
+assert((await call("status",b)).liveSessions.some(room=>room.id===group&&room.joined));
+await call("session-end",b,{group});
 await call("session-end",c,{group});
 assert.equal((await call("status",c)).liveSessions.length,0);
 await call("location",c,{generation,location},409);

@@ -111,3 +111,28 @@ assert.equal(service.active(modern).id,modern);
 assert.equal(service.rows("SELECT id FROM locations WHERE id=?",jim).length,0);
 expect(legacy,dave);
 console.log("Verified friend removal clears only shared-room membership and GPS.");
+
+
+// Explicit new room replaces prior active membership without ending the other
+// members' room. Simulate a second legacy membership, then verify acceptance
+// clears every pre-existing membership rather than only one stale client room.
+const fresh=id();
+sql.exec("INSERT INTO active_groups VALUES (?,?)",amy,modern);
+sql.exec("INSERT INTO locations VALUES (?,?)",amy,Date.now()/1000);
+assert.equal(start(amy,fresh,[tom],"sugar"),200);
+expect(fresh,amy);
+assert.equal(service.canJoin(amy,modern),false);
+assert.equal(service.rows("SELECT id FROM locations WHERE id=?",amy).length,0);
+assert.equal(service.rows("SELECT id FROM active_groups WHERE id=?",amy).length,0);
+// Insert a duplicate membership as if saved by an older client.
+sql.exec("INSERT INTO buddy_session_members (session,id,accepted) VALUES (?,?,1)",legacy,amy);
+assert.equal(service.canJoin(amy,legacy),true);
+const target=id();
+assert.equal(start(jim,target,[amy],"beech"),200);
+assert.equal(join(amy,target,fresh,"beech",false),200);
+expect(target,jim,amy);
+assert.equal(service.canJoin(amy,fresh),false);
+assert.equal(service.canJoin(amy,legacy),false);
+expect(legacy,dave);
+assert.equal(service.joinedRooms(amy,target).length,0);
+console.log("Verified explicit new sessions and acceptance leave all previous rooms without ending other members' sessions.");

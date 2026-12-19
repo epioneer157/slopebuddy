@@ -1,0 +1,33 @@
+name: Studio Buddies validation
+on:
+  push:
+    branches: [studio-buddies-review]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  behavior:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: |
+          node buddy-service/check-session-directions.mjs
+          node buddy-service/check-notification-review.mjs
+          node scripts/check-qr-invites.mjs
+          node scripts/check-invite-silence.mjs
+          node scripts/check-notification-review.mjs
+  native-compile:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate native project
+        working-directory: ios
+        run: |
+          brew install xcodegen
+          bash generate-project.sh
+      - name: Compile iOS Simulator (no signing, no uploads)
+        working-directory: ios
+        run: xcodebuild -project SlopeBuddy.xcodeproj -scheme SlopeBuddy -configuration Debug -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO SWIFT_ACTIVE_COMPILATION_CONDITIONS=SLOPEBUDDY_INTERNAL build
