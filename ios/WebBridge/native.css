@@ -305,8 +305,6 @@ html:has(.panorama-expanded) { overflow:hidden; }
   .native-shell .welcome-artwork .brand { font-size:clamp(29px, 4vw, 49px); }
 }
 
-.buddy-invite-panel { display:grid; gap:12px; }
-.buddy-invite-panel h3, .buddy-inviter p { margin:0; }
 .buddy-inviter { display:flex; align-items:center; gap:10px; }
 .buddy-inviter p { margin-top:3px; }
 .buddy-invitation-actions { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:10px; }
@@ -419,3 +417,28 @@ html:has(.panorama-expanded) { overflow:hidden; }
 .buddy-invite-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
 .buddy-invite-grid button { display:flex; align-items:center; justify-content:center; gap:7px; min-height:52px; padding:10px 7px; font-size:clamp(.84rem,3.6vw,1rem); line-height:1.15; }
 .buddy-invite-grid button svg { width:21px; height:21px; flex:none; }
+
+
+/* Shared incoming-invitation toaster — match the existing SlopeBuddy reference. */
+.native-shell .session-invite-toast {
+  width:min(calc(100% - 24px), 560px);
+  top:calc(env(safe-area-inset-top) + 12px); bottom:auto;
+  z-index:95;
+}
+.invite-toaster-card { gap:9px; padding:10px 10px; }
+.invite-toaster-card p { min-width:0; overflow-wrap:anywhere; line-height:1.23; }
+.invite-toaster-card .buddy-avatar,.invite-toaster-card .snowball-mascot {
+  width:45px;height:45px;flex:0 0 45px;
+}
+.invite-toaster-card .invite-toaster-accept {
+  flex:0 0 auto; min-height:44px; padding:10px 12px; white-space:nowrap;
+  font-size:.93rem;font-weight:800;border-radius:12px;
+}
+.invite-toaster-card .feedback-close { flex:0 0 36px; width:36px; min-height:44px; padding:0; }
+@media(max-width:360px) {
+  .invite-toaster-card { gap:7px;padding:8px; }
+  .invite-toaster-card .buddy-avatar,.invite-toaster-card .snowball-mascot {width:36px;height:36px;flex-basis:36px}
+  .invite-toaster-card .invite-toaster-accept {padding-inline:8px;font-size:.84rem}
+  .invite-toaster-card .feedback-close {flex-basis:32px;width:32px}
+}
+.profile-avatar-panel h3 {margin:0 0 12px}

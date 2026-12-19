@@ -1319,7 +1319,7 @@ return h('div',{className:(welcome?'welcome-shell':'app-shell'+(recording?' reco
     native.marshall?.pin?h('div',{className:'buddy-picker-actions'},h('button',{type:'button',onClick:()=>nativeCommand('marshallSetupAction','entrance')},'Save GPS at driveway entrance'),h('button',{type:'button',onClick:()=>nativeCommand('marshallSetupAction','house')},'Save GPS at house end')):
       h('button',{className:'hot full',type:'button',onClick:()=>nativeCommand('marshallSetupAction','pin')},'Use my current location'),
     h('button',{className:'full',type:'button',onClick:()=>nativeCommand('marshallSetupAction','cancel')},'Cancel')),
-  nativeUI&&h(BuddyInviteToast,{native,onBuddies:s.tab==='Buddies'}),
+  nativeUI&&h(BuddyInviteToast,{native,onBuddies:s.tab==='Buddies',onProfile:()=>{set('tab','Profile');window.scrollTo(0,0)}}),
   deleteDay&&h(DeleteSessionPrompt,{day:deleteDay,onClose:()=>setDeleteDay(null),onDelete:()=>{
     nativeCommand('deleteSavedSession',deleteDay.id);setDeleteDay(null);
   }}),
@@ -1339,3 +1339,4 @@ return h('div',{className:(welcome?'welcome-shell':'app-shell'+(recording?' reco
 }
 ReactDOM.createRoot(document.getElementById('root')).render(h(App));
 if(!window.slopeNative&&'serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
+

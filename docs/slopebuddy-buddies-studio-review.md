@@ -71,3 +71,21 @@ before promoting this build.
 ## Universal Link correction (December 19)
 
 The Studio already selects Universal Links. The implementation now associates the exact invitation service domain with the native iPhone app and handles HTTPS /join fragment invitations during cold and warm launches. Shared invites open Buddies for explicit acceptance; QR links retain direct joining. The website remains the fallback for devices without the app or where the user has chosen browser handling. Only /join is associated, not the API. The release validates the signed Associated Domains entitlement and live association file; physical iPhone testing is still required.
+
+
+## December 19 follow-up — Profile Avatars and invitation presentation
+
+Studio version 15 exports Profile, Avatars and Buddies. Restore a direct Profile
+Avatars panel that opens the original native cartoon headshot gallery without
+changing its artwork, stored portraits, original photo, consent, StoreKit
+product or paid fulfillment. No reset or new provider setup.
+
+A single global invitation toaster appears on every tab, including Buddies.
+Remove the duplicate session and friendship invitation panels. Use sender
+portrait (snowball fallback), cream card, orange Accept Invite and X. On
+other tabs X dismisses the reminder; visiting Buddies shows pending invitations
+again in the same toaster, where X declines. Keep direct QR acceptance and
+OS push behavior unchanged. The authenticated friendship token preview can
+return an optional selected avatar; old backend responses still work.
+
+Native and backend changes require deployment and device validation separately.

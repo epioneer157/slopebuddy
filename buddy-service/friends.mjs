@@ -131,7 +131,9 @@ export class SkiFriends {
       return this.storage.transactionSync(()=>{
         const invite=this.rows("SELECT invites.id,sender,profiles.name AS inviter FROM invites JOIN profiles ON profiles.id=sender WHERE invites.token=? AND expires>?",codeHash,now())[0];
         if(!invite||invite.sender===id)return fail(404);
-        if(action==="preview")return json({inviter:invite.inviter});
+        if(action==="preview")return json({inviter:invite.inviter,
+          inviterAvatar:this.rows("SELECT image FROM profile_avatars WHERE id=?",invite.sender)[0]?.image||null,
+          inviterFacebookPhoto:this.rows("SELECT url FROM profile_photos WHERE id=?",invite.sender)[0]?.url||null});
         const pair=[invite.sender,id].sort();
         if(profile)this.updateProfile(id,profile);
         this.sql.exec("INSERT OR IGNORE INTO friends VALUES (?,?)",...pair);
@@ -288,3 +290,4 @@ export class SkiFriends {
 export function invitationPage() {
   return new Response(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SlopeBuddy invitation</title><style>body{font:18px system-ui;max-width:30rem;margin:3rem auto;padding:1rem;color:#071b36;background:#e9f5fc}a{display:block;margin-top:1rem;padding:.7rem;text-align:center;border-radius:.7rem;background:#ff6805;color:white;font:inherit;font-weight:700;text-decoration:none}a[hidden]{display:none}</style><h1>SlopeBuddy invitation</h1><p id="message">You were invited to be Buddies in SlopeBuddy.</p><a id="open" hidden>Join in SlopeBuddy</a><p>Download the app and then accept the invite.</p><a href="https://apps.apple.com/app/id6846233511">Download from the App Store</a><script>const fragment=location.hash.slice(1),separator=fragment.indexOf('~'),code=separator<0?fragment:fragment.slice(0,separator);if(/^[a-f0-9.-]{73}$/i.test(code)){const open=document.querySelector('#open');open.href='slopebuddy://invite?code='+encodeURIComponent(code)+'&confirm=1';open.hidden=false;if(separator>=0){try{const name=decodeURIComponent(fragment.slice(separator+1)).trim().slice(0,40);if(name)document.querySelector('#message').textContent=name+' invited you to be Buddies in SlopeBuddy.'}catch{}}}</script></html>`,{headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store","Referrer-Policy":"no-referrer"}});
 }
+

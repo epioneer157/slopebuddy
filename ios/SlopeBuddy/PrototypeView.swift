@@ -280,7 +280,7 @@ struct PrototypeView: UIViewRepresentable {
                 resort: recorder.displayedResort, candidates: recorder.candidates, location: recorder.location.map(BuddyLocation.init),
                 paused: recorder.paused, status: recorder.recordingStatus,
                 buddy: BuddyState(configured: buddies.configured, hasIdentity: buddies.hasIdentity,
-                    roster: buddies.roster, selectedGroup: buddies.selectedGroup, pendingCode: buddies.pendingCode, inviter: buddies.inviter, joinOnOpen: buddies.joinOnOpen,
+                    roster: buddies.roster, selectedGroup: buddies.selectedGroup, pendingCode: buddies.pendingCode, inviter: buddies.inviter, inviterAvatar: buddies.inviterAvatar, inviterFacebookPhoto: buddies.inviterFacebookPhoto, joinOnOpen: buddies.joinOnOpen,
                     invitationReady: buddies.inviteLink != nil, busy: buddies.busy,
                     activity: showInviteActivity, error: buddies.error, sharing: sharing,
                     waitingForResort: activeRoom != nil && !(recorder.location.map { eligibleBuddyFix($0) } ?? false),
@@ -1032,6 +1032,8 @@ private struct BuddyState: Encodable {
     let selectedGroup: String?
     let pendingCode: String?
     let inviter: String?
+    let inviterAvatar: String?
+    let inviterFacebookPhoto: String?
     let joinOnOpen: Bool
     let invitationReady: Bool
     let busy: Bool
@@ -1125,3 +1127,4 @@ private struct Day: Encodable {
         speed = session.recordingPaused || session.endedAt != nil ? 0 : (session.lastFix?.speed ?? 0) * 2.23694
     }
 }
+
