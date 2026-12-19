@@ -52,7 +52,7 @@ assert.doesNotMatch(config,/NSCameraUsageDescription/);
 assert.match(swift,/appStoreURL = URL\(string: "https:\/\/apps\.apple\.com\/app\/id6846233511"\)/);
 assert.match(swift,/case "storeQR":[\s\S]*?makeQR\(Self\.appStoreURL\.absoluteString\)/);
 assert.match(swift,/case "storeShare":[\s\S]*?shareInvitation\(Self\.appStoreURL,/);
-assert.match(swift,/case "inviteQR", "inviteShare":[\s\S]*?buddies\.inviteQRCodeURL[\s\S]*?makeQR\(url\.absoluteString\)[\s\S]*?buddies\.inviteLink[\s\S]*?shareInvitation\(url,/);
+assert.match(swift,/case "inviteQR", "inviteShare":[\s\S]*?buddies\.inviteQRCodeURL[\s\S]*?makeQR\(url\.absoluteString\)[\s\S]*?buddies\.inviteLink[\s\S]*?shareInvitation\(shared\?\.url \?\? url,/);
 assert.match(swift,/UIActivityViewController\(activityItems: \[message, url\]/);
 assert.match(swift,/popover\.sourceView = presenter\.view/);
 assert.match(service,/var inviteQRCodeURL: URL\?[\s\S]*?url\.scheme = "slopebuddy"[\s\S]*?url\.host = "invite"[\s\S]*?URLQueryItem\(name: "code", value: code\)/);
@@ -61,6 +61,20 @@ assert.match(app,/\.onOpenURL[\s\S]*?url\.scheme == "slopebuddy"[\s\S]*?url\.hos
 assert.match(config,/CFBundleURLSchemes: \[slopebuddy\]/);
 const page=shared.slice(shared.indexOf('export function invitationPage()'));
 assert.match(page,/Join in SlopeBuddy/);
+assert.match(page,/confirm=1/);
+assert.doesNotMatch(page,/apple-itunes-app/);
+assert.match(app,/SlopeInvitation\(code: code, direct: !confirm\)/);
+assert.match(swift,/openBuddyInvite\(invitation.code, direct: invitation.direct\)/);
+assert.match(swift,/openBuddyInvite\(code, direct: buddies.joinOnOpen\)/);
 assert.match(page,/https:\/\/apps\.apple\.com\/app\/id6846233511/);
 assert.doesNotMatch(page,/Scan QR|Copy code|paste/);
+const landingScript=page.match(/<script>([\s\S]*?)<\/script>/)[1];
+const code='11111111-1111-1111-1111-111111111111.22222222-2222-2222-2222-222222222222';
+for(const [fragment,expectedName] of [[code,null],[code+'~Amy%20R.','Amy R.'],[code+'~%3Cimg%20src=x%3E','<img src=x>']]){
+  const anchor={hidden:true},message={textContent:''};
+  vm.runInNewContext(landingScript,{location:{hash:'#'+fragment},document:{querySelector:id=>id==='#open'?anchor:message}});
+  assert.equal(anchor.hidden,false);
+  assert.equal(anchor.href,'slopebuddy://invite?code='+encodeURIComponent(code)+'&confirm=1');
+  assert.equal(message.textContent,expectedName?expectedName+' invited you to be Buddies in SlopeBuddy.':'');
+}
 console.log('Verified four invitation buttons, QR/share routes, native share sheet and no in-app scanning.');

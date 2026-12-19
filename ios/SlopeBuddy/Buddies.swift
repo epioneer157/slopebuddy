@@ -397,7 +397,9 @@ final class BuddyService: ObservableObject {
         if url?.scheme == "slopebuddy", url?.host == "invite" {
             code = url?.queryItems?.first(where: { $0.name == "code" })?.value ?? ""
         } else {
-            code = url?.fragment ?? value
+            // Legacy links have a bare token; Studio share links append a
+            // display name in the client-only fragment.
+            code = (url?.fragment ?? value).split(separator: "~", maxSplits: 1).first.map(String.init) ?? ""
         }
         let parts = code.split(separator: ".")
         guard parts.count == 2, parts.allSatisfy({ UUID(uuidString: String($0)) != nil }) else {

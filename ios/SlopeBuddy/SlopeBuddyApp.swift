@@ -63,9 +63,12 @@ struct SlopeBuddyApp: App {
                         return
                     }
                     guard url.host == "invite",
-                          let code = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?
-                            .first(where: { $0.name == "code" })?.value else { return }
-                    invitation = PrototypeView.SlopeInvitation(code: code)
+                          let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
+                          let code = items.first(where: { $0.name == "code" })?.value else { return }
+                    // A Camera buddy QR opens directly. Shared web links use
+                    // explicit acceptance (including when a profile already exists).
+                    let confirm = items.contains { $0.name == "confirm" && $0.value == "1" }
+                    invitation = PrototypeView.SlopeInvitation(code: code, direct: !confirm)
                 }
                 .ignoresSafeArea()
                 .preferredColorScheme(.dark)

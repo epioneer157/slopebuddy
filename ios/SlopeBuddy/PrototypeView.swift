@@ -15,6 +15,7 @@ struct PrototypeView: UIViewRepresentable {
     struct SlopeInvitation {
         let id = UUID()
         let code: String
+        let direct: Bool
     }
 
     func makeCoordinator() -> Coordinator { Coordinator(recorder: recorder) }
@@ -106,7 +107,7 @@ struct PrototypeView: UIViewRepresentable {
             guard invitation.id != openedInvitation else { return }
             openedInvitation = invitation.id
             showingInvitation = true
-            openBuddyInvite(invitation.code, direct: true)
+            openBuddyInvite(invitation.code, direct: invitation.direct)
             scheduleSnapshot()
         }
 
@@ -460,7 +461,11 @@ struct PrototypeView: UIViewRepresentable {
                     if action == "inviteQR", let url = buddies.inviteQRCodeURL {
                         makeQR(url.absoluteString)
                     } else if action == "inviteShare", let url = buddies.inviteLink {
-                        shareInvitation(url, message: "Join my SlopeBuddy friends list")
+                        // A display name stays in the URL fragment, never in the request sent
+                        // to the landing server. The app verifies the real inviter separately.
+                        var shared = URLComponents(url: url, resolvingAgainstBaseURL: false)
+                        if let code = shared?.fragment { shared?.fragment = code + "~" + profileName }
+                        shareInvitation(shared?.url ?? url, message: "\(profileName) invited you to be Buddies in SlopeBuddy. Download the app and then accept the invite.")
                     } else {
                         qrStatus = "Could not create the invitation. Try again."
                     }
@@ -641,8 +646,8 @@ struct PrototypeView: UIViewRepresentable {
             syncProfile()
             // A new install may need a profile before accepting its first buddy.
             // Resume the tapped invitation after the profile is saved.
-            if buddies.joinOnOpen, let code = buddies.pendingCode {
-                openBuddyInvite(code, direct: true)
+            if let code = buddies.pendingCode, buddies.inviter == nil {
+                openBuddyInvite(code, direct: buddies.joinOnOpen)
             }
         }
 
@@ -675,7 +680,7 @@ struct PrototypeView: UIViewRepresentable {
 
         private func openBuddyInvite(_ code: String, direct: Bool) {
             qrStatus = ""
-            if direct { showingInvitation = true }
+            showingInvitation = true
             scheduleSnapshot()
             Task {
                 await profileUpdate?.value
@@ -687,7 +692,7 @@ struct PrototypeView: UIViewRepresentable {
                 }
                 await buddies.openInvite(code, ownName: profileName,
                                          facebookPhoto: facebookPhoto, avatar: sharedAvatar, joinOnOpen: direct)
-                if direct { showingInvitation = true }
+                showingInvitation = true
                 scheduleSnapshot()
             }
         }
