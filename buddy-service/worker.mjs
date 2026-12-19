@@ -14,6 +14,12 @@ const problem = (status) => json({ error: status }, status);
 export default {
   async fetch(request, env) {
     const path = new URL(request.url).pathname;
+    if (request.method === "GET" && path === "/.well-known/apple-app-site-association") {
+      const prefix = env.APPLE_APP_ID_PREFIX;
+      if (!/^[A-Z0-9]{10}$/.test(prefix ?? "")) return problem(503);
+      return Response.json({applinks:{apps:[],details:[{appID:prefix+".com.epioneer.slopebuddy",paths:["/join"]}]}},
+        {headers:{"Cache-Control":"public, max-age=300"}});
+    }
     if (request.method === "GET" && path.startsWith("/terrain/v1/")) return terrainRequest(path.slice(12),env);
     if (request.method === "GET" && path.startsWith("/terrain/v2/")) return terrainRequest(path.slice(12),env,"v2");
     if (path === "/health/sessions" && request.method === "GET") {

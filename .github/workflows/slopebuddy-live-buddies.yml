@@ -49,9 +49,12 @@ jobs:
             echo "APNs provider key not configured in repository; existing Worker secrets are preserved." >> "$GITHUB_STEP_SUMMARY"
           fi
       - name: Deploy and exercise the Live Buddies API
+        env:
+          APPLE_APP_ID_PREFIX: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           set -euo pipefail
-          deployment="$(npx --yes wrangler@4.173.1 deploy | tee /dev/stderr)"
+          : "${APPLE_APP_ID_PREFIX:?Missing Apple app identifier prefix}"
+          deployment="$(npx --yes wrangler@4.173.1 deploy --var "APPLE_APP_ID_PREFIX:$APPLE_APP_ID_PREFIX" | tee /dev/stderr)"
           url="$(printf '%s\n' "$deployment" | sed -nE 's|^[[:space:]]*(https://slopebuddy-sessions\.[a-z0-9-]+\.workers\.dev).*$|\1|p' | head -n1)"
           : "${url:?Workers deployment did not report a workers.dev URL}"
           for attempt in {1..37}; do
@@ -62,6 +65,7 @@ jobs:
             sleep 10
           done
           [[ "$response" == '{"sessionSharing":true,"savedSessionSharing":false,"headshotDeliveryIDs":true,"headshotTransport":"manual","resortInvites":true,"guestDeparture":true,"equalSessionMembers":true,"inviteCooldownSeconds":60,"switchSessions":true,"avatarDeletion":true,"buddyVisibility":true,"sessionProfiles":true,"sessionAssistance":true,"directionAwareInvites":true}' ]] || { echo "Worker did not become ready"; exit 1; }
+          curl --fail --silent --show-error "$url/.well-known/apple-app-site-association" | node -e 'let s="";process.stdin.on("data",x=>s+=x);process.stdin.on("end",()=>{const a=JSON.parse(s);if(!a.applinks.details.some(d=>d.appID===process.env.APPLE_APP_ID_PREFIX+".com.epioneer.slopebuddy"&&d.paths.includes("/join")))process.exit(1);console.log("Verified live Apple association for /join")})'
           node check-live.mjs "$url"
           node check-friends.mjs "$url"
           printf 'Live Buddies endpoint: %s\n' "$url" >> "$GITHUB_STEP_SUMMARY"
