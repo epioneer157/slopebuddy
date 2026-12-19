@@ -102,7 +102,7 @@ function NativeBuddies({native,active}) {
   },[adding,buddy.openInvitation]);
   const name=native?.profile?.name||buddy.roster?.name||'';
   const nearby=new Set(buddy.roster?.nearby||[]);
-  const resort=native?.startResort?.key||native?.startResort?.name;
+  const resort=native?.inviteResort?.key||native?.inviteResort?.name;
   const activeResort=native?.session?.match?.key||native?.session?.match?.name;
   const rooms=buddy.roster?.liveSessions||[];
   const room=rooms.find(item=>item.id===buddy.selectedGroup&&item.joined);

@@ -422,3 +422,75 @@ struct Resort: Codable, Identifiable, Equatable {
             .compactMap { names.insert($0.0.name.lowercased()).inserted ? $0.0 : nil }
     }
 }
+
+
+// Shared by iPhone and Watch. Elapsed time alone cannot prove a departure.
+// Only distinct, fresh, accurate outside fixes spanning the full grace period
+// can end a recording; a good in-bounds fix or uncertain reading resets it.
+struct ResortDepartureGrace {
+    static let duration: TimeInterval = 30
+    static let minimumOutsideFixes = 3
+    static let maximumEvidenceGap: TimeInterval = 45
+    private var resortID: String?
+    private var firstOutside: Date?
+    private var lastObserved: Date?
+    private var count = 0
+
+    mutating func reset() { self = Self() }
+
+    mutating func observe(_ fix: SkiFix, resort: Resort, now: Date = .now,
+                          members: [Resort]? = nil) -> Bool {
+        if resortID != resort.id { reset(); resortID = resort.id }
+        guard abs(fix.time.timeIntervalSince(now)) < 30 else { return false }
+        if let lastObserved, fix.time <= lastObserved { return false }
+        if let lastObserved, fix.time.timeIntervalSince(lastObserved) > Self.maximumEvidenceGap {
+            firstOutside = nil; count = 0
+        }
+        lastObserved = fix.time
+        guard fix.accuracy > 0, resort.shouldEndSession(at: fix, members: members) else {
+            firstOutside = nil; count = 0
+            return false
+        }
+        if firstOutside == nil { firstOutside = fix.time }
+        count += 1
+        return count >= Self.minimumOutsideFixes &&
+            fix.time.timeIntervalSince(firstOutside ?? fix.time) >= Self.duration
+    }
+}
+
+// Invitation eligibility is deliberately separate from new-recording eligibility
+// and precise location publication. Retain only an actually detected resort,
+// for at most two minutes from its last qualifying fix, or until confirmed exit.
+struct ResortInvitePresence {
+    static let maximumAge: TimeInterval = 120
+    private var confirmed: Resort?
+    private var confirmedAt: Date?
+    private var departure = ResortDepartureGrace()
+
+    func resort(at now: Date = .now) -> Resort? {
+        guard let confirmedAt, now.timeIntervalSince(confirmedAt) < Self.maximumAge,
+              confirmedAt.timeIntervalSince(now) < 30 else { return nil }
+        return confirmed
+    }
+
+    mutating func reset() { self = Self() }
+    mutating func interrupt() { departure.reset() }
+    mutating func observe(_ fix: SkiFix, candidate: Resort?, now: Date = .now) {
+        guard fix.accuracy > 0, abs(fix.time.timeIntervalSince(now)) < 90,
+              fix.time >= (confirmedAt ?? .distantPast) else { return }
+        if let old = resort(at: now) {
+            let stillInside = old.key == "marshall-hill" ?
+                old.containsMarshallLocation(fix) : old.containsForSession(fix)
+            if stillInside {
+                confirmed = candidate ?? old
+                confirmedAt = fix.time
+                departure.reset()
+                return
+            }
+            if !departure.observe(fix, resort: old, now: now) { return }
+        }
+        confirmed = candidate
+        confirmedAt = candidate == nil ? nil : fix.time
+        departure.reset()
+    }
+}

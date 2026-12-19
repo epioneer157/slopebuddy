@@ -112,6 +112,8 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
     }()
 
     private var pinningCurrentLocation = false
+    private var recordingDeparture = ResortDepartureGrace()
+    private var invitePresence = ResortInvitePresence()
 
     #if SLOPEBUDDY_INTERNAL
     @Published private(set) var virtualResort: Resort?
@@ -154,6 +156,10 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
         if let virtualResort { return virtualResort }
         #endif
         guard let fix = location, abs(fix.time.timeIntervalSinceNow) < 90 else { return nil }
+        return verifiedStartResort(for: fix)
+    }
+
+    private func verifiedStartResort(for fix: SkiFix) -> Resort? {
         if let pin = marshallPin, isNearMarshall(fix, pin: pin) { return pin }
         if let active = session?.resort, active.containsForSession(fix) { return active }
         if let resort, resort.key != "marshall-hill", resort.containsForStart(fix) { return resort }
@@ -161,7 +167,16 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
         return verified.count == 1 ? verified.first : nil
     }
 
-    var displayedResort: Resort? { session?.resort ?? startResort }
+    var inviteResort: Resort? {
+        guard !isVirtualResort, authorization == .authorizedAlways || authorization == .authorizedWhenInUse else { return nil }
+        return invitePresence.resort()
+    }
+
+    var displayedResort: Resort? { session?.resort ?? inviteResort ?? startResort }
+
+    private func updateInvitePresence(_ fix: SkiFix) {
+        invitePresence.observe(fix, candidate: verifiedStartResort(for: fix))
+    }
 
     var continuableSession: SkiSession? {
         guard !isVirtualResort, let last = history.first, let endedAt = last.endedAt,
@@ -286,6 +301,7 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
             session = SkiSession()
             session?.resort = startResort
         }
+        recordingDeparture.reset()
         if let match = session?.resort { resort = match }
         candidates = []
         locating = false
@@ -308,10 +324,15 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
         return match.containsForBuddySharing(fix)
     }
 
-    private func checkBoundary(_ fix: SkiFix) {
-        guard let resort = session?.resort, resort.shouldEndSession(at: fix) else { return }
-        end()
-        recordingStatus = "Session ended after leaving the resort."
+    // Return true for suspect outside points, so they never enter recorded runs.
+    private func checkBoundary(_ fix: SkiFix) -> Bool {
+        guard let resort = session?.resort else { return false }
+        let outside = resort.shouldEndSession(at: fix)
+        if recordingDeparture.observe(fix, resort: resort) {
+            end()
+            recordingStatus = "Session ended after leaving the resort."
+        }
+        return outside
     }
 
     func useCurrentLocationForMarshall() {
@@ -541,6 +562,7 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
         self.resort = resort
         candidates = []
         session?.resort = resort
+        if let fix = location, abs(fix.time.timeIntervalSinceNow) < 90 { updateInvitePresence(fix) }
         if session != nil { save() }
     }
 
@@ -575,6 +597,7 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
         }
         #endif
         guard var finished = session else { return }
+        recordingDeparture.reset()
         stopLocationUpdates()
         let now = Date.now
         finished.pauseRecording(at: now)
@@ -611,6 +634,11 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
             return
         }
         authorization = manager.authorizationStatus
+        if authorization == .denied || authorization == .restricted {
+            invitePresence.reset()
+            recordingDeparture.reset()
+            location = nil
+        }
         if session != nil || sharingLocation { resume() }
         else if locating, authorization != .notDetermined { locate() }
         else if authorization == .authorizedWhenInUse || authorization == .authorizedAlways { locate() }
@@ -628,8 +656,9 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
                   let fix = locations.compactMap(skiFix).max(by: { $0.time < $1.time }),
                   abs(fix.time.timeIntervalSinceNow) < 30,
                   fix.time >= (location?.time ?? .distantPast) else { return }
-            checkBoundary(fix)
+            _ = checkBoundary(fix)
             location = fix
+            updateInvitePresence(fix)
             return
         }
         if let capture = captureMarshallLandmark {
@@ -643,8 +672,9 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
         }
         for item in locations.sorted(by: { $0.timestamp < $1.timestamp }) {
             guard let fix = skiFix(item) else { continue }
-            if fix.time >= (location?.time ?? .distantPast) {
-                checkBoundary(fix)
+            let newest = fix.time >= (location?.time ?? .distantPast)
+            let suspectOutside = newest ? checkBoundary(fix) : (session?.resort?.shouldEndSession(at: fix) ?? false)
+            if newest {
                 location = fix
                 if pinningCurrentLocation {
                     pinningCurrentLocation = false
@@ -659,7 +689,7 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
                session?.resort == nil, resort?.id != pin.id || session != nil {
                 choose(pin)
             }
-            if session != nil, !paused { session?.record(fix) }
+            if session != nil, !paused, !suspectOutside { session?.record(fix) }
             if session?.resort == nil, !marshallWatching,
                locating || resort == nil && fix.time.timeIntervalSince(lastDetection) >= 20 {
                 lastDetection = fix.time
@@ -673,6 +703,15 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
                 }
                 locating = false
             }
+            if newest { updateInvitePresence(fix) }
+        }
+        if let latest = locations.max(by: { $0.timestamp < $1.timestamp }),
+           abs(latest.timestamp.timeIntervalSinceNow) < 30,
+           latest.timestamp >= (location?.time ?? .distantPast), skiFix(latest) == nil {
+            // A fresh but unusable GPS sample is not a publishable position.
+            recordingDeparture.reset()
+            invitePresence.interrupt()
+            location = nil
         }
         if !paused, let fix = session?.lastFix {
             recordingStatus = fix.time.formatted(date: .omitted, time: .standard)
@@ -709,6 +748,10 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
             return
         }
         locating = false
+        // Preserve resort/recording continuity, but do not publish a stale fix.
+        recordingDeparture.reset()
+        invitePresence.interrupt()
+        location = nil
         recordingStatus = "Waiting for a usable location…"
     }
 }

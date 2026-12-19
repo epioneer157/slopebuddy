@@ -143,6 +143,69 @@ precondition(!westResort.shouldEndSession(at: overlap) && !eastResort.shouldEndS
 precondition(Resort.resortForRecording(at: overlap, preferred: westResort, candidates: [eastResort, westResort]) == westResort, "Watch resumption must prefer saved resort even if a neighbor ranks first")
 precondition(Resort.resortForRecording(at: overlap, preferred: eastResort, candidates: [westResort, eastResort]) == eastResort)
 let eastOnly = overlapFix(1150)
+
+// A single GPS jump or a period of silence never ends a recording. Both native
+// recorders use this exact policy instead of terminating on one outside fix.
+func graceFix(_ metresEast: Double, _ seconds: Double, accuracy: Double = 8) -> SkiFix {
+    let fix = overlapFix(metresEast, accuracy: accuracy)
+    return SkiFix(latitude: fix.latitude, longitude: fix.longitude, elevation: fix.elevation,
+                  speed: fix.speed, time: start.addingTimeInterval(seconds),
+                  accuracy: accuracy, verticalAccuracy: fix.verticalAccuracy)
+}
+func observe(_ grace: inout ResortDepartureGrace, _ metres: Double, _ seconds: Double,
+             accuracy: Double = 8) -> Bool {
+    let fix = graceFix(metres, seconds, accuracy: accuracy)
+    return grace.observe(fix, resort: westResort, now: fix.time)
+}
+var grace = ResortDepartureGrace()
+precondition(!observe(&grace, 1150, 0))
+precondition(!observe(&grace, 1150, 0), "Duplicate fixes must not count")
+precondition(!observe(&grace, 600, 5), "Reliable in-bounds recovery clears departure")
+precondition(!observe(&grace, 1150, 10))
+precondition(!observe(&grace, 1150, 20))
+precondition(!observe(&grace, 1150, 25), "Three fixes without 30 seconds do not end")
+precondition(observe(&grace, 1150, 40), "Sustained reliable departure ends recording")
+grace.reset()
+precondition(!observe(&grace, 1150, 0))
+precondition(!observe(&grace, 1150, 15, accuracy: 70), "Uncertain GPS resets evidence")
+precondition(!observe(&grace, 1150, 30))
+precondition(!observe(&grace, 1150, 100), "Long signal gaps cannot confirm departure")
+precondition(!observe(&grace, 1150, 115))
+precondition(observe(&grace, 1150, 130))
+grace.reset()
+let stale = graceFix(1150, 0)
+precondition(!grace.observe(stale, resort: westResort, now: start.addingTimeInterval(60)))
+for seconds in [0.0, 15, 30] {
+    let connected = graceFix(1150, seconds)
+    precondition(!grace.observe(connected, resort: westResort, now: connected.time, members: [eastResort]))
+}
+var inviteGrace = ResortInvitePresence()
+let insideGrace = graceFix(600, 0)
+inviteGrace.observe(insideGrace, candidate: westResort, now: insideGrace.time)
+precondition(inviteGrace.resort(at: start.addingTimeInterval(95)) == westResort, "Invite survives stale raw resort detection")
+precondition(inviteGrace.resort(at: start.addingTimeInterval(120)) == nil, "No indefinite unverified invite eligibility")
+let jump = graceFix(1150, 5)
+inviteGrace.observe(jump, candidate: eastResort, now: jump.time)
+precondition(inviteGrace.resort(at: jump.time) == westResort, "Do not switch invitation resort on one GPS jump")
+precondition(!westResort.containsForBuddySharing(jump, now: jump.time), "Never share a suspect outside fix")
+let recovery = graceFix(600, 10)
+inviteGrace.observe(recovery, candidate: westResort, now: recovery.time)
+for seconds in [20.0, 35, 50] {
+    let leaving = graceFix(1150, seconds)
+    inviteGrace.observe(leaving, candidate: nil, now: leaving.time)
+    precondition(inviteGrace.resort(at: leaving.time) == (seconds == 50 ? nil : westResort))
+}
+let marshallGraceResort = Resort.internalMarshallHills("40,-100")!
+var marshallGrace = ResortInvitePresence()
+let marshallInside = graceFix(0, 0)
+marshallGrace.observe(marshallInside, candidate: marshallGraceResort, now: marshallInside.time)
+let marshallJump = graceFix(400, 5)
+marshallGrace.observe(marshallJump, candidate: nil, now: marshallJump.time)
+marshallGrace.interrupt()
+precondition(marshallGrace.resort(at: start.addingTimeInterval(90)) == marshallGraceResort)
+precondition(marshallGrace.resort(at: start.addingTimeInterval(120)) == nil)
+print("Verified shared 30-second exit grace, transient GPS and bounded invite retention without loosening sharing.")
+
 precondition(eastResort.containsForStart(eastOnly) && westResort.shouldEndSession(at: eastOnly), "The original resort boundary, not the neighbor, governs departure")
 precondition(Resort.resortForRecording(at: eastOnly, preferred: westResort, candidates: [eastResort]) == nil, "Never transfer a saved session to a different resort")
 precondition(!westResort.shouldEndSession(at: overlapFix(1010)), "Keep existing GPS edge tolerance")

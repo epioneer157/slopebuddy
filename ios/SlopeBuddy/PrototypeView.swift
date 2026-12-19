@@ -175,8 +175,10 @@ struct PrototypeView: UIViewRepresentable {
             recorder.setBuddySharing(sharing)
             Publishers.Merge3(recorder.objectWillChange, buddies.objectWillChange, maps.objectWillChange)
                 .sink { [weak self] _ in self?.scheduleSnapshot() }.store(in: &subscriptions)
-            recorder.$location.compactMap { $0 }.removeDuplicates().sink { [weak self] fix in
-                self?.refreshBuddyLocation(fix)
+            recorder.$location.removeDuplicates().sink { [weak self] fix in
+                guard let self else { return }
+                if let fix { self.refreshBuddyLocation(fix) }
+                else if self.sharing { self.buddies.stopSharing() }
             }.store(in: &subscriptions)
             buddies.$roster.sink { [weak self] _ in
                 Task { @MainActor in self?.restoreLiveSharing() }
@@ -233,6 +235,7 @@ struct PrototypeView: UIViewRepresentable {
             }) { [weak self] in
                 guard let self else { return }
                 self.refreshBuddyLocation()
+                self.scheduleSnapshot()
                 if Date.now.timeIntervalSince(self.lastResortRefresh) >= 25 {
                     self.lastResortRefresh = .now
                     self.recorder.refreshPrivateResort()
@@ -267,6 +270,7 @@ struct PrototypeView: UIViewRepresentable {
                 marshallSetup: marshallSetup,
                 continuableSession: recorder.continuableSession.map(Day.init),
                 startResort: recorder.startResort,
+                inviteResort: recorder.inviteResort,
                 profile: NativeProfileData(name: profileName, photo: localPhoto, facebookPhoto: facebookPhoto, status: profileStatus, revision: profileRevision,
                                            silenceInvitesOffSlopes: silenceInvitesOffSlopes),
                 marshall: MarshallTest(enabled: recorder.marshallEnabled, pin: recorder.marshallPin, watching: recorder.marshallWatching,
@@ -395,7 +399,7 @@ struct PrototypeView: UIViewRepresentable {
                 let room = buddies.roster?.liveSessions?.first { $0.id == buddies.selectedGroup && $0.joined }
                 let joined = Set((room?.participants ?? []).filter { $0.joined }.map(\.id))
                 let invitees = Array(Set(requested).intersection(accepted).subtracting(joined)).sorted()
-                guard !invitees.isEmpty, let resort = recorder.startResort,
+                guard !invitees.isEmpty, let resort = recorder.inviteResort,
                       recorder.session == nil || Resort.sameSessionArea(recorder.session?.resort?.id, resort.id) else { return }
                 if let activeRoom {
                     guard Resort.sameSessionArea(activeRoomResortID, resort.id) else { return }
@@ -545,7 +549,7 @@ struct PrototypeView: UIViewRepresentable {
                 resortID = invitation.resort
                 resortName = invitation.name
             } else {
-                guard let resort = recorder.startResort,
+                guard let resort = (invitees == nil ? recorder.startResort : recorder.inviteResort),
                       recorder.session == nil || Resort.sameSessionArea(recorder.session?.resort?.id, resort.id) else { return }
                 if invitees == nil,
                    let invitation = buddies.roster?.liveSessions?.first(where: { $0.id == room.uuidString.lowercased() }) {
@@ -565,7 +569,7 @@ struct PrototypeView: UIViewRepresentable {
                                                 invitees: invitees, replacing: previousRoom),
                       let resolvedRoom = UUID(uuidString: resolved.id) else { return }
                 guard activeRoom == previousRoom,
-                      acceptedInvitation != nil || (Resort.sameSessionArea(recorder.startResort?.id, resortID) &&
+                      acceptedInvitation != nil || (Resort.sameSessionArea((invitees == nil ? recorder.startResort : recorder.inviteResort)?.id, resortID) &&
                         (recorder.session == nil || Resort.sameSessionArea(recorder.session?.resort?.id, resortID))) else {
                     if resolvedRoom != previousRoom { buddies.endRoom(resolvedRoom) }
                     return
@@ -977,6 +981,7 @@ private struct Snapshot: Encodable {
     let marshallSetup: Bool
     let continuableSession: Day?
     let startResort: Resort?
+    let inviteResort: Resort?
     let profile: NativeProfileData
     let marshall: MarshallTest
     let resort: Resort?

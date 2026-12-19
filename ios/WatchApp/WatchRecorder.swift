@@ -17,6 +17,7 @@ final class WatchRecorder: NSObject, ObservableObject, @preconcurrency CLLocatio
     private var awaitingPermission = false
     private var nextCheckpoint = Date.distantPast
     private var checkingResort = false
+    private var resortDeparture = ResortDepartureGrace()
     private var nextComplicationUpdate = Date.distantPast
 
     override init() {
@@ -77,6 +78,7 @@ final class WatchRecorder: NSObject, ObservableObject, @preconcurrency CLLocatio
             status = "Could not save the ski day. Try again."
             return
         }
+        resortDeparture.reset()
         session = current
         outbox.activeSince = current.startedAt
         recording = true
@@ -135,6 +137,7 @@ final class WatchRecorder: NSObject, ObservableObject, @preconcurrency CLLocatio
             awaitingPermission = false
             startOrResume()
         } else if recording && (manager.authorizationStatus == .denied || manager.authorizationStatus == .restricted) {
+            resortDeparture.reset()
             manager.stopUpdatingLocation()
             recording = false
             session?.pauseRecording()
@@ -167,11 +170,15 @@ final class WatchRecorder: NSObject, ObservableObject, @preconcurrency CLLocatio
         guard recording, var current = session else { return }
         let lastFix = current.lastFix
         for fix in fixes {
-            if let resort = current.resort, resort.shouldEndSession(at: fix) {
-                session = current
-                finish()
-                if !recording { status = "Session ended after leaving the resort." }
-                return
+            if let resort = current.resort {
+                if resortDeparture.observe(fix, resort: resort) {
+                    session = current
+                    finish()
+                    if !recording { status = "Session ended after leaving the resort." }
+                    return
+                }
+                // Do not let suspect outside fixes contaminate ride statistics.
+                if resort.shouldEndSession(at: fix) { continue }
             }
             current.record(fix)
         }
@@ -193,6 +200,9 @@ final class WatchRecorder: NSObject, ObservableObject, @preconcurrency CLLocatio
             checkingResort = false
             resortRequired = true
             status = ""
-        } else if recording { status = "Waiting for a usable GPS fix…" }
+        } else if recording {
+            resortDeparture.reset()
+            status = "Waiting for a usable GPS fix…"
+        }
     }
 }
