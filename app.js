@@ -13,7 +13,6 @@ const h=React.createElement;
 const iconPaths = {
   play: 'M8 5l12 7-12 7z',
   stop: 'M6 6h12v12H6z',
-  watch: 'M8 6l1-4h6l1 4m-8 12 1 4h6l1-4m-9 0h10a2 2 0 002-2V8a2 2 0 00-2-2H7a2 2 0 00-2 2v8a2 2 0 002 2z',
   phone: 'M8 2h8a2 2 0 012 2v16a2 2 0 01-2 2H8a2 2 0 01-2-2V4a2 2 0 012-2zm3 17h2',
   next: 'M9 5l7 7-7 7',
   expand: 'M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5',
@@ -484,8 +483,7 @@ function HistoryThumbnail({resort}) {
     onError:src!==terrain?()=>setSrc(terrain):undefined});
 }
 
-function recordingDeviceLabel(owner,native,device=navigator) {
-  if(owner==='Watch')return 'Apple Watch Recording';
+function recordingDeviceLabel(native,device=navigator) {
   // The native bridge reports the real hardware idiom, independent of window size.
   // iPadOS can identify as Macintosh in browsers, so use touch capability too.
   const tablet=typeof native?.isTablet==='boolean'?native.isTablet:
@@ -511,18 +509,15 @@ const fresh=()=>({runs:[],mi:0,ft:0,top:0,sec:0,down:0,speed:0,alt:5300,current:
 const copy=x=>JSON.parse(JSON.stringify(x)), avg=x=>x.down?x.mi*3600/x.down:0, time=n=>Math.floor(n/3600)+':'+String(Math.floor(n/60)%60).padStart(2,'0')+':'+String(n%60).padStart(2,'0');
 function finish(d){if(d.current&&d.current.ft>=50&&d.current.sec>=15)d.runs.push(d.current);d.current=null}
 function load(k,f){try{return JSON.parse(localStorage.getItem(k))??f}catch{return f}}
-const init={d:fresh(),p:fresh(),active:false,paused:false,open:true,connected:true,owner:'Watch',device:'Automatic',phase:'Skiing',rate:30,tab:'Session',comp:'Runs',auto:false,history:[],log:[]};
-function reducer(s,a){let n=copy(s),d=n.d;const note=t=>{n.log=[t,...n.log].slice(0,8)},sync=()=>{if(n.open&&(n.connected||n.owner==='Phone'))n.p=copy(n.d)};
+const init={d:fresh(),p:fresh(),active:false,paused:false,open:true,phase:'Skiing',rate:30,tab:'Session',auto:false,history:[],log:[]};
+function reducer(s,a){let n=copy(s),d=n.d;const note=t=>{n.log=[t,...n.log].slice(0,8)},sync=()=>{if(n.open)n.p=copy(n.d)};
 if(a.type==='start'){
   if(n.active)return s;
-  const device=a.device??n.device;
-  n.owner=device==='Phone only'||(device==='Automatic'&&!n.connected)?'Phone':'Watch';
-  if(n.owner==='Watch'&&!n.connected){note('Connect watch first');return n}
   n.d={...fresh(),startedAt:Date.now(),buddyPartyId:a.buddyPartyId};n.p=fresh();n.active=true;n.paused=false;n.open=true;
   n.tab=a.tab??'Session';n.phase='Skiing';
-  note('Started on '+n.owner);
+  note('Started on Phone');
 }
-if(a.type==='tick'){if(!n.active||n.paused||(n.owner==='Phone'&&!n.open))return s;if(n.auto){if(d.alt<=4100)n.phase='Chairlift';if(d.alt>=5300)n.phase='Skiing'}d.sec+=n.rate;if(n.phase==='GPS error'){d.bad++;d.speed=0}else if(n.phase==='Skiing'){let v=Math.min(d.alt-4100,n.rate*9);if(v>0){let dt=v/9;d.speed=24+8*Math.sin(d.sec/17)+4*Math.cos(d.sec/9);let mi=d.speed*dt/3600;d.alt-=v;d.mi+=mi;d.ft+=v;d.top=Math.max(d.top,d.speed);d.down+=dt;if(!d.current)d.current={mi:0,ft:0,sec:0,top:0};d.current.mi+=mi;d.current.ft+=v;d.current.sec+=dt;d.current.top=Math.max(d.current.top,d.speed)}else d.speed=0}else{d.speed=0;if(n.phase==='Chairlift'){finish(d);d.alt=Math.min(5300,d.alt+n.rate*6)}}}
+if(a.type==='tick'){if(!n.active||n.paused||!n.open)return s;if(n.auto){if(d.alt<=4100)n.phase='Chairlift';if(d.alt>=5300)n.phase='Skiing'}d.sec+=n.rate;if(n.phase==='GPS error'){d.bad++;d.speed=0}else if(n.phase==='Skiing'){let v=Math.min(d.alt-4100,n.rate*9);if(v>0){let dt=v/9;d.speed=24+8*Math.sin(d.sec/17)+4*Math.cos(d.sec/9);let mi=d.speed*dt/3600;d.alt-=v;d.mi+=mi;d.ft+=v;d.top=Math.max(d.top,d.speed);d.down+=dt;if(!d.current)d.current={mi:0,ft:0,sec:0,top:0};d.current.mi+=mi;d.current.ft+=v;d.current.sec+=dt;d.current.top=Math.max(d.current.top,d.speed)}else d.speed=0}else{d.speed=0;if(n.phase==='Chairlift'){finish(d);d.alt=Math.min(5300,d.alt+n.rate*6)}}}
 if(a.type==='end'){
   if(!n.active)return s;
   finish(d);d.speed=0;n.active=false;n.auto=false;n.paused=false;
@@ -535,10 +530,8 @@ if(a.type==='buddyParty')n.d.buddyPartyId=a.id;
 if(a.type==='close'){
   n.open=!n.open;
   if(n.open){n.tab='Session';n.selected=null}
-  note(n.open?'Phone reopened':'Phone closed; '+n.owner+' is recording');
+  note(n.open?'Phone reopened':'Phone closed; recording interrupted');
 }
-if(a.type==='connect'){n.connected=!n.connected;note(n.connected?'Watch connected':'Watch disconnected')}
-if(a.type==='sync')note('Synchronization requested');
 if(a.type==='history'){n.tab='RunsDay';n.selected=a.session;return n}
 if(a.type==='set'&&a.key==='tab')n.selected=null;
 sync();return n}
@@ -1017,7 +1010,7 @@ function SkiApp({profileId,changeProfile}){
   const [native,setNative]=React.useState(null);
   useTerrainModel(native?.terrainService,native?.session?.match||native?.startResort,native?.mapLibraryURL,native?.mapLibraryRevision);
   const stateKey=profileId==='john'?'slope-state-v1':'slope-state-v1:'+profileId;
-  const [s,setState]=React.useState(()=>({...init,...load(stateKey,{}),open:true,tab:'Session',selected:null}));
+  const [s,setState]=React.useState(()=>{const saved=load(stateKey,{}); const {owner,connected,device,comp,...remaining}=saved; return {...init,...remaining,open:true,tab:'Session',selected:null};});
   const [parties,setParties]=React.useState(readBuddyParties);
   const [pickBuddies,setPickBuddies]=React.useState(false);
   const [continueDay,setContinueDay]=React.useState(null);
@@ -1091,7 +1084,7 @@ function SkiApp({profileId,changeProfile}){
       const home=value.openSession&&!invitation;
       const tab=invitation?'Buddies':home?'Session':finished?'RunsDay':removed?'Runs':previous.tab;
       if(home){setPickBuddies(false);setContinueDay(null);setDeleteDay(null);window.scrollTo(0,0)}
-      current.current={...previous,active:!!value.session,paused:value.paused,owner:'Phone',
+      current.current={...previous,active:!!value.session,paused:value.paused,
         d:data,p:data,tab,history:value.history,selected:home||removed?null:finished?sessionKey(finished):previous.selected};
       if(finished&&!invitation)window.scrollTo(0,0);
       setNative(value);
@@ -1154,7 +1147,7 @@ function SkiApp({profileId,changeProfile}){
     try{
       if(invitees.length)buddyPartyId=createBuddyParty(profileId,invitees,lookup.result.match);
     }catch{return false}
-    dispatch({type:'start',device:'Automatic',tab:'Runs',buddyPartyId});
+    dispatch({type:'start',tab:'Runs',buddyPartyId});
     refreshParties();
     setPickBuddies(false);
     return true;
@@ -1215,8 +1208,8 @@ const historyDays=[...savedDays,...sampleSkiDays.filter(day=>['sugar','beech'].i
 const invitations=parties.filter(party=>party.members.some(member=>member.id===profileId&&member.status==='pending'));
 const joinedParty=parties.find(party=>party.members.some(member=>member.id===profileId&&member.status==='accepted'));
 const buddyGroup=ownParty?.members.length?ownParty:joinedParty||ownParty;
-let d=s.p,w=s.d,cv=s.comp==='Runs'?w.runs.length:s.comp==='Top speed'?w.top.toFixed(1):s.comp==='Average speed'?avg(w).toFixed(1):s.comp==='Distance'?w.mi.toFixed(1):s.comp==='Vertical'?Math.round(w.ft):s.comp==='Session time'?time(w.sec):'▶',comp=h('button',{className:'comp',onClick:()=>set('tab','Simulator')},h('b',null,cv),h('small',null,s.comp)),v;
-if(s.tab==='Simulator')v=h('div',null,h('h2',null,'Developer Tools'),h('div',{className:'panel'},h('div',{className:'line'},h('b',null,'Prototype version'),h('small',null,'v'+PROTOTYPE_VERSION)),b('↻ Refresh App',()=>refreshPrototype(false),'full'),h('p',null,h('small',null,'Reload the latest available prototype.')),b('Force Update',()=>refreshPrototype(true),'full'),h('p',null,h('small',null,'Clear Slope Buddy’s downloaded app files and reload. Ski history and preferences are retained.'))),h('div',{className:'panel'},h('h3',null,'Apple Watch emulator'),h('div',{className:'watch'},brand(),h('div',null,s.active&&s.owner==='Watch'?'● Recording':'Ready'),h('b',null,w.speed.toFixed(1)),h('small',null,'MPH'),h('div',{className:'line'},w.runs.length+' runs',w.top.toFixed(1)+' top'),b(s.active?'End session':'Start',()=>send(s.active?'end':'start'),'hot',s.active&&s.owner==='Phone')),comp),h('div',{className:'panel'},h('h3',null,'Ski-day simulator'),h('div',{className:'controls'},...['Skiing','Chairlift','Waiting','Lunch','GPS error'].map(x=>b(x,()=>set('phase',x),s.phase===x?'active':''))),h('div',{className:'line'},'Simulation speed',opts([1,10,30,60],'rate')),b(s.auto?'Stop auto day':'Auto ski day',()=>{if(!s.active)send('start');set('auto',!s.auto)},'hot full'),h('p',null,'Elevation: '+Math.round(w.alt)+' ft · Rejected GPS: '+w.bad),h('div',{className:'controls'},b(s.open?'Force-close phone':'Reopen phone',()=>send('close')),b(s.connected?'Disconnect watch':'Connect watch',()=>send('connect')),b('Sync now',()=>send('sync'),' ',!s.open||!s.connected)),...s.log.map((x,i)=>h('p',{key:i},h('small',null,x)))));else if(!s.open)v=h('div',{className:'welcome'},h('h2',null,'iPhone app closed'),h('p',null,s.owner==='Watch'?'Watch continues recording':'Phone recording interrupted'),b('Reopen phone',()=>send('close'),'hot full'));else if(s.tab==='Buddies'){
+let d=s.p,w=s.d,v;
+if(s.tab==='Simulator')v=h('div',null,h('h2',null,'Developer Tools'),h('div',{className:'panel'},h('div',{className:'line'},h('b',null,'Prototype version'),h('small',null,'v'+PROTOTYPE_VERSION)),b('↻ Refresh App',()=>refreshPrototype(false),'full'),h('p',null,h('small',null,'Reload the latest available prototype.')),b('Force Update',()=>refreshPrototype(true),'full'),h('p',null,h('small',null,'Clear Slope Buddy’s downloaded app files and reload. Ski history and preferences are retained.'))),h('div',{className:'panel'},h('h3',null,'Ski-day simulator'),h('div',{className:'controls'},...['Skiing','Chairlift','Waiting','Lunch','GPS error'].map(x=>b(x,()=>set('phase',x),s.phase===x?'active':''))),h('div',{className:'line'},'Simulation speed',opts([1,10,30,60],'rate')),b(s.auto?'Stop auto day':'Auto ski day',()=>{if(!s.active)send('start');set('auto',!s.auto)},'hot full'),h('p',null,'Elevation: '+Math.round(w.alt)+' ft · Rejected GPS: '+w.bad),h('div',{className:'controls'},b(s.open?'Force-close phone':'Reopen phone',()=>send('close'))),...s.log.map((x,i)=>h('p',{key:i},h('small',null,x)))));else if(!s.open)v=h('div',{className:'welcome'},h('h2',null,'iPhone app closed'),h('p',null,'Phone recording interrupted'),b('Reopen phone',()=>send('close'),'hot full'));else if(s.tab==='Buddies'){
   v=nativeUI?h(NativeBuddies,{native,active:s.active}):
     h(BuddiesScreen,{profileId,ownParty,joinedParty,active:s.active,invitations,buddies,
     onReply:respond,onEdit:editBuddies,onFind:()=>{set('tab','Runs');window.scrollTo(0,0)}});
@@ -1267,13 +1260,6 @@ if(s.tab==='Simulator')v=h('div',null,h('h2',null,'Developer Tools'),h('div',{cl
       h('label',{className:'line'},h('span',null,icon('user'),'Prototype profile'),
         h('select',{value:profileId,onChange:event=>changeProfile(event.target.value)},
           ...buddyProfiles.map(profile=>h('option',{key:profile.id,value:profile.id},profile.name))))),
-    h('div',{className:'panel preferences'},
-      h('label',{className:'line'},h('span',null,icon('watch'),'Recording device'),opts(['Automatic','Watch only','Phone only'],'device')),
-      h('div',{className:'line'},h('span',null,icon('phone'),'Watch sync'),
-        h('b',{className:s.connected?'connected':'disconnected'},s.connected?'Connected':'Disconnected'))),
-    h('h3',null,'Apple Watch Complications'),
-    h('div',{className:'panel complication-panel'},comp,
-      h('label',null,'Complication',opts(['Runs','Top speed','Average speed','Distance','Vertical','Session time','Quick launch'],'comp'))),
     b('Developer Tools',()=>set('tab','Simulator'),'full'));
 }else if(welcome){
   v=h('div',{className:'welcome'},
@@ -1290,12 +1276,12 @@ if(s.tab==='Simulator')v=h('div',null,h('h2',null,'Developer Tools'),h('div',{cl
       h(ResortLocationControls,{lookup})));
 }else{
   v=h('div',null,
-    h('div',{className:'status'},icon(s.owner==='Watch'?'watch':'phone'),
-      h('div',null,h('b',null,h('span',{className:'recording-dot'+(s.paused?' paused':''),'aria-hidden':true}),recordingDeviceLabel(s.owner,native)),
-        h('small',null,s.paused?'Paused':nativeUI?(native?.status||'Waiting for GPS…'):s.connected||s.owner==='Phone'?'Simulated ski day in progress':'Watch disconnected · last snapshot'))),
+    h('div',{className:'status'},icon('phone'),
+      h('div',null,h('b',null,h('span',{className:'recording-dot'+(s.paused?' paused':''),'aria-hidden':true}),recordingDeviceLabel(native)),
+        h('small',null,s.paused?'Paused':nativeUI?(native?.status||'Waiting for GPS…'):'Simulated ski day in progress'))),
     nativeUI?h(LiveSpeedGauge,{speed:d.speed,sampleAt:d.speedSampleAt,paused:s.paused}):speedGauge(s.paused?0:d.speed),stats(d,nativeUI&&!native?.webPreview),
-    b('End Session',()=>send('end'),'hot full',s.owner==='Watch'&&!s.connected),
-    b(s.paused?'Resume':'Pause',()=>set('paused',!s.paused),'full session-pause',s.owner==='Watch'&&!s.connected));
+    b('End Session',()=>send('end'),'hot full'),
+    b(s.paused?'Resume':'Pause',()=>set('paused',!s.paused),'full session-pause'));
 }
 
 const recording=s.active&&s.tab==='Session';
@@ -1339,4 +1325,5 @@ return h('div',{className:(welcome?'welcome-shell':'app-shell'+(recording?' reco
 }
 ReactDOM.createRoot(document.getElementById('root')).render(h(App));
 if(!window.slopeNative&&'serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
+
 

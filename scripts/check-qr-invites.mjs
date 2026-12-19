@@ -89,12 +89,11 @@ for(const [fragment,expectedName] of [[code,null],[code+'~Amy%20R.','Amy R.'],[c
 console.log('Verified four invitation buttons, QR/share routes, native share sheet and no in-app scanning.');
 
 const recorderGrace=read('ios/SlopeBuddy/Recorder.swift');
-const watchGrace=read('ios/WatchApp/WatchRecorder.swift');
 assert.match(ui,/const resort=native\?\.inviteResort\?\.key\|\|native\?\.inviteResort\?\.name/);
 assert.match(swift,/inviteResort: recorder\.inviteResort/);
 assert.match(swift,/guard !invitees\.isEmpty, let resort = recorder\.inviteResort/);
 assert.match(recorderGrace,/guard let startResort else \{ return false \}/);
 assert.match(recorderGrace,/recordingDeparture\.observe\(fix, resort: resort\)/);
-assert.match(watchGrace,/resortDeparture\.observe\(fix, resort: resort\)/);
 assert.match(swift,/else if self\.sharing \{ self\.buddies\.stopSharing\(\) \}/);
 console.log('Verified separate invite-resort grace routing and unchanged strict recording start/location sharing.');
+

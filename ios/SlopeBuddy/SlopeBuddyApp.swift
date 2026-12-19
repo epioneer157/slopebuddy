@@ -22,7 +22,6 @@ final class SlopeBuddyAppDelegate: NSObject, UIApplicationDelegate, UNUserNotifi
         }
         UserDefaults.standard.removeObject(forKey: "slope.chairliftReminder.enabled")
         UserDefaults.standard.removeObject(forKey: "slope.chairliftReminder.days")
-        recorder.receiveWatchRecordings()
         return true
     }
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
@@ -68,3 +67,4 @@ struct SlopeBuddyApp: App {
         }
     }
 }
+

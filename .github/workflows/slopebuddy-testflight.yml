@@ -1,7 +1,7 @@
 name: SlopeBuddy TestFlight
 on:
   push:
-    branches: [main, watch-companion, watch-companion-testflight]
+    branches: [main]
     paths: ["ios/**", "app.js", "styles.css", "index.html", "resort-catalog.json", "resort-fallback-footprints.json", "resort-location.js", "scripts/**", ".github/workflows/slopebuddy-testflight.yml"]
   workflow_dispatch:
     inputs:
@@ -43,6 +43,8 @@ jobs:
         run: cd .. && node scripts/check-trap-door.mjs
       - name: Check notification review
         run: cd .. && node scripts/check-notification-review.mjs
+      - name: Check phone-only configuration
+        run: cd .. && node scripts/check-phone-only.mjs
       - name: Check invite silence preference
         run: cd .. && node scripts/check-invite-silence.mjs
       - name: Check QR invitation flows
@@ -53,22 +55,18 @@ jobs:
           "$RUNNER_TEMP/check-invite-routes"
       - name: Check ski run detection
         run: |
-          swiftc -D SLOPEBUDDY_INTERNAL SlopeBuddy/SkiSession.swift SlopeBuddy/Resort.swift WatchShared/WatchTransfer.swift Checks/main.swift -o "$RUNNER_TEMP/check-ski-runs"
+          swiftc -D SLOPEBUDDY_INTERNAL SlopeBuddy/SkiSession.swift SlopeBuddy/Resort.swift Checks/main.swift -o "$RUNNER_TEMP/check-ski-runs"
           "$RUNNER_TEMP/check-ski-runs"
       - name: Compile simulator app
         run: xcodebuild -project SlopeBuddy.xcodeproj -scheme SlopeBuddy -configuration Debug -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO SWIFT_ACTIVE_COMPILATION_CONDITIONS=SLOPEBUDDY_INTERNAL build
-      - name: Compile Watch simulator app and complications
-        run: xcodebuild -project SlopeBuddy.xcodeproj -scheme SlopeBuddyWatch -configuration Debug -destination 'generic/platform=watchOS Simulator' CODE_SIGNING_ALLOWED=NO build
       - uses: actions/setup-node@v4
         if: ${{ (github.event_name == 'workflow_dispatch' && inputs.upload) ||
-          (github.event_name == 'push' && github.ref == 'refs/heads/watch-companion-testflight') ||
           (github.event_name == 'push' && github.ref == 'refs/heads/main' && (vars.SLOPEBUDDY_AUTO_UPLOAD == 'true' || contains(github.event.head_commit.message, '[testflight]'))) }}
         with:
           node-version: 24
       - name: Archive and upload to TestFlight
         id: upload
         if: ${{ (github.event_name == 'workflow_dispatch' && inputs.upload) ||
-          (github.event_name == 'push' && github.ref == 'refs/heads/watch-companion-testflight') ||
           (github.event_name == 'push' && github.ref == 'refs/heads/main' && (vars.SLOPEBUDDY_AUTO_UPLOAD == 'true' || contains(github.event.head_commit.message, '[testflight]'))) }}
         env:
           KEY_ID: ${{ secrets.ASC_KEY_ID }}
@@ -118,7 +116,7 @@ jobs:
           security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
           security list-keychains -d user -s "$keychain" "$HOME/Library/Keychains/login.keychain-db"
           profiles="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
-          fingerprint="$(node prepare-watch-signing.mjs "$signing" "$signing/phone.mobileprovision" "$profiles" "$signing/profiles.xcconfig" "$options")"
+          fingerprint="$(node prepare-phone-signing.mjs "$signing" "$signing/phone.mobileprovision" "$profiles" "$signing/profiles.xcconfig" "$options")"
           # TestFlight requires a production APNs entitlement. Do not break existing
           # builds if the signing profile has not yet been updated.
           security cms -D -i "$signing/phone.mobileprovision" -o "$signing/phone.plist"
@@ -143,17 +141,9 @@ jobs:
           fi
           xcodebuild -project SlopeBuddy.xcodeproj -scheme SlopeBuddy -configuration Release -destination 'generic/platform=iOS' -archivePath "$archive" -xcconfig "$signing/profiles.xcconfig" DEVELOPMENT_TEAM="$TEAM" CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" BUDDY_SERVICE_URL="$BUDDY_URL" CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="$fingerprint" "${meta[@]}" "${internalFlags[@]}" archive
           app="$archive/Products/Applications/SlopeBuddy.app"
-          watch="$app/Watch/SlopeBuddyWatch.app"
-          widget="$watch/PlugIns/SlopeBuddyWatchWidgets.appex"
           plist_value() { /usr/bin/plutil -extract "$2" raw "$1/Info.plist"; }
           test "$(plist_value "$app" CFBundleIdentifier)" = com.epioneer.slopebuddy
-          test "$(plist_value "$watch" CFBundleIdentifier)" = com.epioneer.slopebuddy.watchkitapp
-          test "$(plist_value "$watch" WKCompanionAppBundleIdentifier)" = com.epioneer.slopebuddy
-          test "$(plist_value "$watch" MinimumOSVersion)" = 10.0
-          test "$(plist_value "$widget" CFBundleIdentifier)" = com.epioneer.slopebuddy.watchkitapp.widgets
           test "$(plist_value "$app" CFBundleVersion)" = "$GITHUB_RUN_NUMBER"
-          test "$(plist_value "$watch" CFBundleVersion)" = "$GITHUB_RUN_NUMBER"
-          test "$(plist_value "$widget" CFBundleVersion)" = "$GITHUB_RUN_NUMBER"
           if [[ "$MARSHALL_INTERNAL" == true ]]; then
             test ! -e "$app/Web/internal-resort.txt"
             test -s "$app/Web/marshall-hills-map.webp"
@@ -169,7 +159,9 @@ jobs:
           codesign -d --entitlements :- "$app" > "$signing/signed-entitlements.plist"
           python3 -c 'import plistlib,sys; assert "applinks:slopebuddy-sessions.epioneer-6a2.workers.dev" in plistlib.load(open(sys.argv[1],"rb"))["com.apple.developer.associated-domains"]' "$signing/signed-entitlements.plist"
           codesign --verify --deep --strict "$app"
-          echo "Verified embedded Watch app, WidgetKit extension, and watchOS 10.0 deployment target."
+          test ! -e "$app/Watch"
+          test ! -e "$app/PlugIns/SlopeBuddyWatchWidgets.appex"
+          echo "Verified iPhone/iPad archive contains no companion app or complications."
           xcodebuild -exportArchive -archivePath "$archive" -exportOptionsPlist "$options" -exportPath "$RUNNER_TEMP/export" "${auth[@]}"
       - name: Assign build to internal testers and verify
         if: steps.upload.outcome == 'success'
@@ -179,6 +171,7 @@ jobs:
           ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
           MARSHALL_INTERNAL: ${{ inputs.marshall_hills || (github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[marshall-internal]')) }}
         run: |
-          flags=(--watch-internal)
+          flags=(--internal-only)
           if [[ "$MARSHALL_INTERNAL" == true ]]; then flags+=(--require-internal); fi
           node distribute-beta.mjs "$GITHUB_RUN_NUMBER" "${flags[@]}"
+

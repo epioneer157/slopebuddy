@@ -15,8 +15,8 @@ const resolver=location.slice(location.indexOf('function closestApprovedMap'),lo
 vm.runInContext(resolver+'\nthis.resolveMap=closestApprovedMap;',context);
 const candidates=[{id:'WA',appId:'Crystal Mountain',area:['Crystal Mountain',-121.49,46.93]},{id:'MI',appId:'Crystal Mountain',area:['Crystal Mountain',-86,44.52]}];
 assert.equal(context.resolveMap(candidates,'Crystal Mountain',-86,44.52).id,'MI');assert.equal(context.resolveMap(candidates,'Crystal Mountain',-121.49,46.93).id,'WA');
-const native=fs.readFileSync('ios/SlopeBuddy/Recorder.swift','utf8'),watch=fs.readFileSync('ios/WatchApp/WatchRecorder.swift','utf8');
+const native=fs.readFileSync('ios/SlopeBuddy/Recorder.swift','utf8');
 assert.match(native,/guard self\.session == nil, !self\.sharingLocation, let data,/);
-assert.match(watch,/self\.session == nil, !self\.checkingResort, let data/);
 const renderer=fs.readFileSync('ios/WebBridge/map-study/panorama.js','utf8');assert.match(renderer,/features:terrain\.model\.features\|\|\[\]/);
 console.log('Verified shared geographic map data, mapped trails/lifts, offline fallback, fixed active-session boundaries, version cache, and native renderer.');
+

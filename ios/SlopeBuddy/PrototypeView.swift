@@ -224,7 +224,6 @@ struct PrototypeView: UIViewRepresentable {
                 } else {
                     recorder.refreshResortIfAuthorized()
                 }
-                recorder.recoverWatchSessionsAutomatically()
                 refreshBuddyLocation()
             }
             buddies.setForeground(active, resort: { [weak self] in
@@ -1127,4 +1126,5 @@ private struct Day: Encodable {
         speed = session.recordingPaused || session.endedAt != nil ? 0 : (session.lastFix?.speed ?? 0) * 2.23694
     }
 }
+
 

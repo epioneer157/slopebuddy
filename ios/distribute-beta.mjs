@@ -2,7 +2,7 @@ import {createPrivateKey, sign} from "node:crypto";
 import {setTimeout as wait} from "node:timers/promises";
 
 const buildNumber = process.argv[2];
-const watchInternal = process.argv[3] === "--watch-internal";
+const internalOnly = process.argv.includes("--internal-only");
 if (!/^[0-9]+$/.test(buildNumber ?? "")) throw Error("A numeric build number is required");
 const app = "6846233511";
 const fieldTest = "875e4bd1-db98-4672-baaf-317869750737";
@@ -32,7 +32,7 @@ function requireOK(result,label) {
 }
 let build;
 // App Store Connect may take longer than eight minutes to process a signed beta.
-const processingAttempts=watchInternal?450:18;
+const processingAttempts=internalOnly?450:18;
 for(let attempt=0;attempt<processingAttempts;attempt++){
   const query = new URLSearchParams({"filter[app]":app,"filter[version]":buildNumber,include:"buildBetaDetail"});
   const result=requireOK(await request("builds?"+query),"Read build");
@@ -68,13 +68,13 @@ async function groupIncludesBuild(group,buildId) {
 async function assign(group) {
   const path="betaGroups/"+group+"/relationships/builds";
   // Never assign a restricted build to any external group.
-  if(restrictedBuild||watchInternal||process.argv.includes("--require-internal")||process.argv.includes("--internal-only")){
+  if(restrictedBuild||internalOnly||process.argv.includes("--require-internal")){
     const detail=requireOK(await request("betaGroups/"+group),"Read group audience").data;
     if(detail.attributes.isInternalGroup!==true)throw Error("Refusing to assign an internal build to a non-internal group");
   }
   const relationship="builds/"+build.id+"/relationships/betaGroups";
   const payload={data:[{type:"betaGroups",id:group}]};
-  const maxAttempts=watchInternal?30:6;
+  const maxAttempts=internalOnly?30:6;
   let assigned;
   for(let attempt=0;attempt<maxAttempts;attempt++){
     if(await groupIncludesBuild(group,build.id))return;
@@ -91,12 +91,12 @@ async function assign(group) {
 await assign(fieldTest);
 console.log("Verified build "+buildNumber+" in SlopeBuddy Field Test.");
 const notes=requireOK(await request("builds/"+build.id+"/betaBuildLocalizations"),"Read test notes");
-const watchNotes="SlopeBuddy opens on Session. Start recording and check that speed and stats appear there. In Runs, open a current or saved session to see the map and run grid. Open a saved recording and tap Delete session to check the confirmation warning. Open Slope & Lift Names and select individual lifts. Verify each checkbox shows and hides its black line and name together, and that selections survive reopening the app. Test the orange Buddies map button and photo selection. In Add buddies, verify the four orange Buddy Invite and App Invite buttons in two rows (QR and share). Scan the Buddy Invite QR with another iPhone’s Camera and tap the link; verify SlopeBuddy opens and both users appear in each other’s Buddies lists without an extra acceptance screen. Check that the two share buttons open the iOS share sheet and that both App Invite actions point directly to the listing (available after publication). In Profile, turn on Silence invites when not at the slopes, confirm the setting persists, and check that pending invitations remain available in Buddies. With three updated devices, accept an invitation from a solo skier while already in a Buddy Session; everyone should remain in the existing session.";
-const whatToTest=(watchInternal||restrictedBuild) ? watchNotes : "In Buddies, add a friend with a one-time invitation, verify the saved group, and try live locations during a ski session.";
+const internalNotes="SlopeBuddy opens on Session. Start recording and check that speed and stats appear there. In Runs, open a current or saved session to see the map and run grid. Open a saved recording and tap Delete session to check the confirmation warning. Open Slope & Lift Names and select individual lifts. Verify each checkbox shows and hides its black line and name together, and that selections survive reopening the app. Test the orange Buddies map button and photo selection. In Add buddies, verify the four orange Buddy Invite and App Invite buttons in two rows (QR and share). Scan the Buddy Invite QR with another iPhone’s Camera and tap the link; verify SlopeBuddy opens and both users appear in each other’s Buddies lists without an extra acceptance screen. Check that the two share buttons open the iOS share sheet and that both App Invite actions point directly to the listing (available after publication). In Profile, turn on Silence invites when not at the slopes, confirm the setting persists, and check that pending invitations remain available in Buddies. With three updated devices, accept an invitation from a solo skier while already in a Buddy Session; everyone should remain in the existing session.";
+const whatToTest=(internalOnly||restrictedBuild) ? internalNotes : "In Buddies, add a friend with a one-time invitation, verify the saved group, and try live locations during a ski session.";
 if(!notes.data.some(entry=>entry.attributes.locale.toLowerCase()==="en-us")){
   requireOK(await request("betaBuildLocalizations",{data:{type:"betaBuildLocalizations",attributes:{locale:"en-US",whatsNew:whatToTest},relationships:{build:{data:{type:"builds",id:build.id}}}}}),"Set beta test notes");
 }
-if(restrictedBuild||watchInternal||process.argv.includes('--internal-only')) process.exit(0);
+if(restrictedBuild||internalOnly) process.exit(0);
 await assign(friends);
 console.log("Verified build "+buildNumber+" in SlopeBuddy Friends.");
 let detail=requireOK(await request("builds/"+build.id+"/buildBetaDetail"),"Read beta status").data;
@@ -106,3 +106,4 @@ if(detail.attributes.externalBuildState==="READY_FOR_BETA_SUBMISSION"){
   detail=requireOK(await request("builds/"+build.id+"/buildBetaDetail"),"Read updated beta status").data;
 }
 console.log("External TestFlight status: "+detail.attributes.externalBuildState);
+

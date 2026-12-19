@@ -106,7 +106,7 @@ struct Resort: Codable, Identifiable, Equatable {
     }()
     private struct Footprints: Decodable { let points: [String: [[Double]]] }
 
-    // Public mapped trail/lift hulls are bundled on both phone and Watch. The
+    // Public mapped trail/lift hulls are bundled with the app. The
     // session fence therefore works offline and does not depend on a mesh download.
     private static let footprints: [String: [[Double]]] = {
         guard let url = Bundle.main.url(forResource: "resort-fallback-footprints", withExtension: "json"),
@@ -424,7 +424,7 @@ struct Resort: Codable, Identifiable, Equatable {
 }
 
 
-// Shared by iPhone and Watch. Elapsed time alone cannot prove a departure.
+// Elapsed time alone cannot prove a departure.
 // Only distinct, fresh, accurate outside fixes spanning the full grace period
 // can end a recording; a good in-bounds fix or uncertain reading resets it.
 struct ResortDepartureGrace {
@@ -494,3 +494,4 @@ struct ResortInvitePresence {
         departure.reset()
     }
 }
+

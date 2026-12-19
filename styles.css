@@ -205,16 +205,7 @@ html:has(.welcome-shell) { background: var(--snow); }
 .line > span { display: flex; align-items: center; gap: 5px; font-weight: 700; }
 .line svg { width: 20px; height: 20px; color: var(--blue); }
 select { min-height: 44px; border: 1px solid #a8cfe9; border-radius: 9px; background: #f3fbff; color: var(--ink); padding: 4px; }
-.connected { color: #137b45; }
-.disconnected { color: #47657c; }
-.complication-panel { display: flex; align-items: center; flex-wrap: wrap; gap: 13px; }
-.complication-panel label { display: grid; gap: 3px; font-weight: 700; }
-.comp { border: 4px solid var(--orange); background: #071521; color: white; border-radius: 21px; width: 89px; height: 89px; display: grid; place-content: center; text-align: center; }
-.comp b { font-size: 24px; }
 .controls { display: flex; flex-wrap: wrap; gap: 8px; }
-.watch { background: #071521; color: white; border: 6px solid #7a8791; border-radius: 35px; width: 190px; margin: 12px auto; padding: 14px; text-align: center; }
-.watch .brand { font-size: 23px; margin-bottom: 10px; }
-.watch > b { display: block; font-size: 40px; }
 
 .map-toggle {
   display: flex; gap: 4px; margin-bottom: 12px; padding: 4px;
@@ -359,3 +350,4 @@ html:has(.buddy-picker[open]) { overflow: hidden; }
 .delete-confirm { background: #a82234; color: white; }
 @keyframes toast-hop { from { opacity: 0; transform: translateY(14px) rotate(-2deg); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .feedback-stack { animation: none; } }
+

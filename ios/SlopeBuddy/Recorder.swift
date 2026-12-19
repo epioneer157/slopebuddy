@@ -27,7 +27,6 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
     private static let marshallAlignmentKey = "slopebuddy.marshall-hill.alignment"
     private var captureMarshallLandmark: (point: MarshallLandmark, requestedAt: Date)?
     var onMarshallAlignmentResult: ((String) -> Void)?
-    @Published private(set) var watchSyncStatus = ""
     @Published private(set) var historyStatus = ""
     private var deletedSessionIDs: Set<UUID> = []
     private static let marshallPinKey = "slopebuddy.marshall-hill.pin"
@@ -205,7 +204,6 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
     private let storeURL = URL.applicationSupportDirectory.appending(path: "SkiSessions.json")
     private var lastDetection: Date = .distantPast
     private var locating = false
-    private var watchReceiver: WatchReceiver?
 
     override init() {
         super.init()
@@ -231,17 +229,6 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
         manager.showsBackgroundLocationIndicator = true
     }
 
-    func receiveWatchRecordings() {
-        guard watchReceiver == nil else { return }
-        watchReceiver = WatchReceiver(importSession: { [weak self] in self?.importWatchSession($0) ?? false },
-            report: { [weak self] in self?.watchSyncStatus = $0 })
-    }
-
-    func recoverWatchSessionsAutomatically() {
-        receiveWatchRecordings()
-        watchReceiver?.requestSessionsAutomatically()
-    }
-
     func deleteSession(_ id: UUID) {
         guard session?.id != id, history.contains(where: { $0.id == id }) else { return }
         let remaining = history.filter { $0.id != id }
@@ -253,21 +240,6 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
             historyStatus = "Session deleted."
         } catch {
             historyStatus = "Could not delete the session. The recording is still saved."
-        }
-    }
-
-    private func importWatchSession(_ recording: SkiSession) -> Bool {
-        guard !deletedSessionIDs.contains(recording.id) else { return true }
-        guard let updated = WatchTransfer.inserting(recording, into: history) else { return true }
-        do {
-            try write(Store(active: session, history: updated, paused: paused, deletedSessionIDs: deletedSessionIDs))
-            history = updated
-            let date = (recording.endedAt ?? recording.startedAt).formatted(date: .abbreviated, time: .shortened)
-            watchSyncStatus = "Imported Watch session from \(date)."
-            return true
-        } catch {
-            recordingStatus = "Could not import the Watch recording. It is still saved on your Watch."
-            return false
         }
     }
 
@@ -755,3 +727,4 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
         recordingStatus = "Waiting for a usable location…"
     }
 }
+

@@ -24,23 +24,12 @@ precondition(day.distance > 600 && day.vertical > 135, "Accumulate distance and 
 precondition(day.runs.allSatisfy { $0.duration >= 30 }, "Keep approximate downhill duration")
 print("Validated two descents, lift separation, invalid-speed rejection, run statistics, and session restoration")
 
-let active = try JSONEncoder().encode(day)
-precondition(WatchTransfer.decode(active, expectedID: day.id) == nil, "Import only finished Watch recordings")
 day.endedAt = start.addingTimeInterval(140)
-let payload = try JSONEncoder().encode(day)
-precondition(WatchTransfer.decode(payload, expectedID: UUID()) == nil, "Require matching transfer and recording IDs")
-guard let imported = WatchTransfer.decode(payload, expectedID: day.id) else {
-    fatalError("A completed Watch recording must round-trip")
-}
-precondition(imported.runs.map(\.fixes) == day.runs.map(\.fixes), "Retain GPS points for iPhone maps")
-var newer = SkiSession(startedAt: start.addingTimeInterval(600))
-newer.endedAt = start.addingTimeInterval(900)
-guard let history = WatchTransfer.inserting(imported, into: [newer]) else {
-    fatalError("The Watch recording is new")
-}
-precondition(history.map(\.id) == [newer.id, day.id], "Import offline days by completion date")
-precondition(WatchTransfer.inserting(imported, into: history) == nil, "Retrying transfer must not duplicate history")
-print("Validated Watch import, route round-trip, history ordering, and duplicate protection")
+let payload = try JSONEncoder().encode([day])
+let restoredHistory = try JSONDecoder().decode([SkiSession].self, from: payload)
+precondition(restoredHistory.map(\.id) == [day.id], "Keep the existing saved session identifier")
+precondition(restoredHistory[0].runs.map(\.fixes) == day.runs.map(\.fixes), "Preserve saved GPS points for maps")
+print("Validated saved session history and GPS round-trip")
 
 var stopped = SkiSession(startedAt: start)
 for second in 0...42 { stopped.record(sample(second, 1580 - Double(second) * 2, speed: 12)) }
@@ -140,7 +129,7 @@ func overlapFix(_ metresEast: Double, accuracy: Double = 8) -> SkiFix {
 let overlap = overlapFix(600)
 precondition(westResort.containsForStart(overlap) && eastResort.containsForStart(overlap), "The overlap belongs to both boundaries")
 precondition(!westResort.shouldEndSession(at: overlap) && !eastResort.shouldEndSession(at: overlap), "Entering overlap never ends the currently selected resort session")
-precondition(Resort.resortForRecording(at: overlap, preferred: westResort, candidates: [eastResort, westResort]) == westResort, "Watch resumption must prefer saved resort even if a neighbor ranks first")
+precondition(Resort.resortForRecording(at: overlap, preferred: westResort, candidates: [eastResort, westResort]) == westResort, "Recording resumption must prefer saved resort even if a neighbor ranks first")
 precondition(Resort.resortForRecording(at: overlap, preferred: eastResort, candidates: [westResort, eastResort]) == eastResort)
 let eastOnly = overlapFix(1150)
 
@@ -210,7 +199,7 @@ precondition(eastResort.containsForStart(eastOnly) && westResort.shouldEndSessio
 precondition(Resort.resortForRecording(at: eastOnly, preferred: westResort, candidates: [eastResort]) == nil, "Never transfer a saved session to a different resort")
 precondition(!westResort.shouldEndSession(at: overlapFix(1010)), "Keep existing GPS edge tolerance")
 precondition(!westResort.shouldEndSession(at: overlapFix(1200, accuracy: 70)), "Do not end a session based on an imprecise fix")
-print("Validated overlapping boundaries, original-resort continuity, Watch resume priority and GPS tolerance")
+print("Validated overlapping boundaries, original-resort continuity, saved-resort resume priority and GPS tolerance")
 
 precondition(westResort.containsForBuddySharing(overlap, now: start), "Fresh, accurate, inside-resort fix may share")
 precondition(!westResort.containsForBuddySharing(eastOnly, now: start), "No sharing from another resort")
@@ -242,7 +231,7 @@ private extension SkiFix {
 }
 
 // Fallback boundary is computed locally from public slope/lift geometry and is
-// ready before a phone/Watch session starts; no terrain service or GPS upload.
+// ready before a ski session starts; no terrain service or GPS upload.
 let fallbackPoints = [[-200.0, -100.0], [400.0, -100.0], [400.0, 500.0], [-200.0, 500.0]]
 let automatic = Resort.automaticFence(from: fallbackPoints, latitude: 40)!
 precondition(automatic.ring.count >= 8 && automatic.ring.count % 2 == 0)
@@ -275,3 +264,4 @@ precondition(Resort.trapDoorSearch("zzznosuchresortzzz", catalogData: trapCatalo
 precondition(Resort.trapDoorSearch("", catalogData: trapCatalog).count == 40)
 print("Verified native offline Trap Door search, duplicate names, no matches and initial suggestions.")
 #endif
+

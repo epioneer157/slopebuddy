@@ -36,7 +36,7 @@ jobs:
             if [[ "$COMMIT_MESSAGE" =~ $marker ]]; then
               BUILD_NUMBER="${BASH_REMATCH[1]}"
               # Push-triggered recovery is explicitly limited to internal beta builds.
-              flags=(--watch-internal --require-internal)
+              flags=(--internal-only --require-internal)
             else
               echo "No valid existing build number specified." >&2
               exit 1
@@ -52,3 +52,4 @@ jobs:
             echo "Distribution verification failed on attempt $attempt; retrying without uploading again."
             sleep "$((attempt * 15))"
           done
+

@@ -72,8 +72,6 @@ html:has(.panorama-expanded) { overflow:hidden; }
 .marshall-controls input { width:100%; min-height:44px; }
 .marshall-controls [role="status"] { margin-bottom:0; }
 
-.watch-sync { display:flex; align-items:center; flex-wrap:wrap; gap:6px 10px; margin:10px 0; }
-.watch-sync p { margin:0; }
 .marshall-movement-map { display:block; width:100%; border-radius:14px; background:#e1eff7; border:1px solid #9cbed3; }
 .session-run-details { grid-template-columns:minmax(0,1fr) repeat(4, auto); column-gap:6px; }
 .session-run-details small { color:#34536a; white-space:nowrap; }
@@ -442,3 +440,4 @@ html:has(.panorama-expanded) { overflow:hidden; }
   .invite-toaster-card .feedback-close {flex-basis:32px;width:32px}
 }
 .profile-avatar-panel h3 {margin:0 0 12px}
+
