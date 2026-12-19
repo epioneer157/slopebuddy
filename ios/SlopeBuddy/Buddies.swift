@@ -103,7 +103,11 @@ final class BuddyService: ObservableObject {
 
     private struct Identity: Decodable { let token: String }
     private struct Invite: Decodable { let code: String }
-    private struct Preview: Decodable { let inviter: String }
+    private struct Preview: Decodable {
+        let inviter: String
+        let inviterAvatar: String?
+        let inviterFacebookPhoto: String?
+    }
     private struct HeadshotFailure: Decodable { let reason: String? }
     private struct Payload: Encodable {
         var name: String? = nil
@@ -133,6 +137,8 @@ final class BuddyService: ObservableObject {
     @Published private(set) var inviteEmail: String?
     @Published private(set) var pendingCode: String?
     @Published private(set) var inviter: String?
+    @Published private(set) var inviterAvatar: String?
+    @Published private(set) var inviterFacebookPhoto: String?
     @Published private(set) var joinOnOpen = false
     @Published private(set) var error: String?
     @Published private(set) var activity = false
@@ -409,6 +415,8 @@ final class BuddyService: ObservableObject {
         pendingCode = code
         self.joinOnOpen = joinOnOpen
         inviter = nil
+        inviterAvatar = nil
+        inviterFacebookPhoto = nil
         if !hasIdentity && ownName.isEmpty { return }
         busy = true
         defer { busy = false }
@@ -421,6 +429,8 @@ final class BuddyService: ObservableObject {
             } else {
                 let result: Preview = try await request("preview", payload: Payload(code: code))
                 inviter = result.inviter
+                inviterAvatar = result.inviterAvatar
+                inviterFacebookPhoto = result.inviterFacebookPhoto
                 error = nil
             }
         } catch { self.error = "This invitation couldn’t be opened. It may have expired or already been used." }
@@ -446,6 +456,8 @@ final class BuddyService: ObservableObject {
         pendingCode = nil
         joinOnOpen = false
         inviter = nil
+        inviterAvatar = nil
+        inviterFacebookPhoto = nil
         error = nil
     }
 
@@ -640,3 +652,4 @@ final class BuddyService: ObservableObject {
         } catch {}
     }
 }
+
