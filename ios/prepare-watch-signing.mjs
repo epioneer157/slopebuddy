@@ -18,10 +18,8 @@ function token() {
   return message + "." + sign("sha256", Buffer.from(message), {key, dsaEncoding:"ieee-p1363"}).toString("base64url");
 }
 
-async function request(path, body) {
+async function request(path) {
   const response = await fetch("https://api.appstoreconnect.apple.com/v1/" + path, {
-    method:body ? "POST" : "GET",
-    ...(body ? {body:JSON.stringify(body)} : {}),
     headers: {Authorization:"Bearer " + token(), "Content-Type":"application/json"},
     signal: AbortSignal.timeout(20000)
   });
@@ -58,8 +56,8 @@ async function installProfile(file, bundleID, requiresAppGroup = false) {
 await mkdir(profilesDirectory, {recursive:true});
 const phoneID = "com.epioneer.slopebuddy";
 // Preserve the existing distribution certificate and Watch profiles. If the
-// iPhone profile lacks Associated Domains, enable only that capability and
-// issue a separate App Store profile; never revoke or delete credentials.
+// iPhone profile lacks Associated Domains, read the refreshed App Store
+// profile created in the developer portal; never revoke or delete credentials.
 const phonePlist = join(directory, "original-phone.plist");
 execFileSync("security", ["cms", "-D", "-i", phoneProfile, "-o", phonePlist]);
 function profileValue(file, path, type="raw") {
@@ -71,40 +69,14 @@ const hasAssociatedDomains = entitlements => {
   return Array.isArray(value) ? value.includes("*") || value.includes("applinks:slopebuddy-sessions.epioneer-6a2.workers.dev") : value === "*";
 };
 if (!hasAssociatedDomains(originalEntitlements)) {
-  const identifiers = await request("bundleIds?" + new URLSearchParams({"filter[identifier]":phoneID,"limit":"200"}));
-  const exact = identifiers.filter(item=>item.attributes.identifier===phoneID);
-  const ios = exact.filter(item=>item.attributes.platform==="IOS" || item.attributes.platform==="UNIVERSAL");
-  const matches = ios.length===1 ? ios : exact;
-  let bundle = matches.length===1 ? matches[0] : null;
-  if (!bundle) {
-    // Resolve the bundle through the existing phone profile if the identifier
-    // search is ambiguous or the API omits a platform.
-    const oldName = profileValue(phonePlist,"Name");
-    const oldUUID = profileValue(phonePlist,"UUID");
-    const existing = await request("profiles?" + new URLSearchParams({"filter[name]":oldName,"limit":"200"}));
-    const old = existing.find(p=>p.attributes.uuid?.toLowerCase()===oldUUID.toLowerCase());
-    if (old) bundle = await request("profiles/"+old.id+"/bundleId");
-  }
-  if (bundle?.attributes.identifier!==phoneID) throw Error("Unable to resolve the exact SlopeBuddy iPhone bundle ID; exact matches "+exact.length+", iOS matches "+ios.length);
-  const capabilities = await request("bundleIds/"+bundle.id+"/bundleIdCapabilities");
-  if (!capabilities.some(c=>c.attributes.capabilityType==="ASSOCIATED_DOMAINS")) {
-    await request("bundleIdCapabilities",{data:{type:"bundleIdCapabilities",
-      attributes:{capabilityType:"ASSOCIATED_DOMAINS"},
-      relationships:{bundleId:{data:{type:"bundleIds",id:bundle.id}}}}});
-    console.error("Enabled Associated Domains for SlopeBuddy.");
-  }
   const oldFingerprint = fingerprint(Buffer.from(profileValue(phonePlist,"DeveloperCertificates.0"),"base64"));
+  // Created in Certificates, Identifiers & Profiles by the account owner.
+  // The CI key is deliberately read-only for capability changes.
   const name = "SlopeBuddy Universal Links App Store";
   const profiles = await request("profiles?" + new URLSearchParams({"filter[name]":name,"filter[profileState]":"ACTIVE"}));
-  let profile = profiles.find(p=>p.attributes.name===name && p.attributes.profileType==="IOS_APP_STORE");
-  if (!profile) {
-    const certificates = await request("certificates?limit=200");
-    const certificate = certificates.find(c=>c.attributes.certificateContent &&
-      fingerprint(Buffer.from(c.attributes.certificateContent,"base64"))===oldFingerprint);
-    if (!certificate) throw Error("Cannot find the existing SlopeBuddy distribution certificate");
-    profile = await request("profiles",{data:{type:"profiles",attributes:{name,profileType:"IOS_APP_STORE"},
-      relationships:{bundleId:{data:{type:"bundleIds",id:bundle.id}},certificates:{data:[{type:"certificates",id:certificate.id}]}}}});
-  }
+  const matches = profiles.filter(p=>p.attributes.name===name);
+  if (matches.length !== 1) throw Error("Expected one active SlopeBuddy Universal Links App Store profile");
+  const profile = matches[0];
   const candidate = join(directory,"universal-links.mobileprovision");
   await writeFile(candidate,Buffer.from(profile.attributes.profileContent,"base64"),{mode:0o600});
   const candidatePlist = join(directory,"universal-links.plist");
