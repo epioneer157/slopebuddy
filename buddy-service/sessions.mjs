@@ -98,6 +98,19 @@ export class BuddySessions {
       }));
   }
 
+  // A new session or explicit acceptance replaces the caller's other live
+  // memberships. Resolve on the server, including stale legacy memberships.
+  joinedRooms(id, except) {
+    return this.rows(`SELECT s.id FROM buddy_sessions s
+      JOIN buddy_session_members m ON m.session=s.id
+      WHERE m.id=? AND m.accepted=1 AND s.id<>? AND s.ended IS NULL AND s.started>?`,
+      id,except,now()-liveDuration).map(room=>room.id);
+  }
+
+  leaveOtherRooms(id, room) {
+    for (const other of this.joinedRooms(id,room)) this.leave(id,other);
+  }
+
   start(id, {group, resort, name, recipients, directionAware}) {
     if (!validID(group) || typeof resort !== "string" || !resort || resort.length > 150 ||
         typeof name !== "string" || !name || name.length > 150 || !this.allowedRecipients(id, recipients)) return 400;
@@ -108,6 +121,9 @@ export class BuddySessions {
         group,id,resort,name,now(),directionAware === true ? 1 : 0);
       this.sql.exec("INSERT INTO buddy_session_members (session,id,accepted) VALUES (?,?,1)",group,id);
       for (const recipient of recipients) this.addInvite(group, recipient, id);
+      // Starting a new room is an explicit request; leave other rooms without
+      // ending their remaining members' sessions or carrying an old GPS fix.
+      this.leaveOtherRooms(id,group);
       return 200;
     });
   }
@@ -175,12 +191,13 @@ export class BuddySessions {
         // Keep the sender's other unanswered invitations, but do not accept
         // them on anyone's behalf or expose the sender's old GPS fix.
         for (const person of pending) this.addInvite(prior.id,person.id,inviter,person.invited_at ?? now());
-        this.leave(inviter,group);
+        this.leaveOtherRooms(inviter,prior.id);
+        this.leaveOtherRooms(id,prior.id);
         return 200;
       }
 
       this.sql.exec("UPDATE buddy_session_members SET accepted=1 WHERE session=? AND id=?",group,id);
-      if (prior) this.leave(id, prior.id);
+      this.leaveOtherRooms(id,group);
       return 200;
     });
   }
