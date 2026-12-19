@@ -57,6 +57,7 @@ struct PrototypeView: UIViewRepresentable {
         private var pendingUpdate = false
         private var foreground = false
         private var openSessionOnResume = false
+        private var inviteDestinationOnActivation = false
         private var openedInvitation: UUID?
         private var showingInvitation = false
         private var qrCode: String?
@@ -106,6 +107,10 @@ struct PrototypeView: UIViewRepresentable {
         func receive(_ invitation: SlopeInvitation) {
             guard invitation.id != openedInvitation else { return }
             openedInvitation = invitation.id
+            // A deep link may arrive before the scene becomes active. Its Buddies
+            // destination wins over the ordinary foreground Session reset.
+            if !foreground { inviteDestinationOnActivation = true }
+            openSessionOnResume = false
             showingInvitation = true
             openBuddyInvite(invitation.code, direct: invitation.direct)
             scheduleSnapshot()
@@ -201,7 +206,13 @@ struct PrototypeView: UIViewRepresentable {
             guard foreground != active else { return }
             foreground = active
             if active {
-                openSessionOnResume = true
+                if inviteDestinationOnActivation {
+                    inviteDestinationOnActivation = false
+                    openSessionOnResume = false
+                    showingInvitation = true
+                } else {
+                    openSessionOnResume = !showingInvitation
+                }
                 openPushDestination()
                 scheduleSnapshot()
                 recorder.refreshPrivateResort()

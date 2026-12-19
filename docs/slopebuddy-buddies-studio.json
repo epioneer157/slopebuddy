@@ -71,13 +71,14 @@
     "skiMapNameTags": true,
     "skiMapPulsingDots": true,
     "skiMapSpeedElevation": true,
-    "skiPreserveArtwork": true
+    "skiPreserveArtwork": true,
+    "buddyQROpenBuddies": true
   },
   "implementationScope": [
     "Buddies"
   ],
   "slopeBuddyRulesVersion": 1,
-  "scopeNotes": "Apply only Buddies and its ski-session, location privacy, invitation notification and safety settings. Preserve existing Profile and Avatars settings except the explicit off-slopes invite preference. Ignore competitive game-only fields (game links, shot clock, matchmaking, match end, browser gameplay). The 60-second re-invite cooldown is independent of link lifetime and notification alert expiry. Do not change existing notification alert lifetime based on inviteExpiry.",
+  "scopeNotes": "Apply only Buddies and its ski-session, location privacy, invitation notification and safety settings. Preserve existing Profile and Avatars settings except the explicit off-slopes invite preference. Ignore competitive game-only fields (game links, shot clock, matchmaking, match end, browser gameplay). The 60-second re-invite cooldown is independent of link lifetime and notification alert expiry. Do not change existing notification alert lifetime based on inviteExpiry. Buddy Invite QR links must launch or resume the installed app on Buddies, with direct QR acceptance retained; App Invite QR links remain store links.",
   "changesFromBaseline": [],
   "prototype": true
 }

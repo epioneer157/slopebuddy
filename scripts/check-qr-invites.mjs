@@ -72,6 +72,8 @@ assert.doesNotMatch(page,/apple-itunes-app/);
 assert.match(route,/BuddyInviteRoute\(code: code, direct: !confirm\)/);
 assert.match(app,/SlopeInvitation\(code: route.code, direct: route.direct\)/);
 assert.match(swift,/openBuddyInvite\(invitation.code, direct: invitation.direct\)/);
+assert.match(swift,/if !foreground \{ inviteDestinationOnActivation = true \}[\s\S]*?openSessionOnResume = false[\s\S]*?showingInvitation = true/);
+assert.match(swift,/if inviteDestinationOnActivation \{[\s\S]*?inviteDestinationOnActivation = false[\s\S]*?openSessionOnResume = false[\s\S]*?showingInvitation = true[\s\S]*?openSessionOnResume = !showingInvitation/);
 assert.match(swift,/openBuddyInvite\(code, direct: buddies.joinOnOpen\)/);
 assert.match(page,/https:\/\/apps\.apple\.com\/app\/id6846233511/);
 assert.doesNotMatch(page,/Scan QR|Copy code|paste/);
