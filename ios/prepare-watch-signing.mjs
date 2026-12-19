@@ -71,9 +71,21 @@ const hasAssociatedDomains = entitlements => {
   return Array.isArray(value) ? value.includes("*") || value.includes("applinks:slopebuddy-sessions.epioneer-6a2.workers.dev") : value === "*";
 };
 if (!hasAssociatedDomains(originalEntitlements)) {
-  const matches = await request("bundleIds?" + new URLSearchParams({"filter[identifier]":phoneID}));
-  if (matches.length !== 1) throw Error("Expected unique SlopeBuddy bundle ID");
-  const bundle = matches[0];
+  const identifiers = await request("bundleIds?" + new URLSearchParams({"filter[identifier]":phoneID,"limit":"200"}));
+  const exact = identifiers.filter(item=>item.attributes.identifier===phoneID);
+  const ios = exact.filter(item=>item.attributes.platform==="IOS" || item.attributes.platform==="UNIVERSAL");
+  const matches = ios.length===1 ? ios : exact;
+  let bundle = matches.length===1 ? matches[0] : null;
+  if (!bundle) {
+    // Resolve the bundle through the existing phone profile if the identifier
+    // search is ambiguous or the API omits a platform.
+    const oldName = profileValue(phonePlist,"Name");
+    const oldUUID = profileValue(phonePlist,"UUID");
+    const existing = await request("profiles?" + new URLSearchParams({"filter[name]":oldName,"limit":"200"}));
+    const old = existing.find(p=>p.attributes.uuid?.toLowerCase()===oldUUID.toLowerCase());
+    if (old) bundle = await request("profiles/"+old.id+"/bundleId");
+  }
+  if (bundle?.attributes.identifier!==phoneID) throw Error("Unable to resolve the exact SlopeBuddy iPhone bundle ID; exact matches "+exact.length+", iOS matches "+ios.length);
   const capabilities = await request("bundleIds/"+bundle.id+"/bundleIdCapabilities");
   if (!capabilities.some(c=>c.attributes.capabilityType==="ASSOCIATED_DOMAINS")) {
     await request("bundleIdCapabilities",{data:{type:"bundleIdCapabilities",
