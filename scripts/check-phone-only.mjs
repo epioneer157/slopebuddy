@@ -38,3 +38,5 @@ assert(!state.active);
 assert.equal(state.history.length,2);
 assert.equal(state.history[1].id,'prior','Keep existing saved history');
 console.log('Verified phone/iPad-only targets, signing, history preservation, controls, location grace and internal tester routing.');
+
+// Release checkpoint: app-wide regression reviewed for the phone-only internal beta.
