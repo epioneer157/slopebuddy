@@ -22,7 +22,9 @@ export default {
     if (request.method === "GET" && path === "/.well-known/apple-app-site-association") {
       const prefix = env.APPLE_APP_ID_PREFIX;
       if (!/^[A-Z0-9]{10}$/.test(prefix ?? "")) return problem(503);
-      return Response.json({applinks:{apps:[],details:[{appID:prefix+".com.epioneer.slopebuddy",paths:env.SLOPE_PLUS_PREVIEW==="1"?["/join","/join/qr"]:["/join"]}]}},
+      const detail = {appID:prefix+".com.epioneer.slopebuddy",paths:["/join"]};
+      if (env.SLOPE_PLUS_PREVIEW==="1") detail.paths.push("/join/qr");
+      return Response.json({applinks:{apps:[],details:[detail]}},
         {headers:{"Cache-Control":"public, max-age=300"}});
     }
     if (request.method === "GET" && path.startsWith("/terrain/v1/")) return terrainRequest(path.slice(12),env);
