@@ -12,6 +12,72 @@ const PlusExperience=(()=>{
     for(const d of days){sum.runs+=d.runs?.length||0;sum.mi+=n(d.mi);sum.ft+=n(d.ft);sum.top=Math.max(sum.top,n(d.top));sum.sec+=n(d.sec);if(d.match?.key||d.resort)sum.resorts.add(d.match?.key||d.resort);sum.bestVertical=Math.max(sum.bestVertical,n(d.ft));sum.bestDistance=Math.max(sum.bestDistance,n(d.mi));sum.bestRuns=Math.max(sum.bestRuns,d.runs?.length||0);for(const r of d.runs||[])sum.bestRun=Math.max(sum.bestRun,n(r.mi))}
     return {...sum,resorts:sum.resorts.size};
   }
+  // Career badges never reset; a season badge has its own immutable season key.
+  function achievementCollection(days,career={},earned={},now=Date.now()){
+    const dates=new Set(),resorts=new Set(),seasons=new Map(),unlocked={};
+    const totals={days:0,runs:0,mi:0,ft:0,resorts:0};
+    const defs=[
+      ['first-tracks','First Tracks','Record your first ski day.','⛷️','days',1],
+      ['five-runs','Five Down','Complete five downhill runs.','🎿','runs',5],
+      ['ten-miles','Mountain Miles','Ski ten miles in total.','🗺️','mi',10],
+      ['vertical-5000','Vertical Venture','Ski 5,000 feet of vertical in total.','🏔️','ft',5000],
+      ['century-club','Century Club','Complete 100 lifetime runs.','💯','runs',100],
+      ['everest-club','Everest Club','Ski 29,032 feet of cumulative vertical.','⛰️','ft',29032],
+      ['mountain-explorer','Mountain Explorer','Ski at ten different resorts.','🧭','resorts',10]
+    ];
+    const seen=new Set(),dayFormat=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'});
+    for(const d of realDays(days).filter(d=>d.runs?.length&&(d.match?.key||d.resort)&&d.match?.key!=='marshall-hill').sort((a,b)=>new Date(a.endedAt)-new Date(b.endedAt))){
+      if(d.id&&seen.has(d.id))continue;if(d.id)seen.add(d.id);
+      const time=new Date(d.endedAt).getTime(),date=dayFormat.format(new Date(time)),year=seasonOf(time);
+      dates.add(date);resorts.add(d.match?.key||d.resort);
+      totals.days=dates.size;totals.resorts=resorts.size;totals.runs+=d.runs.length;totals.mi+=n(d.mi);totals.ft+=n(d.ft);
+      if(!seasons.has(year))seasons.set(year,new Set());seasons.get(year).add(date);
+      for(const [id,,,,metric,goal] of defs)if(totals[metric]>=goal&&!unlocked[id])unlocked[id]=time;
+      if(seasons.get(year).size>=20&&!unlocked['season-veteran-'+year])unlocked['season-veteran-'+year]=time;
+    }
+    const cards=defs.map(([id,name,description,icon,unit,goal])=>({id,name,description,icon,unit,goal,value:totals[unit]}));
+    const years=new Set([seasonOf(now),...seasons.keys(),...Object.keys(earned).filter(k=>/^season-veteran-\d{4}$/.test(k)).map(k=>Number(k.slice(-4)))]);
+    for(const year of [...years].sort((a,b)=>b-a)){
+      const id='season-veteran-'+year;
+      if(year!==seasonOf(now)&&!unlocked[id]&&!earned[id])continue;
+      cards.push({id,name:'Season Veteran · '+seasonLabel(year),description:'Ski on 20 different days this season.',icon:'❄️',unit:'days',goal:20,value:seasons.get(year)?.size||0});
+    }
+    for(const [id,name,description,icon,unit,goal,timeKey] of [
+      ['first-challenge','Team Spirit','Complete your first buddy challenge.','🤝','challenges',1,'firstChallengeAt'],
+      ['challenge-five','Challenge Accepted','Complete five buddy challenges.','🎯','challenges',5,'fifthChallengeAt'],
+      ['first-win','Mountain Victor','Win a category in a completed buddy competition.','🥇','wins',1,'firstWinAt'],
+      ['mountain-champion','Mountain Champion','Win categories in ten different completed buddy competitions.','🏆','wins',10,'tenthWinAt']
+    ]){
+      const value=n(career?.[unit]),time=n(career?.[timeKey])*1000;
+      if(value>=goal&&time)unlocked[id]=time;
+      cards.push({id,name,description,icon,unit,goal,value});
+    }
+    return cards.map(c=>{const time=[n(earned[c.id]),unlocked[c.id]].filter(Boolean);const earnedAt=time.length?Math.min(...time):null;return {...c,earnedAt,value:earnedAt?Math.max(c.goal,c.value):c.value}});
+  }
+  function AchievementMemory({native,days}){
+    const stored=native?.earnedAchievements||{},career=native?.buddy?.roster?.plusCareer||{};
+    const earned=Object.fromEntries(achievementCollection(days,career,stored).filter(c=>c.earnedAt).map(c=>[c.id,c.earnedAt]));
+    const pending=Object.fromEntries(Object.entries(earned).filter(([id,time])=>!stored[id]||time<stored[id]));
+    const fingerprint=JSON.stringify(pending);
+    React.useEffect(()=>{if(Object.keys(pending).length)window.slopeNative?.('saveAchievements','',{earned:pending})},[fingerprint]);
+    return null;
+  }
+  function Achievements({native,days,onClose}){
+    const [filter,setFilter]=React.useState('all');
+    const cards=achievementCollection(days,native?.buddy?.roster?.plusCareer||{},native?.earnedAchievements||{});
+    const earned=cards.filter(c=>c.earnedAt).length;
+    const visible=cards.filter(c=>filter==='all'||(filter==='earned'?c.earnedAt:!c.earnedAt));
+    return h('section',{className:'plus-screen achievement-screen','data-feature-tier':'plus'},
+      h('div',{className:'plus-header'},h('button',{className:'history-back',onClick:onClose},icon('back'),'Runs'),h('h2',null,'Achievements',h(Badge))),
+      h('div',{className:'achievement-hero'},h('span',{'aria-hidden':true},'🏆'),h('div',null,h('strong',null,earned+' of '+cards.length+' earned'),h('p',null,'Your collection grows every season. Earned badges stay yours.'))),
+      h('div',{className:'plus-tabs',role:'group','aria-label':'Filter achievements'},...['all','earned','progress'].map(key=>h('button',{key,'aria-pressed':filter===key,onClick:()=>setFilter(key)},({all:'All',earned:'Earned',progress:'In progress'})[key]))),
+      h('div',{className:'achievement-grid'},...visible.map(c=>h('article',{key:c.id,className:'achievement-card'+(c.earnedAt?' earned':'')},
+        h('div',{className:'achievement-icon','aria-hidden':true},c.icon),h('h3',null,c.name),h('p',null,c.description),
+        h('div',{className:'achievement-progress',role:'progressbar','aria-label':c.name,'aria-valuemin':0,'aria-valuemax':c.goal,'aria-valuenow':Math.min(c.goal,c.value)},h('i',{style:{width:Math.min(100,c.value/c.goal*100)+'%'}})),
+        c.earnedAt?h('small',{className:'achievement-earned'},'✓ Earned '+new Date(c.earnedAt).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'})):h('small',null,fmt(Math.min(c.goal,c.value),c.unit==='mi'?1:0)+' / '+fmt(c.goal)+' '+c.unit)))),
+      !visible.length&&h('p',{className:'achievement-empty'},filter==='earned'?'Finish a ski session to earn your first badge.':'You have earned every available badge!'),
+      h('p',{className:'achievement-note'},'Personal milestones count completed, recorded ski sessions. Competition wins count after the group session ends with at least two saved results. Sample and test-resort sessions do not count toward personal milestones.'));
+  }
   // Downhill-only elapsed time; do not interpolate across pauses, lifts or GPS gaps.
   function timeline(segments){
     let total=0,leg=0;const intervals=[];
@@ -299,6 +365,6 @@ const PlusExperience=(()=>{
     const row=(item,isSaved)=>h('div',{className:'plus-offline-row',key:item.id},h('div',null,h('b',null,item.name||item.area?.[0]||item.id),isSaved&&h('small',null,'Downloaded · '+fmt(item.bytes/1048576,1)+' MB')),h('button',{disabled:!!busy,className:isSaved?'':'hot',onClick:()=>change(item,isSaved)},busy===item.id?'Working…':isSaved?'Remove':'Download'));
     return h('section',{className:'plus-screen','data-feature-tier':'plus'},h('div',{className:'plus-header'},h('button',{className:'history-back',onClick:onClose},icon('back'),'Runs'),h('h2',null,'Offline maps',h(Badge))),h('p',null,'Save an approved 3D resort map before your trip. GPS tracking works without cellular data; live buddy locations need a connection.'),!actual?h('div',{className:'panel'},'Map downloads are available in the native iPhone and iPad app.'):h(React.Fragment,null,h('label',{className:'plus-field'},'Find a resort',h('input',{type:'search',placeholder:'Search resort name',value:query,onChange:e=>setQuery(e.target.value)})),message&&h('p',{role:'status',className:'plus-message'},message),h('h3',null,'Downloaded maps'),h('div',{className:'panel plus-downloads'},saved.length?saved.map(x=>row(x,true)):h('p',null,'No maps downloaded yet.'),h('small',null,'Sugar Mountain and Beech Mountain 3D maps are included with the app.')),query.trim()&&h(React.Fragment,null,h('h3',null,'Available maps'),h('div',{className:'panel plus-downloads'},catalog===null?'Loading…':results.length?results.map(x=>row(x,false)):'No matching approved resorts.'))));
   }
-  return {Badge,rankedScores,challengeProgress,groupAwards,competitionNotice,CompetitionNotice,readReplayRate,saveReplayRate,replayRateOptions,seasonOf,realDays,summarize,timeline,positionAt,cinematicRoute,sampleAt,sampleAtTime,validateRouteFile,routeFile,Stats,Replay,Leaderboard,OfflineMaps};
+  return {Badge,Achievements,AchievementMemory,achievementCollection,rankedScores,challengeProgress,groupAwards,competitionNotice,CompetitionNotice,readReplayRate,saveReplayRate,replayRateOptions,seasonOf,realDays,summarize,timeline,positionAt,cinematicRoute,sampleAt,sampleAtTime,validateRouteFile,routeFile,Stats,Replay,Leaderboard,OfflineMaps};
 })();
 if(typeof module!=='undefined')module.exports=PlusExperience;

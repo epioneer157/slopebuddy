@@ -275,6 +275,7 @@ struct PrototypeView: UIViewRepresentable {
                 session: recorder.session.map(Day.init),
                 history: recorder.history.map(Day.init),
                 historyStatus: recorder.historyStatus,
+                earnedAchievements: PreviewIsolation.enabled ? (PreviewIsolation.defaults.dictionary(forKey: "slope.achievements.v1") ?? [:]).compactMapValues { ($0 as? NSNumber)?.doubleValue } : [:],
                 notice: appNotice,
                 resortRequiredMessage: resortRequiredMessage,
                 marshallSetup: marshallSetup,
@@ -325,6 +326,18 @@ struct PrototypeView: UIViewRepresentable {
                 ready = true
                 activate(UIApplication.shared.applicationState == .active)
                 pushSnapshot()
+            case "saveAchievements":
+                guard PreviewIsolation.enabled, let entries = body["earned"] as? [String: Any], entries.count <= 100 else { return }
+                let known: Set<String> = ["first-tracks", "five-runs", "ten-miles", "vertical-5000", "century-club", "everest-club", "mountain-explorer", "first-challenge", "challenge-five", "first-win", "mountain-champion"]
+                var saved = (PreviewIsolation.defaults.dictionary(forKey: "slope.achievements.v1") ?? [:]).compactMapValues { ($0 as? NSNumber)?.doubleValue }
+                var changed = false
+                for (key, value) in entries {
+                    guard known.contains(key) || key.range(of: "^season-veteran-[0-9]{4}$", options: .regularExpression) != nil,
+                          let time = (value as? NSNumber)?.doubleValue, time.isFinite, time >= 946684800000,
+                          time <= Date().timeIntervalSince1970 * 1000 + 86400000 else { continue }
+                    if saved[key].map({ time < $0 }) ?? true { saved[key] = time; changed = true }
+                }
+                if changed { PreviewIsolation.defaults.set(saved, forKey: "slope.achievements.v1"); scheduleSnapshot() }
             case "mapLibraryData":
                 guard let request = body["request"] as? Int else { return }
                 switch text {
@@ -1070,6 +1083,7 @@ private struct Snapshot: Encodable {
     let session: Day?
     let history: [Day]
     let historyStatus: String
+    let earnedAchievements: [String: Double]
     let notice: String
     let resortRequiredMessage: String?
     let marshallSetup: Bool

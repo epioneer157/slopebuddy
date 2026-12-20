@@ -84,7 +84,7 @@ function canInviteBuddies(resort,recordingResort,room) {
   return !!resort&&(!recordingResort||sameSessionResort(resort,recordingResort))&&(!room||sameSessionResort(room.resort,resort));
 }
 
-function NativeBuddies({native,active,days=[],onMap,onReplay}) {
+function NativeBuddies({native,active,days=[],onMap,onReplay,onAchievements}) {
   const [adding,setAdding]=React.useState(false);
   const [previewID,setPreviewID]=React.useState(null);
   const [sending,setSending]=React.useState(null);
@@ -199,6 +199,7 @@ function NativeBuddies({native,active,days=[],onMap,onReplay}) {
               onClick:()=>nativeCommand('leaveBuddySession',room.id)})));
       }))),
     native?.plusPreview&&h(PlusExperience.Leaderboard,{native,days,onMap,onReplay}),
+    native?.plusPreview&&h('button',{className:'achievement-launch','data-feature-tier':'plus',onClick:onAchievements},h('span',{'aria-hidden':true},'🏆'),h('b',null,'Achievements'),h(PlusExperience.Badge),icon('next')),
     previewID&&h(BuddyCardPreview,{person:sessionBuddies.find(person=>person.id===previewID)||
       (previewID===selfID||previewID==='self'?{id:selfID,name}:members.find(person=>person.id===previewID)),
       key:previewID,selfID,online:nearby,buddy,room,

@@ -1262,7 +1262,7 @@ const joinedParty=parties.find(party=>party.members.some(member=>member.id===pro
 const buddyGroup=ownParty?.members.length?ownParty:joinedParty||ownParty;
 let d=s.p,w=s.d,v;
 if(s.tab==='Simulator')v=h('div',null,h('h2',null,'Developer Tools'),h('div',{className:'panel'},h('div',{className:'line'},h('b',null,'Prototype version'),h('small',null,'v'+PROTOTYPE_VERSION)),b('↻ Refresh App',()=>refreshPrototype(false),'full'),h('p',null,h('small',null,'Reload the latest available prototype.')),b('Force Update',()=>refreshPrototype(true),'full'),h('p',null,h('small',null,'Clear Slope Buddy’s downloaded app files and reload. Ski history and preferences are retained.'))),h('div',{className:'panel'},h('h3',null,'Ski-day simulator'),h('div',{className:'controls'},...['Skiing','Chairlift','Waiting','Lunch','GPS error'].map(x=>b(x,()=>set('phase',x),s.phase===x?'active':''))),h('div',{className:'line'},'Simulation speed',opts([1,10,30,60],'rate')),b(s.auto?'Stop auto day':'Auto ski day',()=>{if(!s.active)send('start');set('auto',!s.auto)},'hot full'),h('p',null,'Elevation: '+Math.round(w.alt)+' ft · Rejected GPS: '+w.bad),h('div',{className:'controls'},b(s.open?'Force-close phone':'Reopen phone',()=>send('close'))),...s.log.map((x,i)=>h('p',{key:i},h('small',null,x)))));else if(!s.open)v=h('div',{className:'welcome'},h('h2',null,'iPhone app closed'),h('p',null,'Phone recording interrupted'),b('Reopen phone',()=>send('close'),'hot full'));else if(s.tab==='Buddies'){
-  v=nativeUI?h(NativeBuddies,{native,active:s.active,days:savedDays,onMap:()=>{try{localStorage.setItem(buddyMapVisibilityKey,'true')}catch{}setRunsHistory(false);setPlusView(null);set('tab','Runs');window.scrollTo(0,0)},onReplay:day=>{setGroupReplayId(sessionKey(day));dispatch({type:'history',session:sessionKey(day)});window.scrollTo(0,0)}}):
+  v=nativeUI?h(NativeBuddies,{native,active:s.active,days:savedDays,onAchievements:()=>{setRunsHistory(true);setPlusView('achievements');set('tab','Runs');window.scrollTo(0,0)},onMap:()=>{try{localStorage.setItem(buddyMapVisibilityKey,'true')}catch{}setRunsHistory(false);setPlusView(null);set('tab','Runs');window.scrollTo(0,0)},onReplay:day=>{setGroupReplayId(sessionKey(day));dispatch({type:'history',session:sessionKey(day)});window.scrollTo(0,0)}}):
     h(BuddiesScreen,{profileId,ownParty,joinedParty,active:s.active,invitations,buddies,
     onReply:respond,onEdit:editBuddies,onFind:()=>{set('tab','Runs');window.scrollTo(0,0)}});
 }else if(s.tab==='RunsDay'||(s.tab==='Runs'&&s.active&&!runsHistory)){
@@ -1280,7 +1280,7 @@ if(s.tab==='Simulator')v=h('div',null,h('h2',null,'Developer Tools'),h('div',{cl
   v=h('div',null,b([icon('back'),'History'],()=>{setRunsHistory(true);window.scrollTo(0,0)},'history-back'),
     h(SessionRuns,{key:day.id,day,native,active:true,buddyOnly:true}));
 }else if(s.tab==='Runs'&&plusView){
-  v=plusView==='stats'?h(PlusExperience.Stats,{days:savedDays,onClose:()=>setPlusView(null)}):h(PlusExperience.OfflineMaps,{native,onClose:()=>setPlusView(null)});
+  v=plusView==='stats'?h(PlusExperience.Stats,{days:savedDays,onClose:()=>setPlusView(null)}):plusView==='achievements'?h(PlusExperience.Achievements,{native,days:savedDays,onClose:()=>setPlusView(null)}):h(PlusExperience.OfflineMaps,{native,onClose:()=>setPlusView(null)});
 }else if(s.tab==='Runs'){
   const total=savedDays.filter(day=>day.mode!=='demo').reduce((a,x)=>({
     runs:a.runs+(x.runs?.length||0),mi:a.mi+(x.mi||0),ft:a.ft+(x.ft||0)
@@ -1289,6 +1289,7 @@ if(s.tab==='Simulator')v=h('div',null,h('h2',null,'Developer Tools'),h('div',{cl
   v=h('div',null,title('Runs'),
     h(RunMetrics,{days:days.size,...total}),
     h('div',{className:'plus-tools'},h('button',{'data-feature-tier':'plus',onClick:()=>setPlusView('stats')},icon('bars'),h('span',null,'Stats'),h(PlusExperience.Badge)),h('button',{'data-feature-tier':'plus',onClick:()=>setPlusView('offline')},icon('mountain'),h('span',null,'Offline maps'),h(PlusExperience.Badge))),
+    native?.plusPreview&&h('button',{className:'achievement-launch','data-feature-tier':'plus',onClick:()=>setPlusView('achievements')},h('span',{'aria-hidden':true},'🏆'),h('b',null,'Achievements'),h(PlusExperience.Badge),icon('next')),
     native?.marshall?.watching&&h('p',{className:'resort-location-status',role:'status'},native.marshall.status),
     h('h3',null,'Sessions'),
     h('div',{className:'history-list'},
@@ -1360,6 +1361,7 @@ return h('div',{className:(welcome?'welcome-shell':'app-shell'+(recording?' reco
     native.marshall?.pin?h('div',{className:'buddy-picker-actions'},h('button',{type:'button',onClick:()=>nativeCommand('marshallSetupAction','entrance')},'Save GPS at driveway entrance'),h('button',{type:'button',onClick:()=>nativeCommand('marshallSetupAction','house')},'Save GPS at house end')):
       h('button',{className:'hot full',type:'button',onClick:()=>nativeCommand('marshallSetupAction','pin')},'Use my current location'),
     h('button',{className:'full',type:'button',onClick:()=>nativeCommand('marshallSetupAction','cancel')},'Cancel')),
+  nativeUI&&native?.plusPreview&&h(PlusExperience.AchievementMemory,{native,days:savedDays}),
   nativeUI&&native?.plusPreview&&h(PlusExperience.CompetitionNotice,{native}),
   nativeUI&&h(BuddyInviteToast,{native,onBuddies:s.tab==='Buddies',onProfile:()=>{set('tab','Profile');window.scrollTo(0,0)}}),
   deleteDay&&h(DeleteSessionPrompt,{day:deleteDay,onClose:()=>setDeleteDay(null),onDelete:()=>{

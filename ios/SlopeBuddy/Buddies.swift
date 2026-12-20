@@ -125,6 +125,14 @@ final class BuddyService: ObservableObject {
         let time: Double
         let rows: [SessionScore]
     }
+    struct PlusCareer: Codable {
+        let wins: Int
+        let firstWinAt: Double?
+        let tenthWinAt: Double?
+        let challenges: Int
+        let firstChallengeAt: Double?
+        let fifthChallengeAt: Double?
+    }
     struct Roster: Codable {
         let pushAvailable: Bool?
         let selfID: String?
@@ -140,6 +148,7 @@ final class BuddyService: ObservableObject {
         let liveSessions: [LiveSession]?
         let statsSharing: Bool?
         let sessionStats: [SessionScore]?
+        let plusCareer: PlusCareer?
         let plusChallenge: PlusChallenge?
         let plusSeason: Int?
         let plusRivals: [SessionScore]?

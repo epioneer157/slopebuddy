@@ -1,10 +1,10 @@
-const CACHE = 'slope-plus-preview-v6';
+const CACHE = 'slope-plus-preview-v7';
 const MAP_CACHE = 'slope-resort-maps-v1';
 const RESORT_MAPS = new Set([
   'sugar-illustration.webp', 'beech-official.webp', 'beech-terrain.webp', 'hatley-terrain.webp',
 ]);
 const APP_FILES = [
-  './', './index.html', './app.js?v=0.9.3-field-test', './styles.css?v=0.9.3-field-test', './plus-experience.js?v=6',
+  './', './index.html', './app.js?v=0.9.4-achievements', './styles.css?v=0.9.4-achievements', './plus-experience.js?v=7',
   './sugar-runs.js?v=0.5.19', './resort-location.js?v=0.5.19',
   './buddies.js?v=0.5.19',
   './sugar-thumb.webp', './beech-thumb.webp', './hatley-thumb.webp',

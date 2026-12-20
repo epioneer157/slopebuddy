@@ -55,6 +55,13 @@ assert.equal((await call('status',a)).plusResults.length,1,'repeated save cannot
 await call('plus-delete-result',a,{id:stats.recording});
 assert.equal((await call('status',b)).plusRecaps[0].rows.length,1,'withdrawal removes shared result');
 await call('plus-delete-result',b,{id:'all'});
+await call('location',a,{generation,location:{...location,time:generation+2},stats:{...stats,runs:10}});
+assert.equal((await call('status',a)).plusCareer.challenges,1);
+await call('location',a,{generation,location:{...location,time:generation+3},stats:{...stats,runs:10}});
+assert.equal((await call('status',a)).plusCareer.challenges,1,'one permanent award per challenge');
+assert.equal((await call('status',c)).plusCareer.challenges,0);
+await call('plus-save-result',a,{group});
+await call('plus-save-result',b,{group});
 await call('plus-end-challenge',a,{group});
 assert.equal((await call('status',b)).plusChallenge,null);
 await call('stats-sharing',b,{group,active:false});
@@ -67,4 +74,10 @@ await call('location',a,{generation,location:{...location,time:generation+3},sta
 await call('presence',a,{generation:generation+4,active:false});
 assert.equal((await call('status',b)).sessionStats.length,0,'visibility off removes scores');
 for(const t of [a,b])await call('session-end',t,{group});
+assert.equal((await call('status',a)).plusCareer.wins,1);
+assert.equal((await call('status',b)).plusCareer.wins,1,'ties share category wins');
+assert.equal((await call('status',c)).plusCareer.wins,0);
+await call('plus-delete-result',a,{id:'all'});
+assert.equal((await call('status',a)).plusCareer.wins,1,'earned awards persist after recap withdrawal');
+assert.equal((await call('status',a)).plusCareer.challenges,1);
 console.log('Verified isolated live leaderboard: opt-in, membership, challenge roles, team entry, recap consent, archive deduplication, withdrawal, opt-out and visibility reset.');

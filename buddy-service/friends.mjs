@@ -57,6 +57,11 @@ export class SkiFriends {
       this.sql.exec("CREATE TABLE IF NOT EXISTS plus_results(id TEXT,recording TEXT,room TEXT,resort TEXT,time REAL,runs INTEGER,mi REAL,ft REAL,PRIMARY KEY(id,recording))");
       this.sql.exec("CREATE INDEX IF NOT EXISTS plus_results_room ON plus_results(room)");
       this.sql.exec("CREATE INDEX IF NOT EXISTS plus_results_time ON plus_results(time)");
+      // Private career achievements contain only an owner ID, event ID and earned time.
+      this.sql.exec("CREATE TABLE IF NOT EXISTS plus_career_awards(id TEXT,kind TEXT,event TEXT,time REAL,PRIMARY KEY(id,kind,event))");
+      this.sql.exec("CREATE TABLE IF NOT EXISTS plus_final_rooms(room TEXT PRIMARY KEY,time REAL)");
+      this.sql.exec("CREATE INDEX IF NOT EXISTS plus_career_owner ON plus_career_awards(id,kind,time)");
+
     }
     this.sql.exec("CREATE TABLE IF NOT EXISTS location_metrics(id TEXT PRIMARY KEY,time REAL,speed REAL,elevation REAL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS ski_safety(id TEXT PRIMARY KEY,host TEXT,status TEXT,incident TEXT,time REAL,found_by TEXT,found_at REAL,dismissed INTEGER DEFAULT 0)");
@@ -115,6 +120,7 @@ export class SkiFriends {
         action==="session-invite"?this.sessions.invite(id,body):
         action==="session-remove"?this.sessions.remove(id,body):
         this.sessions.end(id,body.group);
+      if(status===200&&this.plus&&action==="session-end")this.finalizePlusAwards(body.group);
       if(status===200&&mayInvite){
         const room=this.sessions.active(body.group);
         if(room)for(const recipient of pending().filter(p=>before.get(p.id)!==p.invited_at)){
@@ -222,6 +228,7 @@ export class SkiFriends {
           }
         }
       });
+      if(this.plus)this.awardPlusChallenge(host);
       if(await this.storage.getAlarm()===null)await this.storage.setAlarm(Date.now()+ttl*1000);
       return json(this.snapshot(me));
     }
@@ -321,7 +328,7 @@ export class SkiFriends {
       if(body.team==="leave"){this.sql.exec("DELETE FROM plus_entries WHERE challenge=? AND id=?",current.id,id);return 200}
       if(!this.rows("SELECT 1 FROM session_scores WHERE id=? AND host=? AND enabled=1",id,group).length)return 403;
       if(current.kind==="team"?!["A","B"].includes(body.team):body.team!=="solo")return 400;
-      this.sql.exec("INSERT OR REPLACE INTO plus_entries VALUES (?,?,?)",current.id,id,body.team);return 200;
+      this.sql.exec("INSERT OR REPLACE INTO plus_entries VALUES (?,?,?)",current.id,id,body.team);this.awardPlusChallenge(group);return 200;
     }
     if(action==="plus-save-result"){
       const score=this.rows(`SELECT s.* FROM session_scores s JOIN active_groups g ON g.id=s.id AND g.host=s.host JOIN locations l ON l.id=s.id WHERE s.id=? AND s.host=? AND s.enabled=1 AND s.time>? AND l.time>?`,id,group,now()-liveFix,now()-liveFix)[0];
@@ -334,8 +341,49 @@ export class SkiFriends {
     return 404;
   }
 
+  awardPlusChallenge(host){
+    if(!this.plus||!this.sessions.active(host))return;
+    const challenge=this.rows("SELECT * FROM plus_challenges WHERE room=? AND created>?",host,now()-86400)[0];
+    if(!challenge||!["ft","runs","mi"].includes(challenge.metric))return;
+    const rows=this.rows(`SELECT s.id,s.ft,s.mi,s.runs,e.team FROM plus_entries e JOIN session_scores s ON s.id=e.id
+      JOIN active_groups g ON g.id=s.id AND g.host=s.host JOIN locations l ON l.id=s.id
+      WHERE e.challenge=? AND s.host=? AND s.enabled=1 AND s.runs IS NOT NULL AND s.time>? AND l.time>?`,challenge.id,host,now()-liveFix,now()-liveFix).filter(r=>this.canJoin(r.id,host));
+    const sum=items=>items.reduce((total,r)=>total+r[challenge.metric],0);
+    const winners=challenge.kind==="individual"?rows.filter(r=>r[challenge.metric]>=challenge.goal):
+      challenge.kind==="group"?(sum(rows)>=challenge.goal?rows:[]):
+      ["A","B"].flatMap(team=>{const members=rows.filter(r=>r.team===team);return sum(members)>=challenge.goal?members:[]});
+    for(const r of winners)this.sql.exec("INSERT OR IGNORE INTO plus_career_awards VALUES (?,?,?,?)",r.id,"challenge",challenge.id,now());
+  }
+
+  finalizePlusAwards(room){
+    if(!this.plus||typeof room!=="string"||this.sessions.active(room))return;
+    const session=this.rows("SELECT ended,started FROM buddy_sessions WHERE id=?",room)[0];
+    if(!session)return;
+    this.storage.transactionSync(()=>{
+      if(this.rows("SELECT 1 FROM plus_final_rooms WHERE room=?",room).length)return;
+      const results=this.rows("SELECT id,SUM(runs) runs,SUM(mi) mi,SUM(ft) ft FROM plus_results WHERE room=? GROUP BY id",room);
+      if(!results.length)return;
+      const ended=session.ended??session.started+16*3600;
+      this.sql.exec("INSERT OR IGNORE INTO plus_final_rooms VALUES (?,?)",room,ended);
+      if(results.length<2)return;
+      const winners=new Set();
+      for(const key of ["runs","mi","ft"]){const best=Math.max(...results.map(r=>r[key]));if(best>0)for(const r of results.filter(r=>r[key]===best))winners.add(r.id);}
+      for(const winner of winners)this.sql.exec("INSERT OR IGNORE INTO plus_career_awards VALUES (?,?,?,?)",winner,"win",room,ended);
+    });
+  }
+
+  careerAchievements(id){
+    // Finish archived competitions after the room closes or reaches its 16-hour expiry.
+    for(const row of this.rows(`SELECT DISTINCT r.room FROM plus_results r JOIN buddy_sessions s ON s.id=r.room
+      LEFT JOIN plus_final_rooms f ON f.room=r.room WHERE r.id=? AND f.room IS NULL AND (s.ended IS NOT NULL OR s.started<=?)`,id,now()-16*3600))this.finalizePlusAwards(row.room);
+    const wins=this.rows("SELECT time FROM plus_career_awards WHERE id=? AND kind='win' ORDER BY time,event",id);
+    const challenges=this.rows("SELECT time FROM plus_career_awards WHERE id=? AND kind='challenge' ORDER BY time,event",id);
+    return {wins:wins.length,firstWinAt:wins[0]?.time??null,tenthWinAt:wins[9]?.time??null,challenges:challenges.length,firstChallengeAt:challenges[0]?.time??null,fifthChallengeAt:challenges[4]?.time??null};
+  }
+
   plusSnapshot(id,host,scores){
     if(!this.plus)return {};
+    const plusCareer=this.careerAchievements(id);
     this.sql.exec("DELETE FROM plus_results WHERE time<=?",now()-400*86400);
     this.sql.exec("DELETE FROM plus_entries WHERE challenge IN (SELECT id FROM plus_challenges WHERE created<=?)",now()-86400);
     this.sql.exec("DELETE FROM plus_challenges WHERE created<=?",now()-86400);
@@ -352,7 +400,7 @@ export class SkiFriends {
       const own=ownResults.find(r=>r.room===room);
       return {room,resort:own.resort,time:own.time,rows:this.rows(`SELECT p.id,p.name,SUM(r.runs) runs,SUM(r.mi) mi,SUM(r.ft) ft FROM plus_results r JOIN profiles p ON p.id=r.id WHERE r.room=? GROUP BY p.id,p.name ORDER BY ft DESC LIMIT 51`,room)};
     });
-    return {plusChallenge:challenge?{...challenge,entries}:null,plusSeason:year,plusRivals:rivals,plusResults:ownResults,plusRecaps:recaps};
+    return {plusCareer,plusChallenge:challenge?{...challenge,entries}:null,plusSeason:year,plusRivals:rivals,plusResults:ownResults,plusRecaps:recaps};
   }
 
   snapshot(me) {
@@ -404,6 +452,8 @@ export class SkiFriends {
     const scoreNext=this.rows("SELECT MIN(time) AS min FROM session_scores")[0].min;
     const times=[next===null?Infinity:next+ttl,scoreNext===null?Infinity:scoreNext+86400];
     if(this.plus){
+      for(const r of this.rows(`SELECT DISTINCT p.room FROM plus_results p JOIN buddy_sessions s ON s.id=p.room
+        LEFT JOIN plus_final_rooms f ON f.room=p.room WHERE f.room IS NULL AND (s.ended IS NOT NULL OR s.started<=?)`,now()-16*3600))this.finalizePlusAwards(r.room);
       this.sql.exec("DELETE FROM plus_results WHERE time<=?",now()-400*86400);
       this.sql.exec("DELETE FROM plus_entries WHERE challenge IN (SELECT id FROM plus_challenges WHERE created<=?)",now()-86400);
       this.sql.exec("DELETE FROM plus_challenges WHERE created<=?",now()-86400);
