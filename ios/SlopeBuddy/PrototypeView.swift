@@ -528,6 +528,13 @@ struct PrototypeView: UIViewRepresentable {
             case "setStatsSharing":
                 guard !recorder.isVirtualResort, activeRoom != nil, text == "no" || sharing else { return }
                 Task { await buddies.setStatsSharing(text == "yes"); refreshBuddyLocation(); scheduleSnapshot() }
+            case "plus-create-challenge", "plus-end-challenge", "plus-join-challenge", "plus-save-result", "plus-delete-result":
+                guard PreviewIsolation.enabled else { return }
+                Task {
+                    await buddies.plusAction(action, id: body["id"] as? String, metric: body["metric"] as? String,
+                                             goal: (body["goal"] as? NSNumber)?.doubleValue, kind: body["kind"] as? String, team: body["team"] as? String)
+                    scheduleSnapshot()
+                }
             case "shareReplayRoute":
                 guard PreviewIsolation.enabled, let json = body["json"] as? String, json.utf8.count <= 6_000_000,
                       let bytes = json.data(using: .utf8),

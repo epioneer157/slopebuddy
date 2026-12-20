@@ -32,3 +32,19 @@ assert.match(read('ios/SlopeBuddy/Resort.swift'),/bytes.write\(to: url, options:
 assert.match(read('plus-experience.js'),/Share my stats/);
 assert.doesNotMatch(read('plus-experience.js'),/StoreKit|paywall|subscriptionRequired/);
 console.log('Plus preview: season boundaries, real-session filtering, totals, records, replay interpolation/gaps, bundle wiring, opt-in guard and offline storage passed.');
+
+const skiers=[{id:'a',name:'Amy',runs:5,mi:5,ft:5000},{id:'b',name:'Bob',runs:5,mi:4,ft:4000},{id:'c',name:'Cam',runs:3,mi:3,ft:3000}];
+assert.deepEqual(p.rankedScores(skiers,'runs').map(r=>r.rank),[1,1,3]);
+const contest={id:'x',metric:'runs',goal:10,kind:'group',entries:[{id:'a',team:'solo'},{id:'b',team:'solo'}]};
+assert.deepEqual(p.challengeProgress(contest,skiers),[{id:'group',name:'Group progress',value:10,count:2}]);
+assert.deepEqual(p.challengeProgress({...contest,kind:'team',entries:[{id:'a',team:'A'},{id:'b',team:'B'}]},skiers).map(x=>x.value),[5,5]);
+assert.equal(p.challengeProgress(contest,[skiers[0]])[0].value,5,'stale scores do not count');
+assert.deepEqual(p.groupAwards(skiers).find(x=>x.key==='runs').names,['Amy','Bob']);
+assert.equal(p.groupAwards([skiers[0]]).length,0);
+assert.equal(p.competitionNotice(null,{room:'a',rows:skiers},'a'),null);
+assert.equal(p.competitionNotice({room:'a',rows:skiers},{room:'b',rows:skiers},'a'),null);
+assert.match(p.competitionNotice({room:'a',rows:skiers},{room:'a',rows:[skiers[0],{...skiers[1],ft:5000}]},'a'),/Bob reached/);
+assert.match(read('app.js'),/initialMode:initialGroupReplay\?'buddies':'cinematic'/);
+assert.match(read('ios/SlopeBuddy/PrototypeView.swift'),/case "plus-create-challenge"[\s\S]*?guard PreviewIsolation.enabled/);
+assert.match(read('buddy-service/friends.mjs'),/if\(!this.plus\)return fail\(404\)/);
+console.log('Competition ranking ties, challenge membership/team totals, award ties, milestone isolation and group replay wiring passed.');

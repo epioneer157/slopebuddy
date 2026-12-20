@@ -132,9 +132,9 @@ const PlusExperience=(()=>{
     if(!Number.isFinite(first)||!Number.isFinite(end)||!route.total||!route.intervals.some(i=>i.b.time>=first&&i.a.time<=end))throw Error('These ski recordings do not overlap in time.');
     return {name:value.name.slice(0,40),route};
   }
-  function Replay({segments,onPosition,onScene,onExport,onClose,example=false,expanded=false,resort='',name='You',runGroups=[],focus=null,onRunSelect,exportStatus=''}){
+  function Replay({initialMode='cinematic',segments,onPosition,onScene,onExport,onClose,example=false,expanded=false,resort='',name='You',runGroups=[],focus=null,onRunSelect,exportStatus=''}){
     const [classic,setClassic]=React.useState(false),[consent,setConsent]=React.useState(''),[more,setMore]=React.useState(false),[highlightRate,setHighlightRate]=React.useState(null);
-    const [elapsed,setElapsed]=React.useState(0),[playing,setPlaying]=React.useState(false),[rate,setRate]=React.useState(readReplayRate),[mode,setMode]=React.useState('cinematic'),[speedColor,setSpeedColor]=React.useState(true),[friends,setFriends]=React.useState([]),[notice,setNotice]=React.useState('');
+    const [elapsed,setElapsed]=React.useState(0),[playing,setPlaying]=React.useState(false),[rate,setRate]=React.useState(readReplayRate),[mode,setMode]=React.useState(initialMode),[speedColor,setSpeedColor]=React.useState(true),[friends,setFriends]=React.useState([]),[notice,setNotice]=React.useState('');
     const routeKey=segments.map(s=>[s.length,s[0]?.time,s.at(-1)?.time,s[0]?.longitude,s.at(-1)?.longitude,s[0]?.latitude,s.at(-1)?.latitude].join(':')).join('|');
     const route=React.useMemo(()=>cinematicRoute(segments),[routeKey]),pos=React.useRef(0),clock=React.useRef(null),lastScene=React.useRef(onScene);lastScene.current=onScene;
     React.useEffect(()=>{pos.current=0;setElapsed(0);setPlaying(false);setHighlightRate(null)},[routeKey,focus]);
@@ -177,14 +177,115 @@ const PlusExperience=(()=>{
       h('div',{className:'plus-replay-controls'},h('button',{className:'hot',onClick:play},icon(playing?'stop':'play'),playing?'Pause':'Play'),h('button',{onClick:restart},'Restart'),speed),
       options,buddyOptions,confirmation,status,disclaimer);
   }
-  function Leaderboard({native}){
+  const competitionMetrics={ft:{label:'Vertical',unit:'ft',goal:15000,step:5000},runs:{label:'Runs',unit:'runs',goal:15,step:5},mi:{label:'Distance',unit:'mi',goal:20,step:5}};
+  const scoreText=(row,key)=>fmt(row?.[key],key==='mi'?1:0)+' '+competitionMetrics[key].unit;
+  function rankedScores(rows,key){return (rows||[]).filter(r=>r&&typeof r.id==='string'&&Number.isFinite(r[key])&&r[key]>=0).sort((a,b)=>b[key]-a[key]||a.name.localeCompare(b.name)||a.id.localeCompare(b.id)).map((row,i,all)=>({...row,rank:i&&row[key]===all[i-1][key]?all.findIndex(r=>r[key]===row[key])+1:i+1}));}
+  function challengeProgress(challenge,rows){
+    const entries=new Map((challenge?.entries||[]).map(e=>[e.id,e.team]));
+    const ranked=rankedScores(rows,challenge?.metric||'ft').filter(r=>entries.has(r.id));
+    const sum=entries=>entries.reduce((n,r)=>n+r[challenge.metric],0);
+    if(!challenge)return [];
+    if(challenge.kind==='team')return ['A','B'].map(team=>({id:team,name:'Team '+team,value:sum(ranked.filter(r=>entries.get(r.id)===team)),count:ranked.filter(r=>entries.get(r.id)===team).length}));
+    if(challenge.kind==='group')return [{id:'group',name:'Group progress',value:sum(ranked),count:ranked.length}];
+    return ranked.map(r=>({id:r.id,name:r.name,value:r[challenge.metric],count:1}));
+  }
+  function groupAwards(rows){
+    return [['ft','King of the Mountain'],['runs','Run Machine'],['mi','Marathon Skier']].flatMap(([key,title])=>{const ranked=rankedScores(rows,key);if(ranked.length<2||!ranked[0][key])return [];return [{title,key,names:ranked.filter(r=>r.rank===1).map(r=>r.name),value:ranked[0][key]}]});
+  }
+  function competitionNotice(previous,next,self){
+    if(!previous||!next||previous.room!==next.room)return null;
+    const old=new Map(previous.rows.map(r=>[r.id,r])),mine=next.rows.find(r=>r.id===self),oldMine=old.get(self);
+    for(const r of next.rows){const p=old.get(r.id);if(!p||r.id===self)continue;
+      for(const key of ['ft','runs','mi']){const step=competitionMetrics[key].step;if(Math.floor(r[key]/step)>Math.floor(p[key]/step))return r.name+' reached '+scoreText(r,key)+' in this session.';}
+      if(mine&&oldMine&&p.ft<=oldMine.ft&&r.ft>mine.ft)return r.name+' moved ahead of you in vertical.';
+    }
+    return null;
+  }
+  function CompetitionNotice({native}){
+    const previous=React.useRef(null),[message,setMessage]=React.useState('');
+    const roster=native?.buddy?.roster,room=native?.buddy?.selectedGroup;
+    React.useEffect(()=>{
+      const current=room?{room,rows:roster?.sessionStats||[]}:null;
+      let enabled=false;try{enabled=localStorage.getItem('slope.plus.competitionAlerts')==='yes'}catch{}
+      if(!enabled)setMessage('');
+      const next=enabled?competitionNotice(previous.current,current,roster?.selfID):null;
+      previous.current=current;
+      if(next&&!native?.buddy?.roster?.safetyAlerts?.length)setMessage(next);
+    },[room,roster?.sessionStats]);
+    React.useEffect(()=>{if(!message)return;const timer=setTimeout(()=>setMessage(''),4500);return()=>clearTimeout(timer)},[message]);
+    return message&&h('div',{className:'competition-toast',role:'status'},icon('bars'),h('span',null,message),h('button',{'aria-label':'Dismiss competition notification',onClick:()=>setMessage('')},icon('close')));
+  }
+  function RankList({rows,metricKey,selfID,room,roster,onSelect}){
+    const list=rankedScores(rows,metricKey),positions=React.useRef(new Map()),nodes=React.useRef(new Map());
+    React.useLayoutEffect(()=>{const next=new Map();for(const row of list){const node=nodes.current.get(row.id);if(!node)continue;const y=node.getBoundingClientRect().top,old=positions.current.get(row.id);next.set(row.id,y);if(old!=null&&Math.abs(old-y)>2&&node.animate&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches)node.animate([{transform:'translateY('+(old-y)+'px)'},{transform:'translateY(0)'}],{duration:260,easing:'ease-out'});}positions.current=next;},[list.map(r=>r.id).join('|'),metricKey]);
+    const high=list[0]?.[metricKey]||1;
+    return list.length?h('ol',{className:'competition-ranking'},...list.map(r=>{
+      const person=room?.participants?.find(p=>p.id===r.id)||roster?.members?.find(p=>p.id===r.id);
+      return h('li',{key:r.id,ref:node=>{if(node)nodes.current.set(r.id,node);else nodes.current.delete(r.id)}},
+        h('button',{className:'competition-row'+(r.id===selfID?' is-you':''),onClick:()=>onSelect?.(r.id),disabled:!onSelect||r.id===selfID},
+          h('span',{className:'competition-rank'},r.rank),
+          typeof BuddyAvatar==='function'?h(BuddyAvatar,{name:r.name,photo:person?.avatar}):h('span',{className:'competition-initial'},r.name.slice(0,1)),
+          h('div',{className:'competition-person'},h('b',null,r.name+(r.id===selfID?' (You)':'')),h('span',{className:'competition-meter'},h('i',{style:{width:Math.min(100,r[metricKey]/high*100)+'%'}}))),
+          h('strong',null,scoreText(r,metricKey)),onSelect&&r.id!==selfID&&icon('next')));
+    })):h('p',{className:'plus-empty'},'No shared scores yet.');
+  }
+  function CompetitionAwards({rows,personal,challenge,progress}){
+    const awards=groupAwards(rows);
+    return h('div',{className:'competition-awards'},...awards.map(a=>h('div',{key:a.key},h('span',{'aria-hidden':true},'🏆'),h('b',null,a.title),h('small',null,a.names.join(' & ')+' · '+scoreText({[a.key]:a.value},a.key)))),
+      personal&&h('div',null,h('span',null,'⭐'),h('b',null,'Personal Best'),h('small',null,personal)),
+      challenge&&progress.some(p=>p.count&&p.value>=challenge.goal)&&h('div',null,h('span',null,'🤝'),h('b',null,'Challenge complete'),h('small',null,progress.filter(p=>p.count&&p.value>=challenge.goal).map(p=>p.name).join(', '))),
+      !awards.length&&!personal&&h('small',null,'Awards appear as recorded scores come in. Ties share the award.'));
+  }
+  function shareGroupRecap(recap){
+    const rows=recap.rows,totals=rows.reduce((a,r)=>({runs:a.runs+r.runs,mi:a.mi+r.mi,ft:a.ft+r.ft}),{runs:0,mi:0,ft:0});
+    const awards=groupAwards(rows),text=('SlopeBuddy · '+recap.resort+' group recap\n'+rows.length+' buddies · '+scoreText(totals,'runs')+' · '+scoreText(totals,'mi')+' · '+scoreText(totals,'ft')+' vertical\n'+rows.map(r=>r.name+': '+scoreText(r,'runs')+', '+scoreText(r,'mi')+', '+scoreText(r,'ft')).join('\n')+'\n'+awards.map(a=>a.title+': '+a.names.join(', ')).join('\n')+'\nhttps://slope-buddy.com').slice(0,1800);
+    const canvas=document.createElement('canvas');canvas.width=900;canvas.height=1120;
+    const ctx=canvas.getContext('2d');let image;
+    if(ctx){ctx.fillStyle='#093963';ctx.fillRect(0,0,900,1120);ctx.textAlign='center';
+      const print=(text,y,size,color='#ffffff')=>{ctx.fillStyle=color;ctx.font='700 '+size+'px system-ui';ctx.fillText(text,450,y,840)};
+      print('SlopeBuddy',100,56,'#ffc18b');print(recap.resort,170,44);print(rows.length+' buddies · Group recap',220,32);
+      print(fmt(totals.ft)+' ft vertical',330,70);print(scoreText(totals,'runs')+' · '+scoreText(totals,'mi'),390,38);
+      const visible=rankedScores(rows,'ft').slice(0,8);
+      visible.forEach((r,i)=>{const y=460+i*65;ctx.fillStyle=i%2?'#164e76':'#205b82';ctx.fillRect(45,y-37,810,55);print(r.name+' · '+scoreText(r,'runs')+' · '+scoreText(r,'ft'),y,30)});
+      if(rows.length>8)print('And '+(rows.length-8)+' more buddies',1010,28);print('slope-buddy.com',1080,30,'#d9eefb');image=canvas.toDataURL('image/png');
+    }
+    window.slopeNative('shareRecap',text,{image});
+  }
+  function Leaderboard({native,days=[],onMap,onReplay}){
     const buddy=native?.buddy,roster=buddy?.roster,room=roster?.liveSessions?.find(r=>r.id===buddy.selectedGroup&&r.joined);
-    const [metricKey,setMetric]=React.useState('ft'),[open,setOpen]=React.useState(false),[busy,setBusy]=React.useState(false);
-    if(!room)return null;
-    const own=roster?.statsSharing===true,rows=(roster?.sessionStats||[]).filter(x=>Number.isFinite(x[metricKey])).sort((a,b)=>b[metricKey]-a[metricKey]||a.name.localeCompare(b.name)),units={ft:' ft',mi:' mi',runs:' runs'};
-    return h('section',{className:'panel plus-leaderboard'},h('button',{className:'plus-section-button','aria-expanded':open,onClick:()=>setOpen(!open)},h('span',null,icon('bars'),'Buddy leaderboard'),icon(open?'close':'next')),
-      open&&h(React.Fragment,null,h('p',null,'Compare your recorded totals with buddies in this session. Sharing is optional and stops when location sharing stops.'),h('button',{className:own?'full':'hot full',disabled:busy||(!own&&!buddy.sharing),onClick:()=>{setBusy(true);nativeCommand('setStatsSharing',own?'no':'yes');setTimeout(()=>setBusy(false),1200)}},own?'Stop sharing my stats':'Share my stats'),!buddy.sharing&&h('small',null,'Turn on buddy location sharing to participate.'),h('div',{className:'plus-tabs',role:'group','aria-label':'Leaderboard metric'},...Object.entries({ft:'Vertical',mi:'Distance',runs:'Runs'}).map(([key,label])=>h('button',{key,'aria-pressed':metricKey===key,onClick:()=>setMetric(key)},label))),
-      rows.length?h('ol',{className:'plus-ranking'},...rows.map((r,i)=>h('li',{key:r.id},h('span',{className:'plus-rank'},i+1),h('b',null,r.name+(r.id===roster.selfID?' (You)':'')),h('strong',null,fmt(r[metricKey],metricKey==='mi'?1:0)+units[metricKey])))):h('p',{className:'plus-empty'},'No live shared stats yet.')));
+    const [metricKey,setMetric]=React.useState('ft'),[open,setOpen]=React.useState(false),[tab,setTab]=React.useState('live'),[busy,setBusy]=React.useState(false),[compare,setCompare]=React.useState(null),[kind,setKind]=React.useState('group'),[goalMetric,setGoalMetric]=React.useState('runs'),[goal,setGoal]=React.useState('15'),[confirm,setConfirm]=React.useState(null),[recapRoom,setRecapRoom]=React.useState(null);
+    const [alerts,setAlerts]=React.useState(()=>{try{return localStorage.getItem('slope.plus.competitionAlerts')==='yes'}catch{return false}});
+    const self=roster?.selfID,own=roster?.statsSharing===true,rows=roster?.sessionStats||[],mine=rows.find(r=>r.id===self),peer=rows.find(r=>r.id===compare),challenge=roster?.plusChallenge,progress=challengeProgress(challenge,rows),entry=challenge?.entries?.find(e=>e.id===self);
+    const recaps=roster?.plusRecaps||[],recap=recaps.find(r=>r.room===recapRoom)||recaps[0];
+    const targetDay=days.find(d=>!d.example&&d.endedAt&&d.runs?.length&&d.buddySession&&(room?String(d.buddySession).toLowerCase()===room.id.toLowerCase():true));
+    const personal=mine&&realDays(days).length?(()=>{const old=summarize(realDays(days));return [['ft',old.bestVertical],['runs',old.bestRuns],['mi',old.bestDistance]].filter(([k,v])=>v>0&&mine[k]>v).map(([k])=>competitionMetrics[k].label).join(' & ')})():null;
+    React.useEffect(()=>{setCompare(null);setConfirm(null)},[room?.id]);
+    const command=(action,fields={})=>{if(busy)return;setBusy(true);nativeCommand(action,'',fields);setTimeout(()=>setBusy(false),1400)};
+    const metricTabs=h('div',{className:'plus-tabs',role:'group','aria-label':'Leaderboard metric'},...Object.entries(competitionMetrics).map(([key,m])=>h('button',{key,'aria-pressed':metricKey===key,onClick:()=>setMetric(key)},m.label)));
+    const btn=(label,fn,disabled=false,hot=false)=>h('button',{className:hot?'hot full':'full',disabled:busy||disabled,onClick:fn},label);
+    const shareToggle=room&&h('div',{className:'competition-sharing'},h('label',null,h('input',{type:'checkbox',checked:own,disabled:busy||(!own&&!buddy.sharing),onChange:e=>{setBusy(true);nativeCommand('setStatsSharing',e.target.checked?'yes':'no');setTimeout(()=>setBusy(false),1400)}}),' Share my stats'),!buddy.sharing&&h('small',null,'Enable buddy location sharing at the resort to participate.'));
+    const options=[['live','Live'],['challenge','Challenges'],['season','Season'],['recap','Recaps']];
+    const dayRows=!!targetDay?.runs?.length;
+    if(!room&&!roster?.plusRivals?.length&&!recaps.length&&!targetDay&&!roster?.members?.some(m=>m.status==='accepted'))return null;
+    const currentTab=!room&&['live','challenge'].includes(tab)?'season':tab;
+    return h('section',{className:'panel plus-leaderboard competition'},h('button',{className:'plus-section-button','aria-expanded':open,onClick:()=>setOpen(!open)},h('span',null,icon('bars'),'Buddy leaderboard'),icon(open?'close':'next')),
+      open&&h(React.Fragment,null,
+        room&&h('div',{className:'competition-heading'},h('div',null,h('b',null,room.name),h('small',null,rows.length+' buddies sharing stats')),h('span',{className:'competition-live'},rows.length?'● Live':'Waiting')),
+        h('div',{className:'plus-tabs competition-tabs',role:'group','aria-label':'Buddy competition'},...options.filter(([key])=>room||['season','recap'].includes(key)).map(([key,label])=>h('button',{key,'aria-pressed':currentTab===key,onClick:()=>{setTab(key);setConfirm(null)}},label))),
+        currentTab==='live'&&h(React.Fragment,null,shareToggle,metricTabs,h(RankList,{rows,metricKey,selfID:self,room,roster,onSelect:setCompare}),
+          compare&&h('div',{className:'competition-compare'},h('div',{className:'plus-replay-top'},h('b',null,'Head to head'),h('button',{onClick:()=>setCompare(null),'aria-label':'Close comparison'},icon('close'))),mine&&peer?h('div',{className:'competition-compare-grid'},h('b',null,'You'),h('b',null,peer.name),...Object.keys(competitionMetrics).flatMap(k=>[metric(competitionMetrics[k].label,scoreText(mine,k)),metric(competitionMetrics[k].label,scoreText(peer,k))])):h('small',null,'Both buddies need to share fresh scores to compare.')),
+          h('div',{className:'competition-actions'},onMap&&btn('View buddies on map',onMap),dayRows&&btn('Replay with buddies',()=>onReplay?.(targetDay))),
+          h('h3',null,'Today’s awards'),h(CompetitionAwards,{rows,personal,challenge,progress}),
+          h('label',{className:'competition-alert-toggle'},h('input',{type:'checkbox',checked:alerts,onChange:e=>{setAlerts(e.target.checked);try{localStorage.setItem('slope.plus.competitionAlerts',e.target.checked?'yes':'no')}catch{}}}),' Milestone & ranking alerts in app'),
+          btn('Save shared results',()=>setConfirm('save'),!mine||mine.runs<1),h('small',null,'Save your latest completed-run totals for the group recap and season rankings before leaving.')),
+        currentTab==='challenge'&&h(React.Fragment,null,shareToggle,challenge?h('div',{className:'competition-challenge'},h('b',null,({group:'Group challenge',individual:'Individual challenge',team:'Team challenge'})[challenge.kind]),h('strong',null,'Goal: '+scoreText({[challenge.metric]:challenge.goal},challenge.metric)),h('small',null,'Uses today’s fresh shared scores from buddies who join.'),...progress.map(p=>h('div',{key:p.id,className:'competition-progress'},h('div',null,h('b',null,p.name),h('small',null,scoreText({[challenge.metric]:p.value},challenge.metric)+' / '+scoreText({[challenge.metric]:challenge.goal},challenge.metric))),h('span',{className:'competition-meter'},h('i',{style:{width:Math.min(100,p.value/challenge.goal*100)+'%'}})),p.count>0&&p.value>=challenge.goal&&h('small',null,'✓ Goal reached'))),
+          !entry&&own&&(challenge.kind==='team'?h('div',{className:'competition-actions'},btn('Join Team A',()=>command('plus-join-challenge',{id:challenge.id,team:'A'})),btn('Join Team B',()=>command('plus-join-challenge',{id:challenge.id,team:'B'}))):btn('Join challenge',()=>command('plus-join-challenge',{id:challenge.id,team:'solo'}),false,true)),
+          entry&&btn('Leave challenge',()=>command('plus-join-challenge',{id:challenge.id,team:'leave'})),room.mine&&btn('End challenge',()=>setConfirm('end'))):
+          room.mine?h('div',{className:'competition-challenge'},h('h3',null,'Create a challenge'),h('label',null,'Challenge type',h('select',{value:kind,onChange:e=>setKind(e.target.value)},h('option',{value:'group'},'Entire group'),h('option',{value:'individual'},'Each skier'),h('option',{value:'team'},'Two teams'))),h('label',null,'Metric',h('select',{value:goalMetric,onChange:e=>{setGoalMetric(e.target.value);setGoal(String(competitionMetrics[e.target.value].goal))}},...Object.entries(competitionMetrics).map(([k,m])=>h('option',{key:k,value:k},m.label)))),h('label',null,'Goal ('+competitionMetrics[goalMetric].unit+')',h('input',{type:'number',min:1,max:{runs:500,mi:200,ft:250000}[goalMetric],step:goalMetric==='runs'?1:.1,value:goal,onChange:e=>setGoal(e.target.value)})),btn('Start challenge',()=>command('plus-create-challenge',{kind,metric:goalMetric,goal:Number(goal)}),!Number.isFinite(Number(goal))||Number(goal)<1||Number(goal)>{runs:500,mi:200,ft:250000}[goalMetric]||(goalMetric==='runs'&&!Number.isInteger(Number(goal))),true)):h('p',null,'The session host can start a challenge for everyone.')),
+        currentTab==='season'&&h(React.Fragment,null,h('h3',null,(roster?.plusSeason?seasonLabel(roster.plusSeason)+' season':'Season')+' · Buddies'),h('small',null,'Only explicitly saved results from you and your current buddies count. Not a complete ski history.'),metricTabs,h(RankList,{rows:roster?.plusRivals,metricKey,selfID:self,roster}),...(roster?.plusResults||[]).map(r=>h('div',{className:'competition-result',key:r.recording},h('div',null,h('b',null,r.resort),h('small',null,new Date(r.time*1000).toLocaleDateString()+' · '+scoreText(r,'runs'))),h('button',{disabled:busy,onClick:()=>setConfirm({delete:r.recording})},'Remove'))),roster?.plusResults?.length>0&&btn('Remove all shared results',()=>setConfirm({delete:'all'}))),
+        currentTab==='recap'&&h(React.Fragment,null,dayRows&&btn('Replay with buddies',()=>onReplay?.(targetDay)),recap?h('div',{className:'competition-challenge'},h('label',null,'Saved group session',h('select',{value:recap.room,onChange:e=>setRecapRoom(e.target.value)},...recaps.map(r=>h('option',{key:r.room,value:r.room},r.resort+' · '+new Date(r.time*1000).toLocaleDateString())))),h('small',null,'Includes only buddies who chose to save and share their day.'),h(RankList,{rows:recap.rows,metricKey,selfID:self,roster}),h(CompetitionAwards,{rows:recap.rows}),btn('Share group recap',()=>setConfirm('share'),false,true)):h('p',null,'Save results in a live session to create a group recap.')),
+        confirm&&h('div',{className:'cinematic-consent',role:'group','aria-label':'Confirm competition action'},h('b',null,confirm==='save'?'Save and share your totals?':confirm==='share'?'Share this group recap?':confirm==='end'?'End this challenge?':confirm?.delete==='all'?'Remove all your saved results?':'Remove your saved result?'),h('small',null,confirm==='save'?'Your name and aggregate stats will be visible to group members who also save results, and your current buddies in season rankings, for up to 400 days. No GPS route is uploaded. You may remove your result.':confirm==='share'?'The recap includes names and aggregate ski statistics. Share only with the group’s permission.':confirm==='end'?'This removes the current challenge for everyone.':'This removes your contribution from stored group recaps and season totals.'),h('div',{className:'competition-actions'},btn('Cancel',()=>setConfirm(null)),btn('Confirm',()=>{if(confirm==='share')shareGroupRecap(recap);else command(confirm==='save'?'plus-save-result':confirm==='end'?'plus-end-challenge':'plus-delete-result',confirm.delete?{id:confirm.delete}:{});setConfirm(null)},false,true))),
+        buddy?.sessionStatus&&h('small',{role:'status'},buddy.sessionStatus)));
   }
   function OfflineMaps({native,onClose}){
     const [query,setQuery]=React.useState(''),[catalog,setCatalog]=React.useState(null),[saved,setSaved]=React.useState([]),[busy,setBusy]=React.useState(''),[message,setMessage]=React.useState('');
@@ -196,6 +297,6 @@ const PlusExperience=(()=>{
     const row=(item,isSaved)=>h('div',{className:'plus-offline-row',key:item.id},h('div',null,h('b',null,item.name||item.area?.[0]||item.id),isSaved&&h('small',null,'Downloaded · '+fmt(item.bytes/1048576,1)+' MB')),h('button',{disabled:!!busy,className:isSaved?'':'hot',onClick:()=>change(item,isSaved)},busy===item.id?'Working…':isSaved?'Remove':'Download'));
     return h('section',{className:'plus-screen'},h('div',{className:'plus-header'},h('button',{className:'history-back',onClick:onClose},icon('back'),'Runs'),h('h2',null,'Offline maps')),h('p',null,'Save an approved 3D resort map before your trip. GPS tracking works without cellular data; live buddy locations need a connection.'),!actual?h('div',{className:'panel'},'Map downloads are available in the native iPhone and iPad app.'):h(React.Fragment,null,h('label',{className:'plus-field'},'Find a resort',h('input',{type:'search',placeholder:'Search resort name',value:query,onChange:e=>setQuery(e.target.value)})),message&&h('p',{role:'status',className:'plus-message'},message),h('h3',null,'Downloaded maps'),h('div',{className:'panel plus-downloads'},saved.length?saved.map(x=>row(x,true)):h('p',null,'No maps downloaded yet.'),h('small',null,'Sugar Mountain and Beech Mountain 3D maps are included with the app.')),query.trim()&&h(React.Fragment,null,h('h3',null,'Available maps'),h('div',{className:'panel plus-downloads'},catalog===null?'Loading…':results.length?results.map(x=>row(x,false)):'No matching approved resorts.'))));
   }
-  return {readReplayRate,saveReplayRate,replayRateOptions,seasonOf,realDays,summarize,timeline,positionAt,cinematicRoute,sampleAt,sampleAtTime,validateRouteFile,routeFile,Stats,Replay,Leaderboard,OfflineMaps};
+  return {rankedScores,challengeProgress,groupAwards,competitionNotice,CompetitionNotice,readReplayRate,saveReplayRate,replayRateOptions,seasonOf,realDays,summarize,timeline,positionAt,cinematicRoute,sampleAt,sampleAtTime,validateRouteFile,routeFile,Stats,Replay,Leaderboard,OfflineMaps};
 })();
 if(typeof module!=='undefined')module.exports=PlusExperience;

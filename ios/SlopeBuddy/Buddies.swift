@@ -97,6 +97,33 @@ final class BuddyService: ObservableObject {
         let runs: Int
         let mi: Double
         let ft: Double
+        let recording: String
+    }
+    struct PlusEntry: Codable {
+        let id: String
+        let team: String
+    }
+    struct PlusChallenge: Codable {
+        let id: String
+        let metric: String
+        let kind: String
+        let goal: Double
+        let entries: [PlusEntry]
+    }
+    struct PlusResult: Codable {
+        let recording: String
+        let room: String
+        let resort: String
+        let time: Double
+        let runs: Int
+        let mi: Double
+        let ft: Double
+    }
+    struct PlusRecap: Codable {
+        let room: String
+        let resort: String
+        let time: Double
+        let rows: [SessionScore]
     }
     struct Roster: Codable {
         let pushAvailable: Bool?
@@ -113,6 +140,11 @@ final class BuddyService: ObservableObject {
         let liveSessions: [LiveSession]?
         let statsSharing: Bool?
         let sessionStats: [SessionScore]?
+        let plusChallenge: PlusChallenge?
+        let plusSeason: Int?
+        let plusRivals: [SessionScore]?
+        let plusResults: [PlusResult]?
+        let plusRecaps: [PlusRecap]?
     }
 
     private struct Identity: Decodable { let token: String }
@@ -145,6 +177,10 @@ final class BuddyService: ObservableObject {
         var deviceToken: String? = nil
         var silence: Bool? = nil
         var stats: ScorePayload? = nil
+        var metric: String? = nil
+        var goal: Double? = nil
+        var kind: String? = nil
+        var team: String? = nil
     }
 
     @Published private(set) var roster: Roster?
@@ -619,6 +655,25 @@ final class BuddyService: ObservableObject {
         }
     }
 
+    private var plusActionBusy = false
+    func plusAction(_ action: String, id: String?, metric: String?, goal: Double?, kind: String?, team: String?) async {
+        guard PreviewIsolation.enabled, !plusActionBusy,
+              ["plus-create-challenge", "plus-end-challenge", "plus-join-challenge", "plus-save-result", "plus-delete-result"].contains(action),
+              action == "plus-delete-result" || selectedGroup != nil else { return }
+        plusActionBusy = true
+        defer { plusActionBusy = false }
+        let group = selectedGroup
+        do {
+            let result: Roster = try await request(action, payload: Payload(id: id, group: group, metric: metric, goal: goal, kind: kind, team: team))
+            if group == selectedGroup {
+                apply(result)
+                sessionStatus = action == "plus-save-result" ? "Shared results saved." : action == "plus-delete-result" ? "Shared result removed." : ""
+            }
+        } catch {
+            sessionStatus = "Couldn’t update the competition. Check sharing and try again."
+        }
+    }
+
     func publish(_ fix: SkiFix, session: SkiSession? = nil) {
         guard hasIdentity, let selectedGroup, canShare(fix),
               fix.time.timeIntervalSince(lastPublish) >= 12 else { return }
@@ -636,7 +691,7 @@ final class BuddyService: ObservableObject {
             let completed = session.runs
             return ScorePayload(runs: completed.count,
                 mi: completed.reduce(0) { $0 + $1.distance } / 1609.344,
-                ft: completed.reduce(0) { $0 + $1.vertical } * 3.28084)
+                ft: completed.reduce(0) { $0 + $1.vertical } * 3.28084, recording: session.id.uuidString.lowercased())
         }()
         Task {
             do {

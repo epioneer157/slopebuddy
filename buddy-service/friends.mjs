@@ -39,6 +39,7 @@ export class SkiFriends {
     this.sessions=new BuddySessions(state.storage);
     this.push=new BuddyPush(state,env);
     this.pushAvailable=pushConfigured(env);
+    this.plus=env.SLOPE_PLUS_PREVIEW==="1";
     this.sql.exec("CREATE TABLE IF NOT EXISTS profiles(id TEXT PRIMARY KEY, token TEXT UNIQUE, name TEXT NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS profile_photos(id TEXT PRIMARY KEY, url TEXT NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS profile_avatars(id TEXT PRIMARY KEY, image TEXT NOT NULL)");
@@ -49,6 +50,14 @@ export class SkiFriends {
     this.sql.exec("CREATE TABLE IF NOT EXISTS ski_groups(host TEXT, guest TEXT, PRIMARY KEY(host,guest))");
     this.sql.exec("CREATE TABLE IF NOT EXISTS active_groups(id TEXT PRIMARY KEY, host TEXT)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS session_scores(id TEXT PRIMARY KEY,host TEXT,enabled INTEGER,time REAL,runs INTEGER,mi REAL,ft REAL)");
+    if(this.plus){
+      if(!this.rows("PRAGMA table_info(session_scores)").some(c=>c.name==="recording"))this.sql.exec("ALTER TABLE session_scores ADD COLUMN recording TEXT");
+      this.sql.exec("CREATE TABLE IF NOT EXISTS plus_challenges(room TEXT PRIMARY KEY,id TEXT NOT NULL,metric TEXT NOT NULL,goal REAL NOT NULL,kind TEXT NOT NULL,created REAL NOT NULL)");
+      this.sql.exec("CREATE TABLE IF NOT EXISTS plus_entries(challenge TEXT,id TEXT,team TEXT,PRIMARY KEY(challenge,id))");
+      this.sql.exec("CREATE TABLE IF NOT EXISTS plus_results(id TEXT,recording TEXT,room TEXT,resort TEXT,time REAL,runs INTEGER,mi REAL,ft REAL,PRIMARY KEY(id,recording))");
+      this.sql.exec("CREATE INDEX IF NOT EXISTS plus_results_room ON plus_results(room)");
+      this.sql.exec("CREATE INDEX IF NOT EXISTS plus_results_time ON plus_results(time)");
+    }
     this.sql.exec("CREATE TABLE IF NOT EXISTS location_metrics(id TEXT PRIMARY KEY,time REAL,speed REAL,elevation REAL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS ski_safety(id TEXT PRIMARY KEY,host TEXT,status TEXT,incident TEXT,time REAL,found_by TEXT,found_at REAL,dismissed INTEGER DEFAULT 0)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS buddy_safety_alerts(incident TEXT PRIMARY KEY, host TEXT, id TEXT, status TEXT, time REAL)");
@@ -176,12 +185,19 @@ export class SkiFriends {
       });
       return json(this.snapshot(me));
     }
+    if(action.startsWith("plus-")){
+      if(!this.plus)return fail(404);
+      const status=this.plusAction(id,action,body);
+      if(status===200){const alarm=await this.storage.getAlarm();const next=Date.now()+86400*1000;if(alarm===null||alarm>next)await this.storage.setAlarm(next)}
+      return status===200?json(this.snapshot(me)):fail(status);
+    }
     if(action==="stats-sharing"){
       const host=body.group;
       if(typeof body.active!=="boolean"||typeof host!=="string"||!this.canJoin(id,host))return fail(403);
       this.sql.exec("DELETE FROM session_scores WHERE id=?",id);
+      if(this.plus&&!body.active)this.sql.exec("DELETE FROM plus_entries WHERE id=?",id);
       if(body.active){
-        this.sql.exec("INSERT INTO session_scores VALUES (?,?,1,?,NULL,NULL,NULL)",id,host,now());
+        this.sql.exec("INSERT INTO session_scores(id,host,enabled,time,runs,mi,ft) VALUES (?,?,1,?,NULL,NULL,NULL)",id,host,now());
         if(await this.storage.getAlarm()===null)await this.storage.setAlarm(Date.now()+86400*1000);
       }
       return json(this.snapshot(me));
@@ -200,6 +216,9 @@ export class SkiFriends {
           const score=body.stats;
           if(score&&Number.isInteger(score.runs)&&metric(score.runs,0,1000)!==null&&metric(score.mi,0,500)!==null&&metric(score.ft,0,500000)!==null){
             this.sql.exec("UPDATE session_scores SET time=?,runs=?,mi=?,ft=? WHERE id=? AND host=? AND enabled=1",p.time,score.runs,score.mi,score.ft,id,host);
+            if(this.plus)
+              this.sql.exec("UPDATE session_scores SET recording=? WHERE id=? AND host=? AND enabled=1",typeof score.recording==="string"&&uuid.test(score.recording)?score.recording.toLowerCase():null,id,host);
+
           }
         }
       });
@@ -269,6 +288,73 @@ export class SkiFriends {
     return host&&this.canJoin(id,host)?host:null;
   }
 
+  plusAction(id,action,body){
+    const group=body.group;
+    if(action==="plus-delete-result"){
+      if(body.id==="all"){this.sql.exec("DELETE FROM plus_results WHERE id=?",id);return 200}
+      if(typeof body.id!=="string"||!uuid.test(body.id))return 400;
+      this.sql.exec("DELETE FROM plus_results WHERE id=? AND recording=?",id,body.id.toLowerCase());return 200;
+    }
+    if(typeof group!=="string"||!uuid.test(group))return 400;
+    const active=this.sessions.active(group);
+    if(!active||!this.canJoin(id,group))return 403;
+    const current=this.rows("SELECT * FROM plus_challenges WHERE room=?",group)[0];
+    if(action==="plus-create-challenge"){
+      if(active.owner!==id)return 403;
+      const max={runs:500,mi:200,ft:250000}[body.metric];
+      if(!["runs","mi","ft"].includes(body.metric)||!max||!Number.isFinite(body.goal)||body.goal<1||body.goal>max||
+         !["individual","group","team"].includes(body.kind))return 400;
+      if(body.metric==="runs"&&!Number.isInteger(body.goal))return 400;
+      const next=crypto.randomUUID();
+      this.storage.transactionSync(()=>{
+        if(current)this.sql.exec("DELETE FROM plus_entries WHERE challenge=?",current.id);
+        this.sql.exec("INSERT OR REPLACE INTO plus_challenges VALUES (?,?,?,?,?,?)",group,next,body.metric,body.goal,body.kind,now());
+      });return 200;
+    }
+    if(action==="plus-end-challenge"){
+      if(active.owner!==id)return 403;
+      if(current)this.storage.transactionSync(()=>{this.sql.exec("DELETE FROM plus_entries WHERE challenge=?",current.id);this.sql.exec("DELETE FROM plus_challenges WHERE room=?",group)});
+      return 200;
+    }
+    if(action==="plus-join-challenge"){
+      if(!current||current.id!==body.id||!["A","B","solo","leave"].includes(body.team))return 409;
+      if(body.team==="leave"){this.sql.exec("DELETE FROM plus_entries WHERE challenge=? AND id=?",current.id,id);return 200}
+      if(!this.rows("SELECT 1 FROM session_scores WHERE id=? AND host=? AND enabled=1",id,group).length)return 403;
+      if(current.kind==="team"?!["A","B"].includes(body.team):body.team!=="solo")return 400;
+      this.sql.exec("INSERT OR REPLACE INTO plus_entries VALUES (?,?,?)",current.id,id,body.team);return 200;
+    }
+    if(action==="plus-save-result"){
+      const score=this.rows(`SELECT s.* FROM session_scores s JOIN active_groups g ON g.id=s.id AND g.host=s.host JOIN locations l ON l.id=s.id WHERE s.id=? AND s.host=? AND s.enabled=1 AND s.time>? AND l.time>?`,id,group,now()-liveFix,now()-liveFix)[0];
+      if(!score||!score.recording||!score.runs)return 409;
+      const existing=this.rows("SELECT room FROM plus_results WHERE id=? AND recording=?",id,score.recording)[0];
+      if(existing&&existing.room!==group)return 409;
+      this.sql.exec(`INSERT INTO plus_results VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(id,recording) DO UPDATE SET time=excluded.time,runs=excluded.runs,mi=excluded.mi,ft=excluded.ft`,id,score.recording,group,active.name,score.time,score.runs,score.mi,score.ft);
+      return 200;
+    }
+    return 404;
+  }
+
+  plusSnapshot(id,host,scores){
+    if(!this.plus)return {};
+    this.sql.exec("DELETE FROM plus_results WHERE time<=?",now()-400*86400);
+    this.sql.exec("DELETE FROM plus_entries WHERE challenge IN (SELECT id FROM plus_challenges WHERE created<=?)",now()-86400);
+    this.sql.exec("DELETE FROM plus_challenges WHERE created<=?",now()-86400);
+    const challenge=host&&this.canJoin(id,host)?this.rows("SELECT id,metric,goal,kind FROM plus_challenges WHERE room=?",host)[0]:null;
+    const entries=challenge?this.rows("SELECT id,team FROM plus_entries WHERE challenge=?",challenge.id).filter(e=>this.canJoin(e.id,host)):[];
+    // Archived sharing is explicitly consented to per recording; current friends only for season totals.
+    const date=new Date(),parts=new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",year:"numeric",month:"numeric"}).formatToParts(date);
+    const year=Number(parts.find(p=>p.type==="year").value)-(Number(parts.find(p=>p.type==="month").value)<7?1:0);
+    const seasonStart=Date.UTC(year,6,1,4)/1000;
+    const rivals=this.rows(`SELECT p.id,p.name,SUM(r.runs) runs,SUM(r.mi) mi,SUM(r.ft) ft FROM plus_results r JOIN profiles p ON p.id=r.id WHERE r.time>=? AND (r.id=? OR EXISTS(SELECT 1 FROM friends f WHERE (f.a=? AND f.b=r.id) OR (f.b=? AND f.a=r.id))) GROUP BY p.id,p.name ORDER BY ft DESC LIMIT 51`,seasonStart,id,id,id);
+    const ownResults=this.rows("SELECT recording,room,resort,time,runs,mi,ft FROM plus_results WHERE id=? ORDER BY time DESC LIMIT 30",id);
+    const rooms=[...new Set(ownResults.map(r=>r.room))].slice(0,12);
+    const recaps=rooms.map(room=>{
+      const own=ownResults.find(r=>r.room===room);
+      return {room,resort:own.resort,time:own.time,rows:this.rows(`SELECT p.id,p.name,SUM(r.runs) runs,SUM(r.mi) mi,SUM(r.ft) ft FROM plus_results r JOIN profiles p ON p.id=r.id WHERE r.room=? GROUP BY p.id,p.name ORDER BY ft DESC LIMIT 51`,room)};
+    });
+    return {plusChallenge:challenge?{...challenge,entries}:null,plusSeason:year,plusRivals:rivals,plusResults:ownResults,plusRecaps:recaps};
+  }
+
   snapshot(me) {
     const id=me.id;
     const list=this.rows(`SELECT profiles.id,profiles.name,profile_photos.url AS facebookPhoto,profile_avatars.image AS avatar
@@ -302,7 +388,7 @@ export class SkiFriends {
       JOIN profiles p ON p.id=s.id JOIN active_groups g ON g.id=s.id AND g.host=s.host
       JOIN locations l ON l.id=s.id WHERE s.host=? AND s.enabled=1 AND s.runs IS NOT NULL AND s.time>? AND l.time>?`,host,now()-liveFix,now()-liveFix)
       .filter(row=>this.canJoin(row.id,host)):[];
-    return {statsSharing,sessionStats,pushAvailable:this.pushAvailable,selfID:id,nearby:this.sessions.nearby(id),name:me.name,facebookPhoto:this.rows("SELECT url FROM profile_photos WHERE id=?",id)[0]?.url,groups,skiers,liveSessions,safetyAlerts,safety:host&&own?this.rows("SELECT status FROM ski_safety WHERE id=? AND host=?",id,host)[0]?.status||"ok":"ok",receipt,members:[
+    return {...this.plusSnapshot(id,host,sessionStats),statsSharing,sessionStats,pushAvailable:this.pushAvailable,selfID:id,nearby:this.sessions.nearby(id),name:me.name,facebookPhoto:this.rows("SELECT url FROM profile_photos WHERE id=?",id)[0]?.url,groups,skiers,liveSessions,safetyAlerts,safety:host&&own?this.rows("SELECT status FROM ski_safety WHERE id=? AND host=?",id,host)[0]?.status||"ok":"ok",receipt,members:[
       ...list.map(({id,name,facebookPhoto,avatar})=>({id,name,facebookPhoto,avatar,status:"accepted",location:null})),
       ...this.rows("SELECT id,name,'invited' AS status FROM invites WHERE sender=? AND expires>?",id,now())
     ]};
@@ -317,6 +403,14 @@ export class SkiFriends {
     const next=this.rows("SELECT MIN(time) AS min FROM locations")[0].min;
     const scoreNext=this.rows("SELECT MIN(time) AS min FROM session_scores")[0].min;
     const times=[next===null?Infinity:next+ttl,scoreNext===null?Infinity:scoreNext+86400];
+    if(this.plus){
+      this.sql.exec("DELETE FROM plus_results WHERE time<=?",now()-400*86400);
+      this.sql.exec("DELETE FROM plus_entries WHERE challenge IN (SELECT id FROM plus_challenges WHERE created<=?)",now()-86400);
+      this.sql.exec("DELETE FROM plus_challenges WHERE created<=?",now()-86400);
+      const savedNext=this.rows("SELECT MIN(time) AS min FROM plus_results")[0].min;
+      const challengeNext=this.rows("SELECT MIN(created) AS min FROM plus_challenges")[0].min;
+      times.push(savedNext===null?Infinity:savedNext+400*86400,challengeNext===null?Infinity:challengeNext+86400);
+    }
     const soon=Math.min(...times);
     if(Number.isFinite(soon))await this.storage.setAlarm(Math.max(Date.now()+1000,soon*1000));
   }
