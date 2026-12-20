@@ -41,3 +41,6 @@ Backend additions are guarded by SLOPE_PLUS_PREVIEW and native commands by Previ
 
 ## QR invitation handoff
 The preview QR is a single-use invite valid for 10 minutes. A query fallback preserves the code when the iOS Camera/Universal Link handoff drops the URL fragment, and the landing page strips the query from browser history before its native scheme fallback. Both SwiftUI URL and browsing activity callbacks are handled and duplicate delivery is suppressed. Successful acceptance goes directly to Buddies with feedback; failures offer a retry. Shared text links remain fragment-only. Production domain/backend remain unchanged. Verify with two devices on the same preview build (cold and warm launch), not with one's own QR code.
+
+## Field-test labeling
+The app-wide beta banner is removed. The small PLUS badge identifies replay (including Classic and full-screen modes), advanced statistics/personal bests/recap, offline downloads, and the buddy competition hub. Core ski recording, history, normal maps, buddy connections/location sharing and safety remain unmarked (free). Profile explains that all labeled features are unlocked for field testing. These are display-only tier markers, not subscription or entitlement enforcement.

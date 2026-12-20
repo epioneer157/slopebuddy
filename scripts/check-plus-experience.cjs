@@ -48,3 +48,17 @@ assert.match(read('app.js'),/initialMode:initialGroupReplay\?'buddies':'cinemati
 assert.match(read('ios/SlopeBuddy/PrototypeView.swift'),/case "plus-create-challenge"[\s\S]*?guard PreviewIsolation.enabled/);
 assert.match(read('buddy-service/friends.mjs'),/if\(!this.plus\)return fail\(404\)/);
 console.log('Competition ranking ties, challenge membership/team totals, award ties, milestone isolation and group replay wiring passed.');
+
+// Premium labels are informational only: core map and live buddy features remain unchanged.
+const appSource=read('app.js'),plusSource=read('plus-experience.js'),nativeSource=read('ios/WebBridge/native.js');
+assert.doesNotMatch(appSource,/PLUS BETA|plus-preview-banner/);
+assert.match(appSource,/replay-launch','data-feature-tier':'plus'[\s\S]*?Watch replay',h\(PlusExperience.Badge\)/);
+assert.match(appSource,/setPlusView\('stats'\)[\s\S]*?h\(PlusExperience.Badge\)/);
+assert.match(appSource,/setPlusView\('offline'\)[\s\S]*?h\(PlusExperience.Badge\)/);
+assert.match(plusSource,/Your ski stats',h\(Badge\)/);
+assert.match(plusSource,/Offline maps',h\(Badge\)/);
+assert.match(plusSource,/Buddy leaderboard',h\(Badge\)/);
+assert.match(plusSource,/Cinematic replay',h\(Badge\)/);
+assert.match(nativeSource,/Everything is unlocked for testing/);
+assert.match(appSource,/replayOpen&&expanded&&h\('div',\{className:'replay-tier-label'\}/);
+console.log('Plus feature badges identify the premium surfaces without access restrictions or a global beta banner.');

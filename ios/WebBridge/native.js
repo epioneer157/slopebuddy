@@ -565,6 +565,7 @@ function NativeProfile({native}) {
     setPhotoSources(false);
   }
   return h('div',null,title('Profile'),
+    native?.plusPreview&&h('p',{className:'plus-test-legend'},h(PlusExperience.Badge),' Premium features are marked PLUS. Everything is unlocked for testing.'),
     h('form',{className:'panel preferences native-profile-card',onSubmit:save},
       h('div',{className:'profile-avatar-editor'},
         h(BuddyAvatar,{name:name||' ',photo:profile.photo||profile.facebookPhoto}),

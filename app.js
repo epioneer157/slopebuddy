@@ -788,13 +788,14 @@ function SugarPanorama({initialGroupReplay=false,replayEnabled=false,replayExamp
     h('button',{type:'button',ref:opener,className:'panorama-expand',
       'aria-label':expanded?'Close full-screen map':'Expand map','aria-expanded':expanded,
       onClick:expanded?collapse:()=>setExpanded(true)},icon(expanded?'close':'expand')),
+    replayOpen&&expanded&&h('div',{className:'replay-tier-label'},h(PlusExperience.Badge)),
     replayOpen&&h('div',{className:'replay-zoom-controls',role:'group','aria-label':'Replay zoom'},
       h('button',{type:'button','aria-label':'Zoom in',onClick:()=>replayZoom(1.25)},'+'),
       h('button',{type:'button','aria-label':'Zoom out',onClick:()=>replayZoom(1/1.25)},'−')),
     terrain?h('small',{className:'panorama-credit'},h('a',{href:'https://registry.opendata.aws/terrain-tiles/'},'Elevation · Mapzen Terrain Tiles'),' · ',h('a',{href:'https://www.openstreetmap.org/copyright'},'© OpenStreetMap contributors')):h('small',{className:'panorama-credit'},
       h('a',{href:'https://www.openstreetmap.org/copyright'},'© OpenStreetMap contributors'),' · ',
       h('a',{href:'https://www.usgs.gov/3d-elevation-program'},'USGS 3DEP'))),
-    replayEnabled&&!replayOpen&&!expanded&&h('button',{ref:replayEntry,className:'hot full replay-launch',onClick:openReplay},icon('play'),'Watch replay'),
+    replayEnabled&&!replayOpen&&!expanded&&h('button',{ref:replayEntry,className:'hot full replay-launch','data-feature-tier':'plus',onClick:openReplay},icon('play'),'Watch replay',h(PlusExperience.Badge)),
     replayOpen&&h(PlusExperience.Replay,{key:sourceId,initialMode:initialGroupReplay?'buddies':'cinematic',onClose:closeReplay,segments:focusedSegments?focusedSegments.map(i=>segments[i]).filter(Boolean):segments,onPosition:sendReplay,onScene:sendScene,onExport:exportVideo,exportStatus,example:replayExample,expanded,resort:replayResort,name:ownName,runGroups:replayRuns,focus:replayFocus,onRunSelect:onReplayRun}));
 }
 
@@ -1287,7 +1288,7 @@ if(s.tab==='Simulator')v=h('div',null,h('h2',null,'Developer Tools'),h('div',{cl
   const days=new Set(savedDays.filter(day=>day.mode!=='demo'&&day.endedAt).map(day=>toSkiDate(day.endedAt)));
   v=h('div',null,title('Runs'),
     h(RunMetrics,{days:days.size,...total}),
-    h('div',{className:'plus-tools'},h('button',{onClick:()=>setPlusView('stats')},icon('bars'),'Stats'),h('button',{onClick:()=>setPlusView('offline')},icon('mountain'),'Offline maps')),
+    h('div',{className:'plus-tools'},h('button',{'data-feature-tier':'plus',onClick:()=>setPlusView('stats')},icon('bars'),h('span',null,'Stats'),h(PlusExperience.Badge)),h('button',{'data-feature-tier':'plus',onClick:()=>setPlusView('offline')},icon('mountain'),h('span',null,'Offline maps'),h(PlusExperience.Badge))),
     native?.marshall?.watching&&h('p',{className:'resort-location-status',role:'status'},native.marshall.status),
     h('h3',null,'Sessions'),
     h('div',{className:'history-list'},
@@ -1343,7 +1344,6 @@ const currentTab=s.tab==='RunsDay'?'Runs':s.tab;
 const tabs=[['Session','session'],['Runs','route'],['Buddies','buddies'],['Profile','user']];
 return h('div',{className:(welcome?'welcome-shell':'app-shell'+(recording?' recording-shell':''))+(nativeUI?' native-shell':'')},
   !welcome&&h('header',{className:'app-header'},brand()),
-  native?.plusPreview&&h('div',{className:'plus-preview-banner',role:'status'},'PLUS BETA · Isolated test data'),
   window.SlopeInternal?.Banner&&h(window.SlopeInternal.Banner,{native}),
   h('main',{className:recording?'dark':''},v),
   h(AppFeedback,{profile:native?.profile?.status,profileRevision:native?.profile?.revision,history:native?.historyStatus,historyCount:s.history.length,
