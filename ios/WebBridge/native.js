@@ -210,7 +210,7 @@ function NativeBuddies({native,active,days=[],onMap,onReplay,onAchievements}) {
               onClick:()=>nativeCommand('leaveBuddySession',room.id)})));
       }))),
     native?.plusPreview&&h(PlusExperience.Leaderboard,{native,days,onMap,onReplay}),
-    native?.plusPreview&&h('button',{className:'achievement-launch','data-feature-tier':'plus',onClick:onAchievements},h('span',{'aria-hidden':true},'🏆'),h('b',null,'Achievements'),h(PlusExperience.Badge),icon('next')),
+    native?.plusPreview&&h('button',{className:'achievement-launch','data-feature-tier':'plus',onClick:onAchievements},h('span',{className:'achievement-launch-art','aria-hidden':true}),h('b',null,'Achievements'),h(PlusExperience.Badge),icon('next')),
     previewID&&h(BuddyCardPreview,{person:sessionBuddies.find(person=>person.id===previewID)||
       (previewID===selfID||previewID==='self'?{id:selfID,name}:members.find(person=>person.id===previewID)),
       key:previewID,selfID,online:nearby,buddy,room,

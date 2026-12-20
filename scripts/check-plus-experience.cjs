@@ -102,3 +102,16 @@ assert.match(read('styles.css'),/\.speed-reading\.zero-speed strong/);
 assert.match(read('ios/SlopeBuddy/SkiSession.swift'),/elapsed <= 10, a.speed >= 1, b.speed >= 1/);
 for(const [id,card] of Object.entries(newCollection))if(!id.startsWith('season-veteran-'))assert(read('ios/SlopeBuddy/PrototypeView.swift').includes('"'+id+'"'),'native persistence supports '+id);
 console.log('36 badges: personal and social thresholds, distinct buddies, moving time, legacy unknowns, and native persistence allowlist passed.');
+
+const artwork=Object.values(newCollection).map(c=>p.achievementArt(c));
+assert.equal(artwork.length,36);
+assert.equal(new Set(artwork.map(c=>c.tile)).size,12,'all twelve themed sticker illustrations are used');
+assert(artwork.every(c=>Number.isInteger(c.tile)&&c.tile>=0&&c.tile<12));
+assert.equal(p.achievementArt(newCollection['vertical-100000']).tier,'100K');
+assert.equal(p.achievementArt(newCollection['runs-50']).tier,'50');
+assert.equal(p.achievementArt(newCollection['first-tracks']).tile,0);
+assert.match(read('styles.css'),/achievement-badges\.webp/);
+assert.match(read('ios/generate-project.sh'),/achievement-badges\.webp/);
+assert.match(read('sw.js'),/achievement-badges\.webp/);
+assert(fs.existsSync('achievement-badges.webp'),'bundled illustrated badge sprite');
+console.log('36 milestone cards and 12 themed cartoon sticker illustrations: asset, tier labels, offline and native bundle checks passed.');

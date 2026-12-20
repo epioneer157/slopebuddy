@@ -1290,7 +1290,7 @@ if(s.tab==='Simulator')v=h('div',null,h('h2',null,'Developer Tools'),h('div',{cl
   v=h('div',null,title('Runs'),
     h(RunMetrics,{days:days.size,...total}),
     h('div',{className:'plus-tools'},h('button',{'data-feature-tier':'plus',onClick:()=>setPlusView('stats')},icon('bars'),h('span',null,'Stats'),h(PlusExperience.Badge)),h('button',{'data-feature-tier':'plus',onClick:()=>setPlusView('offline')},icon('mountain'),h('span',null,'Offline maps'),h(PlusExperience.Badge))),
-    native?.plusPreview&&h('button',{className:'achievement-launch','data-feature-tier':'plus',onClick:()=>setPlusView('achievements')},h('span',{'aria-hidden':true},'🏆'),h('b',null,'Achievements'),h(PlusExperience.Badge),icon('next')),
+    native?.plusPreview&&h('button',{className:'achievement-launch','data-feature-tier':'plus',onClick:()=>setPlusView('achievements')},h('span',{className:'achievement-launch-art','aria-hidden':true}),h('b',null,'Achievements'),h(PlusExperience.Badge),icon('next')),
     native?.marshall?.watching&&h('p',{className:'resort-location-status',role:'status'},native.marshall.status),
     h('h3',null,'Sessions'),
     h('div',{className:'history-list'},
