@@ -332,7 +332,9 @@ struct PrototypeView: UIViewRepresentable {
                         sendMapData(request, nil); return
                     }
                     Task { @MainActor [weak self] in
-                        let ok = text == "offlineSave" ? await Resort.saveOfflineMap(id: id, revision: revision) : Resort.removeOfflineMap(id: id, revision: revision)
+                        let ok: Bool
+                        if text == "offlineSave" { ok = await Resort.saveOfflineMap(id: id, revision: revision) }
+                        else { ok = Resort.removeOfflineMap(id: id, revision: revision) }
                         self?.sendMapData(request, try? JSONSerialization.data(withJSONObject: ["ok": ok]))
                     }
                 case "package":
