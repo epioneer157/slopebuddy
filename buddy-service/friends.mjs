@@ -142,6 +142,7 @@ export class SkiFriends {
       this.sql.exec("DELETE FROM invites WHERE sender=? AND expires<?",id,now());
       if(this.rows("SELECT COUNT(*) AS total FROM invites WHERE sender=?",id)[0].total>=25)return fail(409);
       this.sql.exec("INSERT INTO invites VALUES (?,?,?,?,?)",inviteID,codeHash,id,name,now()+(this.plus&&body.direct===true?600:14*86400));
+      if(this.plus)this.sql.exec("INSERT OR IGNORE INTO plus_career_awards VALUES (?,?,?,?)",id,"invite",inviteID,now());
       return json({code,id:inviteID},201);
     }
     if(action==="preview"||action==="accept"){
@@ -150,7 +151,7 @@ export class SkiFriends {
       const profile=changesProfile?profileOf(body):null;
       if(changesProfile&&!profile)return fail(400);
       const codeHash=await hash(body.code);
-      return this.storage.transactionSync(()=>{
+      const accepted=this.storage.transactionSync(()=>{
         const invite=this.rows("SELECT invites.id,sender,profiles.name AS inviter FROM invites JOIN profiles ON profiles.id=sender WHERE invites.token=? AND expires>?",codeHash,now())[0];
         if(!invite||invite.sender===id)return fail(404);
         if(action==="preview")return json({inviter:invite.inviter,
@@ -158,11 +159,18 @@ export class SkiFriends {
           inviterFacebookPhoto:this.rows("SELECT url FROM profile_photos WHERE id=?",invite.sender)[0]?.url||null});
         const pair=[invite.sender,id].sort();
         if(profile)this.updateProfile(id,profile);
+        const alreadyFriends=this.sessions.areFriends(id,invite.sender);
         this.sql.exec("INSERT OR IGNORE INTO friends VALUES (?,?)",...pair);
+        if(this.plus&&!alreadyFriends){
+          const at=now();
+          for(const [owner,kind,peer] of [[invite.sender,"outgoing",id],[id,"incoming",invite.sender],[invite.sender,"connection",id],[id,"connection",invite.sender]])
+            this.sql.exec("INSERT OR IGNORE INTO plus_career_awards VALUES (?,?,?,?)",owner,kind,peer,at);
+        }
         this.sql.exec("INSERT OR IGNORE INTO ski_groups VALUES (?,?)",invite.sender,id);
         this.sql.exec("DELETE FROM invites WHERE id=?",invite.id);
-        return json(this.snapshot(profile?{id,name:profile.name}:me));
+        return profile?{id,name:profile.name}:me;
       });
+      return accepted instanceof Response?accepted:json(this.snapshot(accepted));
     }
     if(action==="remove"){
       if(typeof body.id!=="string"||!uuid.test(body.id))return fail(400);
@@ -378,7 +386,13 @@ export class SkiFriends {
       LEFT JOIN plus_final_rooms f ON f.room=r.room WHERE r.id=? AND f.room IS NULL AND (s.ended IS NOT NULL OR s.started<=?)`,id,now()-16*3600))this.finalizePlusAwards(row.room);
     const wins=this.rows("SELECT time FROM plus_career_awards WHERE id=? AND kind='win' ORDER BY time,event",id);
     const challenges=this.rows("SELECT time FROM plus_career_awards WHERE id=? AND kind='challenge' ORDER BY time,event",id);
-    return {wins:wins.length,firstWinAt:wins[0]?.time??null,tenthWinAt:wins[9]?.time??null,challenges:challenges.length,firstChallengeAt:challenges[0]?.time??null,fifthChallengeAt:challenges[4]?.time??null};
+    const social=kind=>this.rows("SELECT event,time FROM plus_career_awards WHERE id=? AND kind=? ORDER BY time,event",id,kind);
+    const invitations=social("invite"),outgoing=social("outgoing"),incoming=social("incoming"),connections=social("connection");
+    const socialEarned={};
+    for(const [key,rows,goal] of [["first-invite",invitations,1],["invite-accepted",outgoing,1],["accepted-invite",incoming,1],["five-buddies",connections,5],["ten-buddies",connections,10]])
+      if(rows.length>=goal)socialEarned[key]=rows[goal-1].time;
+    return {invitations:invitations.length,outgoingAccepted:outgoing.length,incomingAccepted:incoming.length,connections:connections.length,socialEarned,
+      recentConnections:connections.filter(r=>r.time>=now()-7*86400).map(r=>({id:r.event,time:r.time})),wins:wins.length,firstWinAt:wins[0]?.time??null,tenthWinAt:wins[9]?.time??null,challenges:challenges.length,firstChallengeAt:challenges[0]?.time??null,fifthChallengeAt:challenges[4]?.time??null};
   }
 
   plusSnapshot(id,host,scores){

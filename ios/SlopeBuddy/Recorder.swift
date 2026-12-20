@@ -307,6 +307,11 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
         save()
     }
 
+    func observeBuddies(skiing: Set<String>?, new: Set<String>) {
+        guard PreviewIsolation.enabled, !isVirtualResort, session?.resort?.key != "marshall-hill", session != nil else { return }
+        if session?.observeBuddies(skiing: skiing, new: new) == true { save() }
+    }
+
     func canShareLocation(_ fix: SkiFix, resortID: String) -> Bool {
         guard !isVirtualResort else { return false }
         let match = [session?.resort, resort, marshallPin].compactMap { $0 }

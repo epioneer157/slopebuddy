@@ -156,6 +156,21 @@ struct PrototypeView: UIViewRepresentable {
             }
         }
 
+        private func observeSessionBuddies(_ roster: BuddyService.Roster?) {
+            guard PreviewIsolation.enabled, let session = recorder.session, let roster,
+                  let career = roster.plusCareer, let connections = career.recentConnections else { return }
+            let started = session.startedAt.timeIntervalSince1970
+            let new = Set(connections.filter { $0.time >= started && $0.time <= Date.now.timeIntervalSince1970 }.map(\.id))
+            var skiing: Set<String>? = nil
+            if sharing, !recorder.paused, let fix = recorder.location, eligibleBuddyFix(fix),
+               Date.now.timeIntervalSince(fix.time) <= 90, let room = activeRoom,
+               let group = roster.liveSessions?.first(where: { $0.id.lowercased() == room.uuidString.lowercased() && $0.joined }) {
+                let present = Set(group.participants?.filter { $0.joined }.map(\.id) ?? [])
+                skiing = Set(roster.skiers.filter { $0.id != roster.selfID && present.contains($0.id) && !$0.isStale }.map(\.id))
+            }
+            recorder.observeBuddies(skiing: skiing, new: new)
+        }
+
         init(recorder: Recorder) {
             self.recorder = recorder
             super.init()
@@ -191,8 +206,11 @@ struct PrototypeView: UIViewRepresentable {
                 if let fix { self.refreshBuddyLocation(fix) }
                 else if self.sharing { self.buddies.stopSharing() }
             }.store(in: &subscriptions)
-            buddies.$roster.sink { [weak self] _ in
-                Task { @MainActor in self?.restoreLiveSharing() }
+            buddies.$roster.sink { [weak self] roster in
+                Task { @MainActor in
+                    self?.restoreLiveSharing()
+                    self?.observeSessionBuddies(roster)
+                }
             }.store(in: &subscriptions)
             recorder.$resort.removeDuplicates().sink { [weak self] resort in
                 Task { await self?.maps.load(resort) }
@@ -328,7 +346,7 @@ struct PrototypeView: UIViewRepresentable {
                 pushSnapshot()
             case "saveAchievements":
                 guard PreviewIsolation.enabled, let entries = body["earned"] as? [String: Any], entries.count <= 100 else { return }
-                let known: Set<String> = ["first-tracks", "five-runs", "ten-miles", "vertical-5000", "century-club", "everest-club", "mountain-explorer", "first-challenge", "challenge-five", "first-win", "mountain-champion"]
+                let known: Set<String> = ["first-tracks", "five-runs", "ten-miles", "vertical-5000", "century-club", "everest-club", "mountain-explorer", "first-challenge", "challenge-five", "first-win", "mountain-champion", "runs-25", "runs-50", "runs-250", "runs-500", "miles-25", "miles-100", "vertical-10000", "vertical-50000", "vertical-100000", "vertical-250000", "days-5", "resorts-3", "ski-hour", "ski-hours-10", "first-ski-buddy", "ski-buddies-5", "ski-buddies-10", "buddy-days-5", "group-three", "first-invite", "invite-accepted", "accepted-invite", "five-buddies", "ten-buddies"]
                 var saved = (PreviewIsolation.defaults.dictionary(forKey: "slope.achievements.v1") ?? [:]).compactMapValues { ($0 as? NSNumber)?.doubleValue }
                 var changed = false
                 for (key, value) in entries {
@@ -492,7 +510,7 @@ struct PrototypeView: UIViewRepresentable {
                 shareInvitation(Self.appStoreURL, message: "Download SlopeBuddy")
             case "marshallImportModel": importMarshallModel()
             case "marshallViewModel": viewMarshallModel()
-            case "end": recorder.end()
+            case "end": observeSessionBuddies(buddies.roster); recorder.end()
             case "pause":
                 recorder.setPaused(text == "yes")
                 refreshBuddyLocation()
@@ -1206,6 +1224,9 @@ private struct Day: Encodable {
     let track: [[Point]]?
     let movementMode: Bool
     let buddySession: UUID?
+    let skiingSeconds: Double
+    let skiBuddyIDs: [String]?
+    let newBuddyIDs: [String]?
     let mi: Double
     let ft: Double
     let top: Double
@@ -1226,6 +1247,9 @@ private struct Day: Encodable {
         track = session.movement.map { Run($0).segments }
         movementMode = session.resort?.key == "marshall-hill"
         buddySession = session.buddySession
+        skiingSeconds = session.movement == nil ? session.movingSkiDuration : 0
+        skiBuddyIDs = session.skiBuddyIDs.map { Array($0).sorted() }
+        newBuddyIDs = session.buddyMetricsObserved == true ? Array(session.newBuddyIDs ?? []).sorted() : nil
         mi = session.distance / 1609.344
         ft = session.vertical * 3.28084
         top = session.bestSpeed * 2.23694

@@ -471,3 +471,9 @@ html:has(.buddy-picker[open]) { overflow: hidden; }
 .achievement-card small{font-size:11px;margin-top:7px;color:#365c77}.achievement-card .achievement-earned{color:#885516;font-weight:700}
 .achievement-note,.achievement-empty{font-size:12px;color:#47657b;line-height:1.5;margin:16px 0}
 @media(min-width:650px){.achievement-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+
+.speed-reading.zero-speed strong { font-size:clamp(45px,15.75vw,72px); }
+.session-extra { margin:12px 0; }
+.session-extra summary { cursor:pointer; font-weight:700; padding:8px 0; color:#17456a; }
+.session-extra .plus-metric-grid { margin-top:8px; }
+.session-extra p { font-size:12px; color:#47657b; }

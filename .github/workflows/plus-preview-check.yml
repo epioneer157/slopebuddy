@@ -1,7 +1,7 @@
 name: Plus preview checks (no upload)
 on:
   push:
-    branches: [feature/plus-experience]
+    branches: [feature/plus-experience, feature/plus-achievements-expansion]
   workflow_dispatch:
 permissions:
   contents: read

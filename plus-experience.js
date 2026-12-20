@@ -14,8 +14,8 @@ const PlusExperience=(()=>{
   }
   // Career badges never reset; a season badge has its own immutable season key.
   function achievementCollection(days,career={},earned={},now=Date.now()){
-    const dates=new Set(),resorts=new Set(),seasons=new Map(),unlocked={};
-    const totals={days:0,runs:0,mi:0,ft:0,resorts:0};
+    const dates=new Set(),resorts=new Set(),seasons=new Map(),unlocked={},buddyIDs=new Set(),buddyDays=new Set();
+    const totals={days:0,runs:0,mi:0,ft:0,resorts:0,skiHours:0,skiBuddies:0,buddyDays:0,groupSize:0};
     const defs=[
       ['first-tracks','First Tracks','Record your first ski day.','⛷️','days',1],
       ['five-runs','Five Down','Complete five downhill runs.','🎿','runs',5],
@@ -23,7 +23,26 @@ const PlusExperience=(()=>{
       ['vertical-5000','Vertical Venture','Ski 5,000 feet of vertical in total.','🏔️','ft',5000],
       ['century-club','Century Club','Complete 100 lifetime runs.','💯','runs',100],
       ['everest-club','Everest Club','Ski 29,032 feet of cumulative vertical.','⛰️','ft',29032],
-      ['mountain-explorer','Mountain Explorer','Ski at ten different resorts.','🧭','resorts',10]
+      ['mountain-explorer','Mountain Explorer','Ski at ten different resorts.','🧭','resorts',10],
+      ['runs-25','Quarter Century','Complete 25 lifetime runs.','🎿','runs',25],
+      ['runs-50','Half Century','Complete 50 lifetime runs.','🎿','runs',50],
+      ['runs-250','Mountain Regular','Complete 250 lifetime runs.','🏔️','runs',250],
+      ['runs-500','Mountain Legend','Complete 500 lifetime runs.','🏅','runs',500],
+      ['miles-25','Twenty-Five Miles','Ski 25 lifetime miles.','🗺️','mi',25],
+      ['miles-100','Hundred Mile Club','Ski 100 lifetime miles.','🗺️','mi',100],
+      ['vertical-10000','Ten Thousand Feet','Accumulate 10,000 vertical feet.','⛰️','ft',10000],
+      ['vertical-50000','Fifty Thousand Feet','Accumulate 50,000 vertical feet.','🏔️','ft',50000],
+      ['vertical-100000','Six Figures','Accumulate 100,000 vertical feet.','🏔️','ft',100000],
+      ['vertical-250000','Quarter Million','Accumulate 250,000 vertical feet.','🏔️','ft',250000],
+      ['days-5','High Five','Record five different ski days.','❄️','days',5],
+      ['resorts-3','Mountain Hopper','Ski at three different resorts.','🧭','resorts',3],
+      ['ski-hour','Hour on Snow','Record one hour of estimated moving downhill time.','⏱️','skiHours',1],
+      ['ski-hours-10','Ten Hours on Snow','Record ten hours of estimated moving downhill time.','⏱️','skiHours',10],
+      ['first-ski-buddy','Better Together','Share a mountain ski session with a buddy.','🤝','skiBuddies',1],
+      ['ski-buddies-5','Mountain Friends','Share mountain sessions with five different buddies.','👥','skiBuddies',5],
+      ['ski-buddies-10','Social Skier','Share mountain sessions with ten different buddies.','👥','skiBuddies',10],
+      ['buddy-days-5','The Regular Crew','Ski with buddies on five different days.','📅','buddyDays',5],
+      ['group-three','The Four Pack','Share one ski session with three different buddies.','🎿','groupSize',3]
     ];
     const seen=new Set(),dayFormat=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'});
     for(const d of realDays(days).filter(d=>d.runs?.length&&(d.match?.key||d.resort)&&d.match?.key!=='marshall-hill').sort((a,b)=>new Date(a.endedAt)-new Date(b.endedAt))){
@@ -31,16 +50,22 @@ const PlusExperience=(()=>{
       const time=new Date(d.endedAt).getTime(),date=dayFormat.format(new Date(time)),year=seasonOf(time);
       dates.add(date);resorts.add(d.match?.key||d.resort);
       totals.days=dates.size;totals.resorts=resorts.size;totals.runs+=d.runs.length;totals.mi+=n(d.mi);totals.ft+=n(d.ft);
+      totals.skiHours+=Math.min(n(d.skiingSeconds),n(d.sec))/3600;
+      const peers=new Set(Array.isArray(d.skiBuddyIDs)?d.skiBuddyIDs.filter(id=>typeof id==='string'&&id):[]);
+      for(const peer of peers)buddyIDs.add(peer);
+      if(peers.size)buddyDays.add(date);
+      totals.skiBuddies=buddyIDs.size;totals.buddyDays=buddyDays.size;totals.groupSize=Math.max(totals.groupSize,peers.size);
       if(!seasons.has(year))seasons.set(year,new Set());seasons.get(year).add(date);
       for(const [id,,,,metric,goal] of defs)if(totals[metric]>=goal&&!unlocked[id])unlocked[id]=time;
       if(seasons.get(year).size>=20&&!unlocked['season-veteran-'+year])unlocked['season-veteran-'+year]=time;
     }
-    const cards=defs.map(([id,name,description,icon,unit,goal])=>({id,name,description,icon,unit,goal,value:totals[unit]}));
+    const socialUnits=new Set(['skiBuddies','buddyDays','groupSize']);
+    const cards=defs.map(([id,name,description,icon,metric,goal])=>({id,name,description,icon,unit:({skiHours:'hrs',skiBuddies:'buddies',buddyDays:'days',groupSize:'buddies'})[metric]||metric,goal,value:totals[metric],category:socialUnits.has(metric)?'buddies':'skiing'}));
     const years=new Set([seasonOf(now),...seasons.keys(),...Object.keys(earned).filter(k=>/^season-veteran-\d{4}$/.test(k)).map(k=>Number(k.slice(-4)))]);
     for(const year of [...years].sort((a,b)=>b-a)){
       const id='season-veteran-'+year;
       if(year!==seasonOf(now)&&!unlocked[id]&&!earned[id])continue;
-      cards.push({id,name:'Season Veteran · '+seasonLabel(year),description:'Ski on 20 different days this season.',icon:'❄️',unit:'days',goal:20,value:seasons.get(year)?.size||0});
+      cards.push({id,name:'Season Veteran · '+seasonLabel(year),description:'Ski on 20 different days this season.',icon:'❄️',unit:'days',goal:20,value:seasons.get(year)?.size||0,category:'skiing'});
     }
     for(const [id,name,description,icon,unit,goal,timeKey] of [
       ['first-challenge','Team Spirit','Complete your first buddy challenge.','🤝','challenges',1,'firstChallengeAt'],
@@ -50,7 +75,18 @@ const PlusExperience=(()=>{
     ]){
       const value=n(career?.[unit]),time=n(career?.[timeKey])*1000;
       if(value>=goal&&time)unlocked[id]=time;
-      cards.push({id,name,description,icon,unit,goal,value});
+      cards.push({id,name,description,icon,unit,goal,value,category:'competition'});
+    }
+    for(const [id,name,description,icon,metric,goal] of [
+      ['first-invite','First Invitation','Create your first buddy invitation.','✉️','invitations',1],
+      ['invite-accepted','Welcome Aboard','Have a new buddy accept your invitation.','🙌','outgoingAccepted',1],
+      ['accepted-invite','Count Me In','Accept an invitation from a new buddy.','🤝','incomingAccepted',1],
+      ['five-buddies','Ski Circle','Connect with five different buddies.','👥','connections',5],
+      ['ten-buddies','Ski Community','Connect with ten different buddies.','🏘️','connections',10]
+    ]){
+      const value=n(career?.[metric]),time=n(career?.socialEarned?.[id])*1000;
+      if(value>=goal&&time)unlocked[id]=time;
+      cards.push({id,name,description,icon,unit:metric==='connections'?'buddies':'invites',goal,value,category:'buddies'});
     }
     return cards.map(c=>{const time=[n(earned[c.id]),unlocked[c.id]].filter(Boolean);const earnedAt=time.length?Math.min(...time):null;return {...c,earnedAt,value:earnedAt?Math.max(c.goal,c.value):c.value}});
   }
@@ -63,20 +99,36 @@ const PlusExperience=(()=>{
     return null;
   }
   function Achievements({native,days,onClose}){
-    const [filter,setFilter]=React.useState('all');
+    const [filter,setFilter]=React.useState('all'),[category,setCategory]=React.useState('all');
     const cards=achievementCollection(days,native?.buddy?.roster?.plusCareer||{},native?.earnedAchievements||{});
     const earned=cards.filter(c=>c.earnedAt).length;
-    const visible=cards.filter(c=>filter==='all'||(filter==='earned'?c.earnedAt:!c.earnedAt));
+    const visible=cards.filter(c=>(category==='all'||c.category===category)&&(filter==='all'||(filter==='earned'?c.earnedAt:!c.earnedAt)));
     return h('section',{className:'plus-screen achievement-screen','data-feature-tier':'plus'},
       h('div',{className:'plus-header'},h('button',{className:'history-back',onClick:onClose},icon('back'),'Runs'),h('h2',null,'Achievements',h(Badge))),
       h('div',{className:'achievement-hero'},h('span',{'aria-hidden':true},'🏆'),h('div',null,h('strong',null,earned+' of '+cards.length+' earned'),h('p',null,'Your collection grows every season. Earned badges stay yours.'))),
       h('div',{className:'plus-tabs',role:'group','aria-label':'Filter achievements'},...['all','earned','progress'].map(key=>h('button',{key,'aria-pressed':filter===key,onClick:()=>setFilter(key)},({all:'All',earned:'Earned',progress:'In progress'})[key]))),
+      h('label',{className:'plus-field'},'Category',h('select',{value:category,onChange:e=>setCategory(e.target.value)},...Object.entries({all:'All categories',skiing:'Skiing',buddies:'Buddies',competition:'Competition'}).map(([key,label])=>h('option',{key,value:key},label)))),
       h('div',{className:'achievement-grid'},...visible.map(c=>h('article',{key:c.id,className:'achievement-card'+(c.earnedAt?' earned':'')},
         h('div',{className:'achievement-icon','aria-hidden':true},c.icon),h('h3',null,c.name),h('p',null,c.description),
         h('div',{className:'achievement-progress',role:'progressbar','aria-label':c.name,'aria-valuemin':0,'aria-valuemax':c.goal,'aria-valuenow':Math.min(c.goal,c.value)},h('i',{style:{width:Math.min(100,c.value/c.goal*100)+'%'}})),
-        c.earnedAt?h('small',{className:'achievement-earned'},'✓ Earned '+new Date(c.earnedAt).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'})):h('small',null,fmt(Math.min(c.goal,c.value),c.unit==='mi'?1:0)+' / '+fmt(c.goal)+' '+c.unit)))),
-      !visible.length&&h('p',{className:'achievement-empty'},filter==='earned'?'Finish a ski session to earn your first badge.':'You have earned every available badge!'),
-      h('p',{className:'achievement-note'},'Personal milestones count completed, recorded ski sessions. Competition wins count after the group session ends with at least two saved results. Sample and test-resort sessions do not count toward personal milestones.'));
+        c.earnedAt?h('small',{className:'achievement-earned'},'✓ Earned '+new Date(c.earnedAt).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'})):h('small',null,fmt(Math.min(c.goal,c.value),['mi','hrs'].includes(c.unit)?1:0)+' / '+fmt(c.goal)+' '+c.unit)))),
+      !visible.length&&h('p',{className:'achievement-empty'},filter==='earned'?'No earned badges in this category yet.':'No in-progress badges in this category.'),
+      h('p',{className:'achievement-note'},'Personal milestones count completed, recorded ski sessions. Competition wins count after the group session ends with at least two saved results. Buddy session badges use distinct, freshly shared group locations while recording. New invitation milestones start when this update is deployed. Sample and test-resort sessions do not count toward personal milestones.'));
+  }
+  function sessionExtras(day){
+    const skiing=Number.isFinite(day.skiingSeconds)?Math.min(n(day.skiingSeconds),n(day.sec)):null;
+    const recorded=n(day.sec),longest=Math.max(0,...(day.runs||[]).map(r=>n(r.mi)));
+    const buddies=Array.isArray(day.skiBuddyIDs)?new Set(day.skiBuddyIDs).size:null;
+    const newBuddies=Array.isArray(day.newBuddyIDs)?new Set(day.newBuddyIDs).size:null;
+    const wall=day.startedAt!=null&&day.endedAt!=null?(new Date(day.endedAt)-new Date(day.startedAt))/1000:null;
+    return {skiing,recorded,other:skiing===null?null:Math.max(0,recorded-skiing),share:skiing===null||!recorded?null:Math.round(100*skiing/recorded),buddies,newBuddies,longest,averageRun:(day.runs||[]).length?n(day.mi)/day.runs.length:0,paused:Number.isFinite(wall)?Math.max(0,wall-recorded):null};
+  }
+  function SessionMetrics({day}){
+    const x=sessionExtras(day),duration=s=>s===null?'—':Math.floor(s/3600)+'h '+Math.floor(s%3600/60)+'m',count=n=>n===null?'—':fmt(n);
+    return h('details',{className:'panel session-extra','data-feature-tier':'plus'},
+      h('summary',null,'Session breakdown ',h(Badge)),
+      h('div',{className:'plus-metric-grid'},metric('Skiing time (est.)',duration(x.skiing)),metric('Other recorded time',duration(x.other)),metric('Recording time',duration(x.recorded)),metric('Skiing share',x.share===null?'—':x.share+'%'),metric('Buddies skied with',count(x.buddies)),metric('New buddies',count(x.newBuddies)),metric('Longest run',fmt(x.longest,2),'mi'),metric('Avg run distance',fmt(x.averageRun,2),'mi'),x.paused!==null&&metric('Time off recording',duration(x.paused))),
+      h('p',null,'Skiing time estimates motion on recorded downhill runs; other time includes lifts, stops and GPS gaps. Buddies are distinct group members sharing a fresh location on the same mountain during your recording. A dash means the metric was not captured.'));
   }
   // Downhill-only elapsed time; do not interpolate across pauses, lifts or GPS gaps.
   function timeline(segments){
@@ -365,6 +417,6 @@ const PlusExperience=(()=>{
     const row=(item,isSaved)=>h('div',{className:'plus-offline-row',key:item.id},h('div',null,h('b',null,item.name||item.area?.[0]||item.id),isSaved&&h('small',null,'Downloaded · '+fmt(item.bytes/1048576,1)+' MB')),h('button',{disabled:!!busy,className:isSaved?'':'hot',onClick:()=>change(item,isSaved)},busy===item.id?'Working…':isSaved?'Remove':'Download'));
     return h('section',{className:'plus-screen','data-feature-tier':'plus'},h('div',{className:'plus-header'},h('button',{className:'history-back',onClick:onClose},icon('back'),'Runs'),h('h2',null,'Offline maps',h(Badge))),h('p',null,'Save an approved 3D resort map before your trip. GPS tracking works without cellular data; live buddy locations need a connection.'),!actual?h('div',{className:'panel'},'Map downloads are available in the native iPhone and iPad app.'):h(React.Fragment,null,h('label',{className:'plus-field'},'Find a resort',h('input',{type:'search',placeholder:'Search resort name',value:query,onChange:e=>setQuery(e.target.value)})),message&&h('p',{role:'status',className:'plus-message'},message),h('h3',null,'Downloaded maps'),h('div',{className:'panel plus-downloads'},saved.length?saved.map(x=>row(x,true)):h('p',null,'No maps downloaded yet.'),h('small',null,'Sugar Mountain and Beech Mountain 3D maps are included with the app.')),query.trim()&&h(React.Fragment,null,h('h3',null,'Available maps'),h('div',{className:'panel plus-downloads'},catalog===null?'Loading…':results.length?results.map(x=>row(x,false)):'No matching approved resorts.'))));
   }
-  return {Badge,Achievements,AchievementMemory,achievementCollection,rankedScores,challengeProgress,groupAwards,competitionNotice,CompetitionNotice,readReplayRate,saveReplayRate,replayRateOptions,seasonOf,realDays,summarize,timeline,positionAt,cinematicRoute,sampleAt,sampleAtTime,validateRouteFile,routeFile,Stats,Replay,Leaderboard,OfflineMaps};
+  return {Badge,Achievements,AchievementMemory,achievementCollection,SessionMetrics,sessionExtras,rankedScores,challengeProgress,groupAwards,competitionNotice,CompetitionNotice,readReplayRate,saveReplayRate,replayRateOptions,seasonOf,realDays,summarize,timeline,positionAt,cinematicRoute,sampleAt,sampleAtTime,validateRouteFile,routeFile,Stats,Replay,Leaderboard,OfflineMaps};
 })();
 if(typeof module!=='undefined')module.exports=PlusExperience;

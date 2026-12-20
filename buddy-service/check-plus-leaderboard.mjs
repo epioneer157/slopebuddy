@@ -7,11 +7,22 @@ async function call(action,token,body,expected=200){
 }
 const a=(await call('create',null,{name:'Preview score check A'},201)).token,b=(await call('create',null,{name:'Preview score check B'},201)).token,c=(await call('create',null,{name:'Preview outsider'},201)).token;
 const invite=await call('invite',a,{name:'B',direct:true},201);
+assert.equal((await call('status',a)).plusCareer.invitations,1);
+assert((await call('status',a)).plusCareer.socialEarned['first-invite']>0);
 await call('accept',a,{code:invite.code},404); // scanning your own QR cannot consume it
 const accepted=await call('accept',b,{code:invite.code});
 assert(accepted.members.some(m=>m.name==='Preview score check A'&&m.status==='accepted'));
 assert((await call('status',a)).members.some(m=>m.name==='Preview score check B'&&m.status==='accepted'));
 await call('accept',c,{code:invite.code},404); // single-use QR
+const ca=(await call('status',a)).plusCareer,cb=(await call('status',b)).plusCareer;
+assert.equal(ca.outgoingAccepted,1);assert.equal(cb.incomingAccepted,1);
+assert.equal(ca.connections,1);assert.equal(cb.connections,1);
+assert.equal(ca.recentConnections.length,1);
+assert(ca.socialEarned['invite-accepted']>0);assert(cb.socialEarned['accepted-invite']>0);
+assert.equal((await call('status',c)).plusCareer.connections,0);
+const duplicate=await call('invite',a,{name:'B again',direct:true},201);
+await call('accept',b,{code:duplicate.code});
+assert.equal((await call('status',a)).plusCareer.connections,1,'a repeat invitation does not make another buddy');
 
 const roster=await call('status',a), group=crypto.randomUUID();
 await call('session-start',a,{group,resort:'sugar',name:'Sugar Mountain Resort',recipients:[roster.members[0].id]});

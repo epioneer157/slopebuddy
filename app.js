@@ -502,7 +502,7 @@ function speedGauge(speed) {
       h('path',{d:arc,fill:'none',stroke:'#18537e',strokeWidth:17,strokeLinecap:'round'}),
       speed>0&&h('path',{d:arc,pathLength:100,fill:'none',stroke:'url(#gauge-orange)',strokeWidth:17,
         strokeLinecap:'round',strokeDasharray:Math.min(speed/50*100,100)+' 100'})),
-    h('div',{className:'speed-reading'+(speed.toFixed(1).length>=5?' wide-speed':speed.toFixed(1).length===4?' double-speed':'')},h('strong',null,speed.toFixed(1)),h('small',null,'mph')));
+    h('div',{className:'speed-reading'+(speed.toFixed(1)==='0.0'?' zero-speed':'')+(speed.toFixed(1).length>=5?' wide-speed':speed.toFixed(1).length===4?' double-speed':'')},h('strong',null,speed.toFixed(1)),h('small',null,'mph')));
 }
 
 const fresh=()=>({runs:[],mi:0,ft:0,top:0,sec:0,down:0,speed:0,alt:5300,current:null,bad:0});
@@ -991,6 +991,7 @@ function SessionRuns({day,native,active=false,buddyOnly=false,groupReplay=false}
   return h('section',{className:'sugar-demo'},
     title(resort?.name||(day.movementMode?'Marshall Hills':day.match?.name)||'Ski Session',buddyOnly?'Buddy session':active?'In progress':historyDate(day)),
     !buddyOnly&&h(RunMetrics,metricsForSession(day)),
+    !buddyOnly&&!day.example&&!day.movementMode&&native?.plusPreview&&h(PlusExperience.SessionMetrics,{day}),
     mapChoice.choices.length>1&&h('div',{className:'map-toggle resort-map-toggle',role:'group','aria-label':'Resort map'},
       ...mapChoice.choices.map(choice=>h('button',{type:'button',key:resortMapIdentity(choice),
         'aria-pressed':displayedMap===resortMapIdentity(choice),onClick:()=>{
@@ -1337,7 +1338,8 @@ if(s.tab==='Simulator')v=h('div',null,h('h2',null,'Developer Tools'),h('div',{cl
         h('small',null,s.paused?'Paused':nativeUI?(native?.status||'Waiting for GPS…'):'Simulated ski day in progress'))),
     nativeUI?h(LiveSpeedGauge,{speed:d.speed,sampleAt:d.speedSampleAt,paused:s.paused}):speedGauge(s.paused?0:d.speed),stats(d,nativeUI&&!native?.webPreview),
     b('End Session',()=>send('end'),'hot full'),
-    b(s.paused?'Resume':'Pause',()=>set('paused',!s.paused),'full session-pause'));
+    b(s.paused?'Resume':'Pause',()=>set('paused',!s.paused),'full session-pause'),
+    native?.plusPreview&&!d.movementMode&&h(PlusExperience.SessionMetrics,{day:d}));
 }
 
 const recording=s.active&&s.tab==='Session';

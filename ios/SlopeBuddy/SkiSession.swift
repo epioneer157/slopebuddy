@@ -44,6 +44,19 @@ struct SkiRun: Codable, Identifiable {
         }
     }
 
+    // Estimated moving downhill time: only adjacent valid fixes in a recorded run,
+    // excluding stops, long GPS gaps, lifts and paused segments.
+    var movingDuration: TimeInterval {
+        segments.reduce(0) { total, segment in
+            total + zip(segment, segment.dropFirst()).reduce(0) { seconds, pair in
+                let (a, b) = pair
+                let elapsed = b.time.timeIntervalSince(a.time)
+                guard elapsed > 0, elapsed <= 10, a.speed >= 1, b.speed >= 1 else { return seconds }
+                return seconds + elapsed
+            }
+        }
+    }
+
     var isRun: Bool { vertical >= 15 && distance >= 40 && duration >= 10 }
 
     mutating func append(_ fix: SkiFix, elevation: Double, startsSegment: Bool = false) {
@@ -70,6 +83,17 @@ struct SkiSession: Codable, Identifiable {
     var endedAt: Date?
     var resort: Resort?
     var buddySession: UUID?
+    // Optional for backward-compatible decoding. Store only opaque IDs, never buddy tracks or names.
+    private(set) var skiBuddyIDs: Set<String>?
+    private(set) var newBuddyIDs: Set<String>?
+    private(set) var buddyMetricsObserved: Bool?
+    mutating func observeBuddies(skiing: Set<String>?, new: Set<String>) -> Bool {
+        let joined = skiing.map { (skiBuddyIDs ?? []).union($0) } ?? skiBuddyIDs
+        let connected = (newBuddyIDs ?? []).union(new)
+        guard buddyMetricsObserved != true || joined != skiBuddyIDs || connected != (newBuddyIDs ?? []) else { return false }
+        skiBuddyIDs = joined; newBuddyIDs = connected; buddyMetricsObserved = true
+        return true
+    }
     private(set) var runs: [SkiRun] = []
     private(set) var current = SkiRun()
     private(set) var lastFix: SkiFix?
@@ -119,6 +143,7 @@ struct SkiSession: Codable, Identifiable {
     }
 
     var visibleRuns: [SkiRun] { current.isRun ? runs + [current] : runs }
+    var movingSkiDuration: TimeInterval { visibleRuns.reduce(0) { $0 + $1.movingDuration } }
     var distance: Double { movement?.distance ?? visibleRuns.reduce(0) { $0 + $1.distance } }
     var vertical: Double { visibleRuns.reduce(0) { $0 + $1.vertical } }
     var bestSpeed: Double { movement?.topSpeed ?? visibleRuns.map(\.topSpeed).max() ?? 0 }

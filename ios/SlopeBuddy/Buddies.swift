@@ -125,7 +125,17 @@ final class BuddyService: ObservableObject {
         let time: Double
         let rows: [SessionScore]
     }
+    struct PlusConnection: Codable {
+        let id: String
+        let time: Double
+    }
     struct PlusCareer: Codable {
+        let invitations: Int?
+        let outgoingAccepted: Int?
+        let incomingAccepted: Int?
+        let connections: Int?
+        let socialEarned: [String: Double]?
+        let recentConnections: [PlusConnection]?
         let wins: Int
         let firstWinAt: Double?
         let tenthWinAt: Double?

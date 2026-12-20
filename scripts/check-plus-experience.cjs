@@ -80,3 +80,25 @@ assert.equal(collection([valid({runs:[]}),valid({example:true}),valid({resort:'m
 assert.equal(collection([],{wins:10,firstWinAt:1760000000,tenthWinAt:1770000000,challenges:1,firstChallengeAt:1760000000})['mountain-champion'].earnedAt,1770000000000);
 assert.match(read('ios/SlopeBuddy/PrototypeView.swift'),/case "saveAchievements":[\s\S]*?PreviewIsolation.defaults.set\(saved, forKey: "slope.achievements.v1"\)/);
 console.log('Achievements: unique real runs, permanent earned dates, cross-season badges, exclusions, and career milestones passed.');
+
+const newHistory=[valid({id:'day1',endedAt:'2026-12-01T20:00:00Z',sec:7200,skiingSeconds:3600,skiBuddyIDs:['a','b','b','c'],newBuddyIDs:['a','a']}),valid({id:'day2',endedAt:'2026-12-02T20:00:00Z',sec:7200,skiingSeconds:3600,skiBuddyIDs:['a','d','e'],newBuddyIDs:[]})];
+const newCollection=collection(newHistory,{invitations:1,outgoingAccepted:1,incomingAccepted:1,connections:5,socialEarned:{'first-invite':1760000000,'invite-accepted':1760000000,'accepted-invite':1760000000,'five-buddies':1760000000}}, {},Date.parse('2026-12-20'));
+assert.equal(Object.keys(newCollection).length,36);
+assert.equal(newCollection['ski-buddies-5'].value,5);
+assert.equal(newCollection['group-three'].value,3);
+assert.equal(newCollection['buddy-days-5'].value,2);
+assert.equal(newCollection['ski-hour'].value,2);
+assert(newCollection['first-invite'].earnedAt);
+assert(newCollection['five-buddies'].earnedAt);
+assert.equal(p.sessionExtras(newHistory[0]).skiing,3600);
+assert.equal(p.sessionExtras(newHistory[0]).other,3600);
+assert.equal(p.sessionExtras(newHistory[0]).share,50);
+assert.equal(p.sessionExtras(newHistory[0]).buddies,3);
+assert.equal(p.sessionExtras(newHistory[0]).newBuddies,1);
+assert.equal(p.sessionExtras(valid()).buddies,null);
+assert.equal(p.sessionExtras(valid()).skiing,null);
+assert.match(read('app.js'),/zero-speed/);
+assert.match(read('styles.css'),/\.speed-reading\.zero-speed strong/);
+assert.match(read('ios/SlopeBuddy/SkiSession.swift'),/elapsed <= 10, a.speed >= 1, b.speed >= 1/);
+for(const [id,card] of Object.entries(newCollection))if(!id.startsWith('season-veteran-'))assert(read('ios/SlopeBuddy/PrototypeView.swift').includes('"'+id+'"'),'native persistence supports '+id);
+console.log('36 badges: personal and social thresholds, distinct buddies, moving time, legacy unknowns, and native persistence allowlist passed.');
