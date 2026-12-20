@@ -98,30 +98,31 @@ const PlusExperience=(()=>{
     React.useEffect(()=>{if(Object.keys(pending).length)window.slopeNative?.('saveAchievements','',{earned:pending})},[fingerprint]);
     return null;
   }
-  // The themed sticker artwork is shared by milestones in the same progression;
-  // the visible tier number makes each earned milestone distinct.
+  // Every achievement definition has its own approved illustration.
+  // Season Veteran editions share the same design across seasons.
+  const achievementArtIDs=[
+    'first-tracks','five-runs','runs-25','runs-50',
+    'century-club','runs-250','runs-500','ten-miles',
+    'miles-25','miles-100','vertical-5000','vertical-10000',
+    'everest-club','vertical-50000','vertical-100000','vertical-250000',
+    'days-5','season-veteran','resorts-3','mountain-explorer',
+    'ski-hour','ski-hours-10','first-invite','invite-accepted',
+    'accepted-invite','five-buddies','ten-buddies','first-ski-buddy',
+    'ski-buddies-5','ski-buddies-10','buddy-days-5','group-three',
+    'first-challenge','challenge-five','first-win','mountain-champion'
+  ];
   function achievementArt(card){
-    const id=card.id;
-    let tile=0;
-    if(id==='first-tracks')tile=0;
-    else if(['five-runs','century-club'].includes(id)||id.startsWith('runs-'))tile=1;
-    else if(id.startsWith('vertical-')||id==='everest-club')tile=2;
-    else if(id==='ten-miles'||id.startsWith('miles-')||id.startsWith('resorts-')||id==='mountain-explorer')tile=3;
-    else if(id.startsWith('season-veteran-')||id==='days-5'||id==='buddy-days-5')tile=4;
-    else if(id==='ski-hour'||id.startsWith('ski-hours-'))tile=5;
-    else if(id==='first-invite')tile=7;
-    else if(id==='invite-accepted'||id==='accepted-invite'||id==='first-challenge')tile=8;
-    else if(id==='mountain-champion')tile=9;
-    else if(id==='challenge-five')tile=10;
-    else if(id==='first-win')tile=11;
-    else if(card.category==='buddies')tile=6;
+    const id=card.id.startsWith('season-veteran-')?'season-veteran':card.id;
+    const tile=Math.max(0,achievementArtIDs.indexOf(id));
     const tier=card.goal>1?(card.goal>=1000?(card.goal%1000===0?card.goal/1000+'K':Math.round(card.goal/1000)+'K'):String(card.goal)):'';
     return {tile,tier};
   }
   function AchievementEmblem({card,hero=false}){
     const {tile,tier}=hero?{tile:9,tier:''}:achievementArt(card);
+    const localTile=tile%12;
+    const artwork=hero?undefined:'url(achievement-badges-'+['a','b','c'][Math.floor(tile/12)]+'.webp)';
     return h('div',{className:'achievement-emblem'+(hero?' achievement-emblem-hero':''),'aria-hidden':true},
-      h('span',{className:'achievement-art',style:{backgroundPosition:(tile%4)*100/3+'% '+Math.floor(tile/4)*50+'%'}}),
+      h('span',{className:'achievement-art',style:{backgroundImage:artwork,backgroundPosition:(localTile%4)*100/3+'% '+Math.floor(localTile/4)*50+'%'}}),
       tier&&h('span',{className:'achievement-tier'},tier),
       !hero&&card.earnedAt&&h('span',{className:'achievement-earned-mark'},'✓'));
   }

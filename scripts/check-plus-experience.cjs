@@ -105,8 +105,8 @@ console.log('36 badges: personal and social thresholds, distinct buddies, moving
 
 const artwork=Object.values(newCollection).map(c=>p.achievementArt(c));
 assert.equal(artwork.length,36);
-assert.equal(new Set(artwork.map(c=>c.tile)).size,12,'all twelve themed sticker illustrations are used');
-assert(artwork.every(c=>Number.isInteger(c.tile)&&c.tile>=0&&c.tile<12));
+assert.equal(new Set(artwork.map(c=>c.tile)).size,36,'all 36 achievements use different illustrations');
+assert(artwork.every(c=>Number.isInteger(c.tile)&&c.tile>=0&&c.tile<36));
 assert.equal(p.achievementArt(newCollection['vertical-100000']).tier,'100K');
 assert.equal(p.achievementArt(newCollection['runs-50']).tier,'50');
 assert.equal(p.achievementArt(newCollection['first-tracks']).tile,0);
@@ -114,4 +114,13 @@ assert.match(read('styles.css'),/achievement-badges\.webp/);
 assert.match(read('ios/generate-project.sh'),/achievement-badges\.webp/);
 assert.match(read('sw.js'),/achievement-badges\.webp/);
 assert(fs.existsSync('achievement-badges.webp'),'bundled illustrated badge sprite');
-console.log('36 milestone cards and 12 themed cartoon sticker illustrations: asset, tier labels, offline and native bundle checks passed.');
+assert.equal(p.achievementArt(newCollection['vertical-10000']).tile,11);
+assert.equal(p.achievementArt(newCollection['group-three']).tile,31);
+assert.equal(p.achievementArt(newCollection['mountain-champion']).tile,35);
+for(const letter of ['a','b','c']){
+  const asset='achievement-badges-'+letter+'.webp';
+  assert(fs.existsSync(asset),'bundled approved illustration sheet '+letter);
+  assert(read('ios/generate-project.sh').includes(asset));
+  assert(read('sw.js').includes(asset));
+}
+console.log('36 unique milestone illustrations: asset, tier labels, offline and native bundle checks passed.');
