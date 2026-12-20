@@ -441,3 +441,11 @@ html:has(.panorama-expanded) { overflow:hidden; }
 }
 .profile-avatar-panel h3 {margin:0 0 12px}
 
+
+/* Session-only members are not permanent buddies until a direct invitation is accepted. */
+.session-buddy-label { color:var(--muted,#557083); font-size:.72rem; font-weight:600; }
+.buddy-session-member .session-friend-actions { margin-left:auto; flex:0 0 auto; position:relative; z-index:1; }
+.session-friend-actions .hot { padding:8px 10px; min-height:38px; font-size:.78rem; white-space:nowrap; }
+.session-friend-pending { font-size:.74rem; font-weight:700; color:#5c6d7b; }
+.session-friend-pending-list { margin:12px 0; }
+.session-friend-pending-list .line { display:flex; gap:8px; align-items:center; justify-content:space-between; }

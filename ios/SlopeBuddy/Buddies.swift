@@ -143,7 +143,16 @@ final class BuddyService: ObservableObject {
         let firstChallengeAt: Double?
         let fifthChallengeAt: Double?
     }
+    struct SessionBuddyInvite: Codable {
+        let id: String
+        let personID: String
+        let name: String
+        let avatar: String?
+        let createdAt: Date
+        let direction: String
+    }
     struct Roster: Codable {
+        let sessionBuddyInvites: [SessionBuddyInvite]?
         let pushAvailable: Bool?
         let selfID: String?
         let nearby: [String]?
@@ -386,7 +395,7 @@ final class BuddyService: ObservableObject {
         signature = (roster.members.map { $0.id + ":" + $0.status } +
             (roster.liveSessions ?? []).filter { !$0.joined }.map { room in
                 room.id + ":" + String(room.invitedAt?.timeIntervalSince1970 ?? 0)
-            }).sorted().joined(separator: ",")
+            } + (roster.sessionBuddyInvites ?? []).filter { $0.direction == "incoming" }.map { $0.id }).sorted().joined(separator: ",")
         if visible { markRead(true) }
         else { activity = seen != nil && seen != signature }
     }
@@ -537,6 +546,18 @@ final class BuddyService: ObservableObject {
         inviterAvatar = nil
         inviterFacebookPhoto = nil
         error = nil
+    }
+
+    func sessionBuddyInvitation(_ action: String, id: String, group: String? = nil) async {
+        guard PreviewIsolation.enabled, !busy, !sessionBusy, ["session-buddy-invite", "session-buddy-accept", "session-buddy-decline", "session-buddy-cancel"].contains(action) else { return }
+        busy = true
+        sessionRevision += 1
+        defer { busy = false; sessionRevision += 1 }
+        do {
+            let result: Roster = try await request(action, payload: Payload(id: id, group: group))
+            apply(result)
+            error = nil
+        } catch { self.error = "Could not update this buddy invitation. Refresh Buddies and try again." }
     }
 
     func remove(_ id: String) async {

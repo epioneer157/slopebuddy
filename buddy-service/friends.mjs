@@ -61,6 +61,8 @@ export class SkiFriends {
       this.sql.exec("CREATE TABLE IF NOT EXISTS plus_career_awards(id TEXT,kind TEXT,event TEXT,time REAL,PRIMARY KEY(id,kind,event))");
       this.sql.exec("CREATE TABLE IF NOT EXISTS plus_final_rooms(room TEXT PRIMARY KEY,time REAL)");
       this.sql.exec("CREATE INDEX IF NOT EXISTS plus_career_owner ON plus_career_awards(id,kind,time)");
+      this.sql.exec("CREATE TABLE IF NOT EXISTS session_buddy_invites(id TEXT PRIMARY KEY,sender TEXT NOT NULL,recipient TEXT NOT NULL,created REAL NOT NULL,expires REAL NOT NULL,state TEXT NOT NULL,UNIQUE(sender,recipient))");
+      this.sql.exec("CREATE INDEX IF NOT EXISTS session_buddy_invites_recipient ON session_buddy_invites(recipient,state,expires)");
 
     }
     this.sql.exec("CREATE TABLE IF NOT EXISTS location_metrics(id TEXT PRIMARY KEY,time REAL,speed REAL,elevation REAL)");
@@ -135,6 +137,11 @@ export class SkiFriends {
       this.storage.transactionSync(()=>this.updateProfile(id,profile));
       return json(this.snapshot({id,name:profile.name}));
     }
+    if(["session-buddy-invite","session-buddy-accept","session-buddy-decline","session-buddy-cancel"].includes(action)){
+      if(!this.plus)return fail(404);
+      const code=this.storage.transactionSync(()=>this.sessionBuddyInvite(id,action,body));
+      return code===200?json(this.snapshot(me)):fail(code);
+    }
     if(action==="invite"){
       const name=nameOf(body.name);
       if(!name)return fail(400);
@@ -157,16 +164,8 @@ export class SkiFriends {
         if(action==="preview")return json({inviter:invite.inviter,
           inviterAvatar:this.rows("SELECT image FROM profile_avatars WHERE id=?",invite.sender)[0]?.image||null,
           inviterFacebookPhoto:this.rows("SELECT url FROM profile_photos WHERE id=?",invite.sender)[0]?.url||null});
-        const pair=[invite.sender,id].sort();
         if(profile)this.updateProfile(id,profile);
-        const alreadyFriends=this.sessions.areFriends(id,invite.sender);
-        this.sql.exec("INSERT OR IGNORE INTO friends VALUES (?,?)",...pair);
-        if(this.plus&&!alreadyFriends){
-          const at=now();
-          for(const [owner,kind,peer] of [[invite.sender,"outgoing",id],[id,"incoming",invite.sender],[invite.sender,"connection",id],[id,"connection",invite.sender]])
-            this.sql.exec("INSERT OR IGNORE INTO plus_career_awards VALUES (?,?,?,?)",owner,kind,peer,at);
-        }
-        this.sql.exec("INSERT OR IGNORE INTO ski_groups VALUES (?,?)",invite.sender,id);
+        this.connectBuddies(invite.sender,id);
         this.sql.exec("DELETE FROM invites WHERE id=?",invite.id);
         return profile?{id,name:profile.name}:me;
       });
@@ -292,6 +291,63 @@ export class SkiFriends {
     else this.sql.exec("DELETE FROM profile_photos WHERE id=?",id);
     if(avatar)this.sql.exec("INSERT OR REPLACE INTO profile_avatars VALUES (?,?)",id,avatar);
     else if(avatar!==undefined)this.sql.exec("DELETE FROM profile_avatars WHERE id=?",id);
+  }
+
+  connectBuddies(sender,recipient){
+    const already=this.sessions.areFriends(sender,recipient);
+    this.sql.exec("INSERT OR IGNORE INTO friends VALUES (?,?)",...[sender,recipient].sort());
+    this.sql.exec("INSERT OR IGNORE INTO ski_groups VALUES (?,?)",sender,recipient);
+    if(this.plus){
+      if(!already){
+        const at=now();
+        for(const [owner,kind,peer] of [[sender,"outgoing",recipient],[recipient,"incoming",sender],[sender,"connection",recipient],[recipient,"connection",sender]])
+          this.sql.exec("INSERT OR IGNORE INTO plus_career_awards VALUES (?,?,?,?)",owner,kind,peer,at);
+      }
+      this.sql.exec("DELETE FROM session_buddy_invites WHERE (sender=? AND recipient=?) OR (sender=? AND recipient=?)",sender,recipient,recipient,sender);
+    }
+  }
+
+  sessionBuddyInvite(id,action,body){
+    const at=now();
+    this.sql.exec("DELETE FROM session_buddy_invites WHERE expires<=?",at);
+    if(action==="session-buddy-invite"){
+      const peer=body.id,room=body.group;
+      if(typeof peer!=="string"||!uuid.test(peer)||peer===id||typeof room!=="string"||!uuid.test(room))return 400;
+      // An authenticated, accepted co-member is the only eligible target. The
+      // roster is not a public directory and pending session invitees are excluded.
+      if(!this.canJoin(id,room)||!this.canJoin(peer,room))return 403;
+      if(this.sessions.areFriends(id,peer))return 200;
+      const same=this.rows("SELECT * FROM session_buddy_invites WHERE sender=? AND recipient=?",id,peer)[0];
+      const reverse=this.rows("SELECT * FROM session_buddy_invites WHERE sender=? AND recipient=? AND state='pending'",peer,id)[0];
+      if(same?.state==="pending"||reverse)return 200;
+      if(same?.state==="declined"&&same.created>at-3600)return 409;
+      if(this.rows("SELECT COUNT(*) AS total FROM session_buddy_invites WHERE sender=? AND state='pending'",id)[0].total>=25)return 409;
+      const event=crypto.randomUUID();
+      this.sql.exec("DELETE FROM session_buddy_invites WHERE sender=? AND recipient=?",id,peer);
+      this.sql.exec("INSERT INTO session_buddy_invites VALUES (?,?,?,?,?,'pending')",event,id,peer,at,at+14*86400);
+      this.sql.exec("INSERT OR IGNORE INTO plus_career_awards VALUES (?,?,?,?)",id,"invite",event,at);
+      return 200;
+    }
+    if(typeof body.id!=="string"||!uuid.test(body.id))return 400;
+    const row=this.rows("SELECT * FROM session_buddy_invites WHERE id=? AND state='pending'",body.id)[0];
+    if(!row)return 404;
+    if(action==="session-buddy-cancel"){
+      if(row.sender!==id)return 403;
+      this.sql.exec("DELETE FROM session_buddy_invites WHERE id=?",row.id);
+    }else{
+      if(row.recipient!==id)return 403;
+      if(action==="session-buddy-accept")this.connectBuddies(row.sender,id);
+      else this.sql.exec("UPDATE session_buddy_invites SET state='declined',created=?,expires=? WHERE id=?",at,at+3600,row.id);
+    }
+    return 200;
+  }
+
+  sessionBuddyInvites(id){
+    this.sql.exec("DELETE FROM session_buddy_invites WHERE expires<=?",now());
+    return this.rows(`SELECT i.id,i.sender,i.recipient,i.created AS createdAt,p.id AS personID,p.name,a.image AS avatar
+      FROM session_buddy_invites i JOIN profiles p ON p.id=CASE WHEN i.sender=? THEN i.recipient ELSE i.sender END
+      LEFT JOIN profile_avatars a ON a.id=p.id WHERE (i.sender=? OR i.recipient=?) AND i.state='pending' ORDER BY i.created`,id,id,id)
+      .map(({id:inviteID,sender,personID,name,avatar,createdAt})=>({id:inviteID,personID,name,avatar,createdAt,direction:sender===id?"outgoing":"incoming"}));
   }
 
   canJoin(id,host) {
@@ -450,7 +506,7 @@ export class SkiFriends {
       JOIN profiles p ON p.id=s.id JOIN active_groups g ON g.id=s.id AND g.host=s.host
       JOIN locations l ON l.id=s.id WHERE s.host=? AND s.enabled=1 AND s.runs IS NOT NULL AND s.time>? AND l.time>?`,host,now()-liveFix,now()-liveFix)
       .filter(row=>this.canJoin(row.id,host)):[];
-    return {...this.plusSnapshot(id,host,sessionStats),statsSharing,sessionStats,pushAvailable:this.pushAvailable,selfID:id,nearby:this.sessions.nearby(id),name:me.name,facebookPhoto:this.rows("SELECT url FROM profile_photos WHERE id=?",id)[0]?.url,groups,skiers,liveSessions,safetyAlerts,safety:host&&own?this.rows("SELECT status FROM ski_safety WHERE id=? AND host=?",id,host)[0]?.status||"ok":"ok",receipt,members:[
+    return {...this.plusSnapshot(id,host,sessionStats),...(this.plus?{sessionBuddyInvites:this.sessionBuddyInvites(id)}:{}),statsSharing,sessionStats,pushAvailable:this.pushAvailable,selfID:id,nearby:this.sessions.nearby(id),name:me.name,facebookPhoto:this.rows("SELECT url FROM profile_photos WHERE id=?",id)[0]?.url,groups,skiers,liveSessions,safetyAlerts,safety:host&&own?this.rows("SELECT status FROM ski_safety WHERE id=? AND host=?",id,host)[0]?.status||"ok":"ok",receipt,members:[
       ...list.map(({id,name,facebookPhoto,avatar})=>({id,name,facebookPhoto,avatar,status:"accepted",location:null})),
       ...this.rows("SELECT id,name,'invited' AS status FROM invites WHERE sender=? AND expires>?",id,now())
     ]};

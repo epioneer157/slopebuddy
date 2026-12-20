@@ -92,3 +92,65 @@ await call('plus-delete-result',a,{id:'all'});
 assert.equal((await call('status',a)).plusCareer.wins,1,'earned awards persist after recap withdrawal');
 assert.equal((await call('status',a)).plusCareer.challenges,1);
 console.log('Verified isolated live leaderboard: opt-in, membership, challenge roles, team entry, recap consent, archive deduplication, withdrawal, opt-out and visibility reset.');
+
+// A first-time skier knows only the host. Accepted group membership gives
+// roster/map visibility without silently creating permanent friendships.
+const [host,newcomer,existing,outsider,pending]=await Promise.all(['Host','New skier','Existing skier','Outsider','Pending skier'].map(async name=>(await call('create',null,{name},201)).token));
+for(const peer of [newcomer,existing,pending]){
+  const invite=await call('invite',host,{name:'Peer',direct:true},201);
+  await call('accept',peer,{code:invite.code});
+}
+const [hostRoster,newRoster,existingRoster,outsiderRoster,pendingRoster]=await Promise.all([host,newcomer,existing,outsider,pending].map(t=>call('status',t)));
+const room=crypto.randomUUID();
+await call('session-start',host,{group:room,resort:'sugar',name:'Sugar Mountain Resort',recipients:[newRoster.selfID,existingRoster.selfID,pendingRoster.selfID]});
+await call('session-join',existing,{group:room,resort:'sugar'});
+await call('session-join',newcomer,{group:room,resort:'sugar'});
+let current=await call('status',newcomer);
+assert.deepEqual(new Set(current.liveSessions.find(r=>r.id===room).participants.filter(p=>p.joined).map(p=>p.id)),new Set([hostRoster.selfID,newRoster.selfID,existingRoster.selfID]));
+assert(!current.members.some(m=>m.id===existingRoster.selfID),'session membership is not friendship');
+const now=Date.now()/1000;
+for(const t of [host,newcomer,existing]){
+  await call('presence',t,{generation:now,active:true,group:room});
+  await call('location',t,{generation:now,location:{latitude:36.13,longitude:-81.86,accuracy:8,time:now}});
+}
+current=await call('status',newcomer);
+assert(current.skiers.some(s=>s.id===existingRoster.selfID),'fresh session peer on map without friendship');
+assert.equal((await call('status',outsider)).skiers.length,0);
+assert.equal((await call('status',pending)).skiers.length,0);
+await call('session-buddy-invite',outsider,{id:existingRoster.selfID,group:room},403);
+await call('session-buddy-invite',newcomer,{id:pendingRoster.selfID,group:room},403);
+await call('session-buddy-invite',newcomer,{id:newRoster.selfID,group:room},400);
+const invited=await call('session-buddy-invite',newcomer,{id:existingRoster.selfID,group:room});
+const direct=invited.sessionBuddyInvites.find(i=>i.direction==='outgoing');
+assert.equal(direct.personID,existingRoster.selfID);
+assert(!invited.members.some(m=>m.id===existingRoster.selfID));
+const incoming=(await call('status',existing)).sessionBuddyInvites.find(i=>i.id===direct.id);
+assert.equal(incoming.personID,newRoster.selfID);assert.equal(incoming.direction,'incoming');
+assert.equal((await call('status',host)).sessionBuddyInvites.length,0,'direct invitation private to its parties');
+assert.equal((await call('session-buddy-invite',newcomer,{id:existingRoster.selfID,group:room})).sessionBuddyInvites[0].id,direct.id);
+await call('session-buddy-accept',outsider,{id:direct.id},403);
+await call('session-buddy-accept',newcomer,{id:direct.id},403);
+await call('session-buddy-cancel',existing,{id:direct.id},403);
+const nowFriends=await call('session-buddy-accept',existing,{id:direct.id});
+assert(nowFriends.members.some(m=>m.id===newRoster.selfID&&m.status==='accepted'));
+assert(nowFriends.liveSessions.some(r=>r.id===room&&r.joined),'acceptance does not move or end session');
+current=await call('status',newcomer);
+assert(current.members.some(m=>m.id===existingRoster.selfID&&m.status==='accepted'));
+assert.equal(current.sessionBuddyInvites.length,0);
+assert.equal(current.plusCareer.outgoingAccepted,1);
+assert.equal(nowFriends.plusCareer.incomingAccepted,2);
+await call('session-buddy-accept',existing,{id:direct.id},404);
+// Decline and cancel leave participants in the original group; new invites
+// require co-membership but an already authorized invite can outlive the session.
+await call('session-join',pending,{group:room,resort:'sugar'});
+let other=(await call('session-buddy-invite',newcomer,{id:pendingRoster.selfID,group:room})).sessionBuddyInvites[0];
+await call('session-buddy-cancel',newcomer,{id:other.id});
+other=(await call('session-buddy-invite',newcomer,{id:pendingRoster.selfID,group:room})).sessionBuddyInvites[0];
+await call('session-buddy-decline',pending,{id:other.id});
+assert.equal((await call('status',newcomer)).sessionBuddyInvites.length,0);
+await call('session-buddy-invite',newcomer,{id:pendingRoster.selfID,group:room},409);
+const last=(await call('session-buddy-invite',existing,{id:pendingRoster.selfID,group:room})).sessionBuddyInvites[0];
+await call('session-end',existing,{group:room});
+await call('session-buddy-invite',existing,{id:pendingRoster.selfID,group:room},403);
+assert((await call('session-buddy-accept',pending,{id:last.id})).members.some(m=>m.id===existingRoster.selfID));
+console.log('Session discovery and direct buddy invitations passed: non-friend roster/map, pending/outsider isolation, explicit acceptance, repeat protection, decline/cancel, and unchanged session membership.');

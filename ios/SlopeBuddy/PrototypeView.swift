@@ -554,6 +554,11 @@ struct PrototypeView: UIViewRepresentable {
                     await profileUpdate?.value
                     await buddies.accept(name: profileName, facebookPhoto: facebookPhoto, avatar: sharedAvatar)
                 }
+            case "session-buddy-invite", "session-buddy-accept", "session-buddy-decline", "session-buddy-cancel":
+                guard PreviewIsolation.enabled, !recorder.isVirtualResort, UUID(uuidString: text) != nil else { return }
+                let group = action == "session-buddy-invite" ? activeRoom?.uuidString.lowercased() : nil
+                if action == "session-buddy-invite" && group == nil { return }
+                Task { await buddies.sessionBuddyInvitation(action, id: text, group: group); scheduleSnapshot() }
             case "decline": buddies.discard()
             case "remove": Task { await buddies.remove(text) }
             case "read": buddies.markRead(text == "yes")
