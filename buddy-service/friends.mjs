@@ -135,7 +135,7 @@ export class SkiFriends {
       const code=newSecret(), inviteID=crypto.randomUUID(), codeHash=await hash(code);
       this.sql.exec("DELETE FROM invites WHERE sender=? AND expires<?",id,now());
       if(this.rows("SELECT COUNT(*) AS total FROM invites WHERE sender=?",id)[0].total>=25)return fail(409);
-      this.sql.exec("INSERT INTO invites VALUES (?,?,?,?,?)",inviteID,codeHash,id,name,now()+14*86400);
+      this.sql.exec("INSERT INTO invites VALUES (?,?,?,?,?)",inviteID,codeHash,id,name,now()+(this.plus&&body.direct===true?600:14*86400));
       return json({code,id:inviteID},201);
     }
     if(action==="preview"||action==="accept"){

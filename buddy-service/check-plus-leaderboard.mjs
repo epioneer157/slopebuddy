@@ -6,7 +6,13 @@ async function call(action,token,body,expected=200){
   assert.equal(res.status,expected,action);return res.json();
 }
 const a=(await call('create',null,{name:'Preview score check A'},201)).token,b=(await call('create',null,{name:'Preview score check B'},201)).token,c=(await call('create',null,{name:'Preview outsider'},201)).token;
-const invite=await call('invite',a,{name:'B'},201);await call('accept',b,{code:invite.code});
+const invite=await call('invite',a,{name:'B',direct:true},201);
+await call('accept',a,{code:invite.code},404); // scanning your own QR cannot consume it
+const accepted=await call('accept',b,{code:invite.code});
+assert(accepted.members.some(m=>m.name==='Preview score check A'&&m.status==='accepted'));
+assert((await call('status',a)).members.some(m=>m.name==='Preview score check B'&&m.status==='accepted'));
+await call('accept',c,{code:invite.code},404); // single-use QR
+
 const roster=await call('status',a), group=crypto.randomUUID();
 await call('session-start',a,{group,resort:'sugar',name:'Sugar Mountain Resort',recipients:[roster.members[0].id]});
 await call('session-join',b,{group,resort:'sugar'});

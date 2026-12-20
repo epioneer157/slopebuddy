@@ -102,3 +102,20 @@ assert.match(recorderGrace,/recordingDeparture\.observe\(fix, resort: resort\)/)
 assert.match(swift,/else if self\.sharing \{ self\.buddies\.stopSharing\(\) \}/);
 console.log('Verified separate invite-resort grace routing and unchanged strict recording start/location sharing.');
 
+
+
+const previewPage=read('buddy-service/worker.mjs');
+const previewScript=previewPage.match(/<script>([\s\S]*?)<\/script>/)[1].replace('${direct?0:1}','0');
+for(const [hash,search,expected] of [['#'+code,'',true],['','?code='+code,true],['#'+code,'?code='+code,true],['#bad','?code='+code,false],['','',false]]){
+  const anchor={hidden:true};let cleaned=false;
+  vm.runInNewContext(previewScript,{URLSearchParams,encodeURIComponent,location:{hash,search,pathname:'/join/qr'},history:{replaceState(){cleaned=true}},document:{getElementById:()=>anchor}});
+  assert.equal(anchor.hidden,!expected);
+  if(expected)assert.equal(anchor.href,'slopebuddy-plus://invite?code='+encodeURIComponent(code)+'&confirm=0');
+  if(search)assert(cleaned,'remove short-lived QR token from browser query');
+}
+assert.match(app,/\.onContinueUserActivity\(NSUserActivityTypeBrowsingWeb\)/);
+assert.match(swift,/inviteTask == nil && buddies.pendingCode == nil/);
+assert.match(route,/url.queryItems = \[URLQueryItem\(name: "code", value: code\)\]/);
+assert.match(service,/Buddy invitation accepted/);
+assert.match(shared,/this.plus&&body.direct===true\?600:14\*86400/);
+console.log('Verified preview QR fragment loss, native fallback, duplicate lifecycle event protection, and expiring QR token.');

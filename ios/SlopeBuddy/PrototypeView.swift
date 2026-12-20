@@ -62,6 +62,9 @@ struct PrototypeView: UIViewRepresentable {
         private var openSessionOnResume = false
         private var inviteDestinationOnActivation = false
         private var openedInvitation: UUID?
+        private var lastInviteCode: String?
+        private var lastInviteAt = Date.distantPast
+        private var inviteTask: Task<Void, Never>?
         private var showingInvitation = false
         private var qrCode: String?
         private var qrRequestID = UUID()
@@ -110,6 +113,10 @@ struct PrototypeView: UIViewRepresentable {
         func receive(_ invitation: SlopeInvitation) {
             guard invitation.id != openedInvitation else { return }
             openedInvitation = invitation.id
+            // Universal Links can be delivered as both a URL and a user activity.
+            guard lastInviteCode != invitation.code || Date.now.timeIntervalSince(lastInviteAt) > 8 else { return }
+            lastInviteCode = invitation.code
+            lastInviteAt = .now
             // A deep link may arrive before the scene becomes active. Its Buddies
             // destination wins over the ordinary foreground Session reset.
             if !foreground { inviteDestinationOnActivation = true }
@@ -217,7 +224,7 @@ struct PrototypeView: UIViewRepresentable {
                     openSessionOnResume = false
                     showingInvitation = true
                 } else {
-                    openSessionOnResume = !showingInvitation
+                    openSessionOnResume = !showingInvitation && inviteTask == nil && buddies.pendingCode == nil
                 }
                 openPushDestination()
                 scheduleSnapshot()
@@ -493,7 +500,7 @@ struct PrototypeView: UIViewRepresentable {
                 Task {
                     await profileUpdate?.value
                     guard qrRequestID == requestID else { return }
-                    await buddies.invite(ownName: profileName, name: "New buddy", email: "")
+                    await buddies.invite(ownName: profileName, name: "New buddy", email: "", direct: action == "inviteQR")
                     guard qrRequestID == requestID else { return }
                     if action == "inviteQR", let url = buddies.inviteQRCodeURL {
                         makeQR(url.absoluteString)
@@ -750,17 +757,21 @@ struct PrototypeView: UIViewRepresentable {
         private func openBuddyInvite(_ code: String, direct: Bool) {
             qrStatus = ""
             showingInvitation = true
+            openSessionOnResume = false
             scheduleSnapshot()
-            Task {
+            inviteTask?.cancel()
+            inviteTask = Task {
                 await profileUpdate?.value
-                // Don't silently drop a Camera link if a QR is being generated
-                // or another buddy request is finishing.
                 while buddies.busy {
                     try? await Task.sleep(for: .milliseconds(100))
                     if Task.isCancelled { return }
                 }
+                guard !Task.isCancelled else { return }
                 await buddies.openInvite(code, ownName: profileName,
                                          facebookPhoto: facebookPhoto, avatar: sharedAvatar, joinOnOpen: direct)
+                guard !Task.isCancelled else { return }
+                inviteTask = nil
+                openSessionOnResume = false
                 showingInvitation = true
                 scheduleSnapshot()
             }

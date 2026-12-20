@@ -1132,12 +1132,12 @@ function SkiApp({profileId,changeProfile}){
         !value.history.some(day=>sessionKey(day)===previous.selected);
       const invitation=value.buddy?.openInvitation;
       if(invitation)window.slopeNative('handleInvitation');
-      const home=value.openSession&&!invitation;
+      const home=value.openSession&&!invitation&&!value.buddy?.pendingCode;
       const tab=invitation?'Buddies':home?'Session':finished?'RunsDay':removed?'Runs':previous.tab;
       if(home){setPickBuddies(false);setContinueDay(null);setDeleteDay(null);window.scrollTo(0,0)}
       current.current={...previous,active:!!value.session,paused:value.paused,
         d:data,p:data,tab,history:value.history,selected:home||removed?null:finished?sessionKey(finished):previous.selected};
-      if(finished&&!invitation)window.scrollTo(0,0);
+      if(invitation||finished)window.scrollTo(0,0);
       setNative(value);
       setState(current.current);
     };

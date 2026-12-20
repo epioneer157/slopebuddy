@@ -54,17 +54,23 @@ struct SlopeBuddyApp: App {
     var body: some Scene {
         WindowGroup {
             PrototypeView(invitation: invitation, recorder: appDelegate.recorder)
-                .onOpenURL { url in
-                    if let route = BuddyInviteRoute.parse(url) {
-                        // SwiftUI delivers Universal Links here on cold and warm launches.
-                        invitation = PrototypeView.SlopeInvitation(code: route.code, direct: route.direct)
-                    } else if url.scheme != "slopebuddy", FacebookPhoto.isConfigured {
-                        ApplicationDelegate.shared.application(.shared, open: url, options: [:])
-                    }
+                .onOpenURL { url in handleInviteURL(url) }
+                .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
+                    if let url = activity.webpageURL { handleInviteURL(url) }
                 }
                 .ignoresSafeArea()
                 .preferredColorScheme(.dark)
         }
     }
+    private func handleInviteURL(_ url: URL) {
+        if let route = BuddyInviteRoute.parse(url) {
+            invitation = PrototypeView.SlopeInvitation(code: route.code, direct: route.direct)
+        } else if BuddyInviteRoute.isInviteURL(url) {
+            invitation = PrototypeView.SlopeInvitation(code: "", direct: true)
+        } else if url.scheme != "slopebuddy", FacebookPhoto.isConfigured {
+            ApplicationDelegate.shared.application(.shared, open: url, options: [:])
+        }
+    }
+
 }
 

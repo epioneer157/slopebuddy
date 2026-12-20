@@ -181,6 +181,7 @@ final class BuddyService: ObservableObject {
         var goal: Double? = nil
         var kind: String? = nil
         var team: String? = nil
+        var direct: Bool? = nil
     }
 
     @Published private(set) var roster: Roster?
@@ -428,14 +429,14 @@ final class BuddyService: ObservableObject {
         apply(updated)
     }
 
-    func invite(ownName: String, name: String, email: String) async {
+    func invite(ownName: String, name: String, email: String, direct: Bool = false) async {
         guard !busy, configured else { return }
         inviteLink = nil
         busy = true
         defer { busy = false }
         do {
             try await createIdentity(ownName)
-            let response: Invite = try await request("invite", payload: Payload(name: name))
+            let response: Invite = try await request("invite", payload: Payload(name: name, direct: direct))
             inviteLink = BuddyInviteRoute.inviteURL(code: response.code, direct: false)
             inviteEmail = email
             error = nil
@@ -457,10 +458,13 @@ final class BuddyService: ObservableObject {
         }
         let parts = code.split(separator: ".")
         guard parts.count == 2, parts.allSatisfy({ UUID(uuidString: String($0)) != nil }) else {
-            error = "Check the invite link or code."
+            error = "This Buddy Invite is missing its code. Ask your buddy to generate a new QR code."
+            sessionStatus = error ?? ""
             return
         }
         pendingCode = code
+        error = nil
+        sessionStatus = ""
         self.joinOnOpen = joinOnOpen
         inviter = nil
         inviterAvatar = nil
@@ -471,9 +475,16 @@ final class BuddyService: ObservableObject {
         do {
             try await createIdentity(ownName)
             if joinOnOpen {
-                let result: Roster = try await request("accept", payload: acceptance(code: code, name: ownName, facebookPhoto: facebookPhoto, avatar: avatar))
+                // Friendship acceptance must not fail because an optional profile
+                // image needs syncing. The authenticated identity is sufficient.
+                let payload = PreviewIsolation.enabled ? Payload(code: code) : acceptance(code: code, name: ownName, facebookPhoto: facebookPhoto, avatar: avatar)
+                let result: Roster = try await request("accept", payload: payload)
+                let newBuddy = result.members.first { member in
+                    member.status == "accepted" && !(roster?.members.contains(where: { $0.id == member.id && $0.status == "accepted" }) ?? false)
+                }
                 apply(result)
                 discard()
+                sessionStatus = newBuddy.map { "\($0.name) added to Buddies." } ?? "Buddy invitation accepted."
             } else {
                 let result: Preview = try await request("preview", payload: Payload(code: code))
                 inviter = result.inviter
@@ -481,7 +492,7 @@ final class BuddyService: ObservableObject {
                 inviterFacebookPhoto = result.inviterFacebookPhoto
                 error = nil
             }
-        } catch { self.error = "This invitation couldn’t be opened. It may have expired or already been used." }
+        } catch { self.error = "Couldn’t add this buddy. Check your connection, confirm both phones use the same beta, and try a new QR code."; sessionStatus = self.error ?? "" }
     }
 
     private func acceptance(code: String, name: String, facebookPhoto: String, avatar: String) -> Payload {

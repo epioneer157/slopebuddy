@@ -107,6 +107,8 @@ jobs:
         run: |
           swiftc SlopeBuddy/BuddyInviteRoute.swift Checks/InviteRoutes/main.swift -o "$RUNNER_TEMP/check-invite-routes"
           "$RUNNER_TEMP/check-invite-routes"
+          swiftc -D SLOPEBUDDY_PLUS_PREVIEW SlopeBuddy/BuddyInviteRoute.swift Checks/InviteRoutes/main.swift -o "$RUNNER_TEMP/check-preview-invite-routes"
+          "$RUNNER_TEMP/check-preview-invite-routes"
       - name: Check ski run detection
         run: |
           swiftc -D SLOPEBUDDY_INTERNAL SlopeBuddy/SkiSession.swift SlopeBuddy/Resort.swift Checks/main.swift -o "$RUNNER_TEMP/check-ski-runs"

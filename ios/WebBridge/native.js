@@ -306,8 +306,8 @@ function BuddyInviteToast({native,onBuddies,onProfile}) {
     const verified=!!name;
     card={name,photo:buddy.inviterAvatar||buddy.inviterFacebookPhoto,
       message:verified?name+' invited you to be Buddies in SlopeBuddy.':
-        !hasName?'Add your name to open your Buddy Invite.':'Open your Buddy Invite.',
-      actionLabel:verified?'Accept Invite':hasName?'Open Invite':'Add Name',
+        !hasName?'Add your name to open your Buddy Invite.':buddy.error||'Open your Buddy Invite.',
+      actionLabel:verified?'Accept Invite':hasName?(buddy.error?'Try Again':'Open Invite'):'Add Name',
       disabled:!!buddy.busy,
       onAccept:()=>verified?nativeCommand('accept'):hasName?
         nativeCommand('join',buddy.pendingCode,{direct:buddy.joinOnOpen}):onProfile?.(),

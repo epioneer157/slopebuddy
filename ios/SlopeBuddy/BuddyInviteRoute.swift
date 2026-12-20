@@ -23,6 +23,12 @@ struct BuddyInviteRoute: Equatable {
         url.scheme = "https"
         url.host = publicHost
         url.path = direct ? "/join/qr" : "/join"
+        // Camera/Universal Link handoffs may lose the fragment. In the isolated
+        // beta only, use a short-lived QR token in the query as well. Text invites
+        // stay fragment-only, and production links are unchanged.
+        #if SLOPEBUDDY_PLUS_PREVIEW
+        if direct { url.queryItems = [URLQueryItem(name: "code", value: code)] }
+        #endif
         url.fragment = code
         return url.url
     }
@@ -31,9 +37,18 @@ struct BuddyInviteRoute: Equatable {
         if url.scheme == "https", url.port == nil, url.user == nil, url.password == nil,
            ((url.host == publicHost && ["/join", "/join/qr"].contains(url.path)) ||
             (url.host == legacyHost && url.path == "/join")) {
-            guard let fragment = url.fragment,
-                  let code = fragment.split(separator: "~", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init),
-                  validCode(code) else { return nil }
+            var code = url.fragment?.split(separator: "~", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init)
+            #if SLOPEBUDDY_PLUS_PREVIEW
+            if url.path == "/join/qr" {
+                let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.filter { $0.name == "code" } ?? []
+                guard query.count <= 1 else { return nil }
+                if let queryCode = query.first?.value {
+                    guard code == nil || code == queryCode else { return nil }
+                    code = queryCode
+                }
+            }
+            #endif
+            guard let code, validCode(code) else { return nil }
             return BuddyInviteRoute(code: code, direct: url.path == "/join/qr")
         }
         #if SLOPEBUDDY_PLUS_PREVIEW
@@ -47,6 +62,12 @@ struct BuddyInviteRoute: Equatable {
               validCode(code) else { return nil }
         let confirm = items.contains { $0.name == "confirm" && $0.value == "1" }
         return BuddyInviteRoute(code: code, direct: !confirm)
+    }
+
+    static func isInviteURL(_ url: URL) -> Bool {
+        (url.scheme == "https" && [publicHost, legacyHost].contains(url.host ?? "") &&
+            ["/join", "/join/qr"].contains(url.path)) ||
+        (url.scheme == inviteScheme && url.host == "invite")
     }
 
     private static func validCode(_ code: String) -> Bool {
