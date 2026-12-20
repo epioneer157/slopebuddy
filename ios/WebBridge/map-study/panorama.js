@@ -351,16 +351,18 @@
   Object.assign(cinema.style,{position:'absolute',inset:'0',width:'100%',height:'100%',zIndex:'4',pointerEvents:'none',display:'none'});
   map.append(cinema);
   let cinemaRoutes=[],cinemaFrame=null,cinemaPrevious=null,classicView=null,capture=null,recording=false;
+  let cinemaZoomFactor=1,cinemaAutoZoom=2.4;
   const project=(point,w,h)=>{const v=new THREE.Vector3(...point).project(camera);return [(v.x+1)*w/2,(1-v.y)*h/2]};
   const world=p=>p&&track.point([p.longitude,p.latitude]);
   function clearCinema(){
-    cinemaRoutes=[];cinemaFrame=null;cinemaPrevious=null;replayPosition=null;cinema.style.display='none';track.canvas.style.visibility='';
+    cinemaRoutes=[];cinemaFrame=null;cinemaPrevious=null;cinemaZoomFactor=1;replayPosition=null;cinema.style.display='none';track.canvas.style.visibility='';
     if(classicView){target.copy(classicView.target);yaw=classicView.yaw;pitch=classicView.pitch;zoom=classicView.zoom;classicView=null}
     if(recording)finishRecording('Replay closed before export finished.');
     queueDraw();
   }
   window.addEventListener('message',event=>{
     if(event.source!==parent||!trustedMapOrigin(event.origin)||!sugarSessionView)return;
+    if(event.data?.type==='slope-replay-zoom'){adjustReplayZoom(event.data.factor);return}
     if(event.data?.type==='slope-cinematic-export'){startRecording();return}
     if(event.data?.type!=='slope-cinematic')return;
     const message=event.data.scene;
@@ -394,6 +396,8 @@
     if(mode==='cinematic'&&shot<2){const u=ease(clamp((phase-shot-.55)/.45,0,1));angle=blend(angle,[bearing,bearing-45][shot],u);incline=blend(incline,[31,61][shot],u);magnification=blend(magnification,[3.8,2.1][shot],u)}
     const destination=new THREE.Vector3(...point);
     if(mode==='buddies'){const positions=[point,...(peers||[]).filter(Boolean).map(p=>track.point(p.position)).filter(Boolean)];const bounds=new THREE.Box3();positions.forEach(p=>bounds.expandByPoint(new THREE.Vector3(...p)));bounds.getCenter(destination);const span=bounds.getSize(new THREE.Vector3());magnification=clamp(viewHeight(map.clientWidth/map.clientHeight)/Math.max(300,span.length()*1.8),1,3)}
+    cinemaAutoZoom=magnification;
+    magnification=clamp(magnification*cinemaZoomFactor,.65,8);
     const first=!cinemaPrevious,dt=first?1/60:clamp((now-cinemaPrevious.now)/1000,0,.05);
     // Only initial entry positions the camera immediately; all camera mode changes ease.
     if(first){target.copy(destination);yaw=angle;pitch=incline;zoom=magnification;}
@@ -660,7 +664,20 @@
     const up = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld,1);
     target.addScaledVector(right,dx*worldPerPixel).addScaledVector(up,-dy*worldPerPixel);
   }
+  function adjustReplayZoom(factor){
+    if(!Number.isFinite(factor)||factor<=0)return;
+    if(cinemaFrame){
+      cinemaZoomFactor=clamp(cinemaAutoZoom*cinemaZoomFactor*factor,.65,8)/cinemaAutoZoom;
+      queueDraw();
+    }else if(replayPosition){
+      const point=track.point(replayPosition);
+      if(point)target.set(...point);
+      zoomTo(zoom*factor);
+      queueDraw();
+    }
+  }
   function zoomTo(next,x=map.clientWidth/2,y=map.clientHeight/2) {
+    if(cinemaFrame){adjustReplayZoom(next/zoom);return}
     next=clamp(next,1,4.5);
     if(next===zoom)return;
     const w=map.clientWidth,h=map.clientHeight;
@@ -694,6 +711,7 @@
   }
   function resetView() {
     pointers.clear();
+    if(cinemaFrame){cinemaZoomFactor=1;queueDraw();return}
     fittedInitial=false;
     target.copy(origin);
     zoomTo(1);
@@ -731,11 +749,13 @@
       const before=pair();
       pointers.set(event.pointerId,next);
       const after=pair();
+      if(cinemaFrame){if(before.distance>4)adjustReplayZoom(after.distance/before.distance);return}
       if(before.distance>4)zoomTo(zoom*after.distance/before.distance,before.x,before.y);
       shiftTarget(before.x-after.x,before.y-after.y,viewHeight(map.clientWidth/map.clientHeight)/map.clientHeight/zoom);
       queueDraw();
     }else{
       pointers.set(event.pointerId,next);
+      if(cinemaFrame)return;
       if(event.shiftKey){
         shiftTarget(previous.x-next.x,previous.y-next.y,viewHeight(map.clientWidth/map.clientHeight)/map.clientHeight/zoom);
         queueDraw();

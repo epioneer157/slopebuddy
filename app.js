@@ -703,6 +703,7 @@ function SugarPanorama({replayEnabled=false,replayExample=false,replayResort='',
     setExportStatus('Rendering a 15-second highlight… keep this screen open.');
     frame.current?.contentWindow?.postMessage({type:'slope-cinematic-export'},targetOrigin);
   }
+  function replayZoom(factor){frame.current?.contentWindow?.postMessage({type:'slope-replay-zoom',factor},targetOrigin)}
   function sendReplay(position){replayPosition.current=position;frame.current?.contentWindow?.postMessage({type:'slope-replay-position',position},targetOrigin)}
   const sent=React.useRef({sourceId:null,counts:[]});
   const [expanded,setExpanded]=React.useState(false);
@@ -776,9 +777,9 @@ function SugarPanorama({replayEnabled=false,replayExample=false,replayResort='',
       window.removeEventListener('message',onMessage);
     };
   },[expanded,buddies,onOwn,onBuddy,onTrackCoverage,buddiesControl,onBuddyVisibilityChange]);
-  return h(React.Fragment,null,h('section',{className:'session-panorama'+(expanded?' panorama-expanded':''),
+  return h(React.Fragment,null,h('section',{className:'session-panorama'+(expanded?' panorama-expanded':'')+(replayOpen?' replay-active':''),
     'aria-label':mapName},
-    h('iframe',{ref:frame,src:'map-study/index.html?session=1&rev=23&resort='+resort+(allowSample?'&sample=1':'')+(historyPlayback?'&history=1':'')+(buddiesControl?'&buddies=1':''),title:mapName,
+    h('iframe',{ref:frame,src:'map-study/index.html?session=1&rev=24&resort='+resort+(allowSample?'&sample=1':'')+(historyPlayback?'&history=1':'')+(buddiesControl?'&buddies=1':''),title:mapName,
       onLoad:()=>{
         if(terrain)frame.current.contentWindow.postMessage({type:'terrain-data',model:terrain,name:terrainName},targetOrigin);
         sendMap(true);sendReplay(replayPosition.current);for(const message of Object.values(replayScene.current))if(message)sendScene(message);
@@ -787,6 +788,9 @@ function SugarPanorama({replayEnabled=false,replayExample=false,replayResort='',
     h('button',{type:'button',ref:opener,className:'panorama-expand',
       'aria-label':expanded?'Close full-screen map':'Expand map','aria-expanded':expanded,
       onClick:expanded?collapse:()=>setExpanded(true)},icon(expanded?'close':'expand')),
+    replayOpen&&h('div',{className:'replay-zoom-controls',role:'group','aria-label':'Replay zoom'},
+      h('button',{type:'button','aria-label':'Zoom in',onClick:()=>replayZoom(1.25)},'+'),
+      h('button',{type:'button','aria-label':'Zoom out',onClick:()=>replayZoom(1/1.25)},'−')),
     terrain?h('small',{className:'panorama-credit'},h('a',{href:'https://registry.opendata.aws/terrain-tiles/'},'Elevation · Mapzen Terrain Tiles'),' · ',h('a',{href:'https://www.openstreetmap.org/copyright'},'© OpenStreetMap contributors')):h('small',{className:'panorama-credit'},
       h('a',{href:'https://www.openstreetmap.org/copyright'},'© OpenStreetMap contributors'),' · ',
       h('a',{href:'https://www.usgs.gov/3d-elevation-program'},'USGS 3DEP'))),

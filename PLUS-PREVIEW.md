@@ -28,3 +28,6 @@ Run `node scripts/check-plus-experience.cjs` plus JS syntax checks. A macOS buil
 
 ## Replay UX refinement
 Saved Runs opens on the original mountain overview with all recorded trails; **Watch replay** explicitly opens playback. **Done** returns to the prior overview/selected run. Each downhill leg uses its overall course heading, not the skier's instantaneous turns. Camera angles ease across runs and modes with a wall-clock rotation limit; follow position is smoothed independently. Overhead remains fixed and Flyover sweeps gradually in one direction.
+
+## Replay controls
+Inline replay and full-screen replay have +/− zoom controls. Full-screen cinematic pinch gestures also change the camera's zoom without changing its course or losing its automatic follow; zoom changes ease with the camera. The last user-selected playback speed is saved on the device in both Classic and Cinematic; temporary highlight video speed does not change the preference. The full-screen replay dock reserves 100px plus the bottom safe area, rather than covering the map. Additional run and recording options are available through the ellipsis.
