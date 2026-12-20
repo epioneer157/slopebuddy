@@ -86,7 +86,7 @@ const PlusExperience=(()=>{
     if(!Number.isFinite(time)||!route.intervals.length)return null;
     let lo=0,hi=route.intervals.length-1;
     while(lo<hi){const mid=(lo+hi)>>1;if(route.intervals[mid].b.time<time)lo=mid+1;else hi=mid}
-    const i=route.intervals[lo];if(!Number.isFinite(i.a.time)||!Number.isFinite(i.b.time)||time<i.a.time||time>i.b.time)return null;
+    const i=route.intervals[lo];if(!Number.isFinite(i.a.time)||!Number.isFinite(i.b.time)||i.b.time<=i.a.time||time<i.a.time||time>i.b.time)return null;
     return sampleAt(route,i.start+(time-i.a.time)/(i.b.time-i.a.time)*(i.end-i.start));
   }
   function routeFile(segments,resort,name){
@@ -103,7 +103,7 @@ const PlusExperience=(()=>{
     return {name:value.name.slice(0,40),route};
   }
   function Replay({segments,onPosition,onScene,onExport,example=false,expanded=false,resort='',name='You',runGroups=[],focus=null,onRunSelect,exportStatus=''}){
-    const [classic,setClassic]=React.useState(false);
+    const [classic,setClassic]=React.useState(false),[consent,setConsent]=React.useState('');
     const [elapsed,setElapsed]=React.useState(0),[playing,setPlaying]=React.useState(false),[rate,setRate]=React.useState(5),[mode,setMode]=React.useState('cinematic'),[speedColor,setSpeedColor]=React.useState(true),[friends,setFriends]=React.useState([]),[notice,setNotice]=React.useState('');
     const routeKey=segments.map(s=>[s.length,s[0]?.time,s.at(-1)?.time,s[0]?.longitude,s.at(-1)?.longitude,s[0]?.latitude,s.at(-1)?.latitude].join(':')).join('|');
     const route=React.useMemo(()=>cinematicRoute(segments),[routeKey]),pos=React.useRef(0),clock=React.useRef(null),lastScene=React.useRef(onScene);lastScene.current=onScene;
@@ -114,7 +114,8 @@ const PlusExperience=(()=>{
     React.useEffect(()=>{if(!playing||classic)return;let frame;clock.current=null;const tick=now=>{if(clock.current!==null)pos.current=Math.min(route.total,pos.current+Math.min(.12,(now-clock.current)/1000)*rate);clock.current=now;setElapsed(pos.current);if(pos.current>=route.total){setPlaying(false);return}frame=requestAnimationFrame(tick)};frame=requestAnimationFrame(tick);return()=>cancelAnimationFrame(frame)},[playing,rate,route,classic]);
     const restart=()=>{pos.current=0;setElapsed(0);setPlaying(false)};
     const importFile=async e=>{const file=e.target.files?.[0];e.target.value='';if(!file)return;try{if(file.size>6e6||friends.length>=4)throw Error('Add up to four buddy routes under 6 MB each.');const item=validateRouteFile(JSON.parse(await file.text()),resort,route);setFriends(old=>[...old,item]);setMode('buddies');setNotice('Buddy route added.')}catch(error){setNotice(error.message||'Could not open route.')}};
-    const shareRoute=()=>{if(example||!route.total)return;if(!window.confirm('Share this recording’s GPS coordinates and timestamps with someone you choose? They can keep a copy.'))return;const json=JSON.stringify(routeFile(segments,resort,name));if(json.length>6e6){setNotice('Select an individual run to share a smaller file.');return}if(window.slopeNative)window.slopeNative('shareReplayRoute','',{json});else{const url=URL.createObjectURL(new Blob([json],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='SlopeBuddy-route.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}};
+    const shareRoute=()=>{setConsent('');if(example||!route.total)return;const json=JSON.stringify(routeFile(segments,resort,name));if(json.length>6e6){setNotice('Select an individual run to share a smaller file.');return}if(window.slopeNative)window.slopeNative('shareReplayRoute','',{json});else{const url=URL.createObjectURL(new Blob([json],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='SlopeBuddy-route.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}};
+    const startExport=()=>{setConsent('');pos.current=0;setElapsed(0);setRate(Math.max(1,route.total/15));setPlaying(true);onExport?.()};
     const clockText=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
     if(!route.total)return null;
     if(classic)return h(ClassicReplay,{segments,onPosition,example,expanded,onCinematic:()=>setClassic(false)});
@@ -126,8 +127,9 @@ const PlusExperience=(()=>{
       h('div',{className:'plus-replay-top'},h('span',null,clockText(elapsed)),h('span',null,clockText(route.total))),
       h('input',{type:'range',min:0,max:route.total,step:Math.min(.25,route.total),value:elapsed,'aria-label':'Replay position',onChange:e=>{pos.current=Number(e.target.value);setElapsed(pos.current)}}),
       h('div',{className:'plus-replay-controls'},h('button',{className:'hot',onClick:()=>{if(pos.current>=route.total){pos.current=0;setElapsed(0)}setPlaying(!playing)}},icon(playing?'stop':'play'),playing?'Pause':'Play'),h('button',{onClick:restart},'Restart'),h('select',{'aria-label':'Playback speed',value:rate,onChange:e=>setRate(+e.target.value)},...[...new Set([1,2,5,10,rate])].map(v=>h('option',{key:v,value:v},[1,2,5,10].includes(v)?v+'×':'Highlight')))),
-      h('div',{className:'cinematic-options'},h('label',null,h('input',{type:'checkbox',checked:speedColor,onChange:e=>setSpeedColor(e.target.checked)}),' Speed colors'),h('button',{onClick:()=>{if(mode==='buddies'&&friends.length&&!window.confirm('Export a video containing your buddies’ shared routes? Make sure they agree to this.'))return;pos.current=0;setElapsed(0);setRate(Math.max(1,route.total/15));setPlaying(true);onExport?.()}},'Export 15s video')),
-      mode==='buddies'&&h('div',{className:'cinematic-buddies'},h('small',null,'Add only routes buddies chose to share from the same resort and time. No routes are uploaded.'),h('label',{className:'cinematic-file'},'Add buddy route',h('input',{type:'file',accept:'.json,application/json',onChange:importFile,disabled:example||friends.length>=4})),!example&&h('button',{onClick:shareRoute},'Share my route file'),...friends.map((f,i)=>h('div',{key:i},h('span',{style:{color:colors[i+1]}},'● '),f.name,h('button',{onClick:()=>setFriends(old=>old.filter((_,j)=>j!==i))},'Remove')))),
+      h('div',{className:'cinematic-options'},h('label',null,h('input',{type:'checkbox',checked:speedColor,onChange:e=>setSpeedColor(e.target.checked)}),' Speed colors'),h('button',{onClick:()=>{if(mode==='buddies'&&friends.length)setConsent('video');else startExport()}},'Export 15s video')),
+      mode==='buddies'&&h('div',{className:'cinematic-buddies'},h('small',null,'Add only routes buddies chose to share from the same resort and time. No routes are uploaded.'),h('label',{className:'cinematic-file'},'Add buddy route',h('input',{type:'file',accept:'.json,application/json',onChange:importFile,disabled:example||friends.length>=4})),!example&&h('button',{onClick:()=>setConsent('route')},'Share my route file'),...friends.map((f,i)=>h('div',{key:i},h('span',{style:{color:colors[i+1]}},'● '),f.name,h('button',{onClick:()=>setFriends(old=>old.filter((_,j)=>j!==i))},'Remove')))),
+      consent&&h('div',{className:'cinematic-consent',role:'group','aria-label':'Confirm sharing'},h('b',null,consent==='route'?'Share this GPS recording?':'Share a buddy highlight?'),h('small',null,consent==='route'?'The person you choose will receive exact GPS coordinates and timestamps and can keep a copy.':'Make sure everyone whose shared route appears agrees to the video.'),h('div',{className:'plus-replay-controls'},h('button',{onClick:()=>setConsent('')},'Cancel'),h('button',{className:'hot',onClick:consent==='route'?shareRoute:startExport},consent==='route'?'Share route':'Export video'))),
       (notice||exportStatus)&&h('small',{role:'status'},exportStatus||notice),h('small',null,example?'Sample timing; recorded speed and elevation are unavailable.':'Downhill GPS only · chairlifts, pauses and gaps skipped.'));
   }
   function Leaderboard({native}){

@@ -17,7 +17,8 @@ assert.equal(p.sampleAt(p.cinematicRoute([[{longitude:0,latitude:0},{longitude:1
 const read=f=>fs.readFileSync(f,'utf8');
 assert.match(read('plus-experience.js'),/function ClassicReplay/);
 assert.match(read('plus-experience.js'),/\[1,2,5,10/);
-assert.match(read('plus-experience.js'),/window.confirm\('Share this recording/);
+assert.match(read('plus-experience.js'),/Confirm sharing/);
+assert.doesNotMatch(read('plus-experience.js'),/window\.confirm/);
 assert.match(read('app.js'),/slope-cinematic-export-result/);
 assert.match(read('ios/WebBridge/map-study/panorama.js'),/captureStream\(24\)/);
 assert.match(read('ios/SlopeBuddy/PrototypeView.swift'),/case "shareReplayVideo":[\s\S]*?PreviewIsolation.enabled/);
