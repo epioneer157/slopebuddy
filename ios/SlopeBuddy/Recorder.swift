@@ -42,7 +42,7 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
 
     private var privateResortQuery: [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
-         kSecAttrService as String: "com.epioneer.slopebuddy.internal",
+         kSecAttrService as String: "com.epioneer.slopebuddy.internal" + PreviewIsolation.suffix,
          kSecAttrAccount as String: "private-resort-v1",
          kSecAttrSynchronizable as String: true]
     }
@@ -60,8 +60,8 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
         guard result == errSecSuccess else { return false }
         marshallPin = value.pin
         marshallAlignment = value.alignment
-        UserDefaults.standard.removeObject(forKey: Self.marshallPinKey)
-        UserDefaults.standard.removeObject(forKey: Self.marshallAlignmentKey)
+        PreviewIsolation.defaults.removeObject(forKey: Self.marshallPinKey)
+        PreviewIsolation.defaults.removeObject(forKey: Self.marshallAlignmentKey)
         return true
     }
 
@@ -79,13 +79,22 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
             if marshallAlignment.entrance != value.alignment.entrance || marshallAlignment.house != value.alignment.house {
                 marshallAlignment = value.alignment
             }
-            UserDefaults.standard.removeObject(forKey: Self.marshallPinKey)
-            UserDefaults.standard.removeObject(forKey: Self.marshallAlignmentKey)
+            PreviewIsolation.defaults.removeObject(forKey: Self.marshallPinKey)
+            PreviewIsolation.defaults.removeObject(forKey: Self.marshallAlignmentKey)
         } else if status == errSecItemNotFound {
+            #if SLOPEBUDDY_PLUS_PREVIEW
+            var original = privateResortQuery
+            original[kSecAttrService as String] = "com.epioneer.slopebuddy.internal"
+            original[kSecReturnData as String] = true
+            var legacy: CFTypeRef?
+            if SecItemCopyMatching(original as CFDictionary, &legacy) == errSecSuccess,
+               let data = legacy as? Data, let value = try? JSONDecoder().decode(PrivateResort.self, from: data),
+               value.pin.key == "marshall-hill", storePrivateResort(value, migrate: true) { return }
+            #endif
             marshallPin = nil
             marshallAlignment = MarshallAlignment()
             // Migrate a pin explicitly saved by this user. Never infer it from GPS history.
-            if let data = UserDefaults.standard.data(forKey: Self.marshallPinKey),
+            if let data = PreviewIsolation.defaults.data(forKey: Self.marshallPinKey),
                let saved = try? JSONDecoder().decode(Resort.self, from: data),
                saved.key == "marshall-hill" {
                 let pin = Self.marshallHills(latitude: saved.latitude, longitude: saved.longitude)
@@ -95,7 +104,7 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
     }
 
     private func legacyAlignment(for pin: Resort) -> MarshallAlignment {
-        guard let data = UserDefaults.standard.data(forKey: Self.marshallAlignmentKey),
+        guard let data = PreviewIsolation.defaults.data(forKey: Self.marshallAlignmentKey),
               let alignment = try? JSONDecoder().decode(MarshallAlignment.self, from: data),
               [alignment.entrance, alignment.house].compactMap({ $0 }).allSatisfy({ pin.containsMarshallLocation($0) })
         else { return MarshallAlignment() }
@@ -201,12 +210,22 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
     }()
     private var requestingResortFix = false
     private var sharingLocation = false
-    private let storeURL = URL.applicationSupportDirectory.appending(path: "SkiSessions.json")
+    private let storeURL = PreviewIsolation.file("SkiSessions.json")
     private var lastDetection: Date = .distantPast
     private var locating = false
 
     override init() {
         super.init()
+        #if SLOPEBUDDY_PLUS_PREVIEW
+        // Seed completed sessions for testing, without importing any active production room.
+        if !FileManager.default.fileExists(atPath: storeURL.path),
+           let data = try? Data(contentsOf: URL.applicationSupportDirectory.appending(path: "SkiSessions.json")),
+           let original = try? JSONDecoder().decode(Store.self, from: data) {
+            var history = original.history
+            for index in history.indices { history[index].buddySession = nil }
+            try? write(Store(active: nil, history: history, paused: false, deletedSessionIDs: original.deletedSessionIDs))
+        }
+        #endif
         if let data = try? Data(contentsOf: storeURL), let stored = try? JSONDecoder().decode(Store.self, from: data) {
             session = stored.active
             history = stored.history

@@ -166,7 +166,7 @@ final class BuddyService: ObservableObject {
         didSet { if sessionBusy { sessionRevision += 1 } }
     }
     private var sessionRevision = 0
-    private var roomsToEnd = Set(UserDefaults.standard.stringArray(forKey: "slope.friends.roomsToEnd") ?? [])
+    private var roomsToEnd = Set(PreviewIsolation.defaults.stringArray(forKey: "slope.friends.roomsToEnd") ?? [])
     private var token: String?
     private var poll: Task<Void, Never>?
     private var lastPublish: Date = .distantPast
@@ -177,7 +177,7 @@ final class BuddyService: ObservableObject {
     private var visible = false
     private var lastResort: String?
     private var resortSentAt: Date = .distantPast
-    private var seen: String? = UserDefaults.standard.string(forKey: "slope.friends.seen")
+    private var seen: String? = PreviewIsolation.defaults.string(forKey: "slope.friends.seen")
     private var signature: String?
     private var pushRegistered: String?
     private var requestedPushPermission = false
@@ -185,13 +185,16 @@ final class BuddyService: ObservableObject {
 
     private let keychainQuery: [String: Any] = [
         kSecClass as String: kSecClassGenericPassword,
-        kSecAttrService as String: "com.epioneer.slopebuddy.friends",
+        kSecAttrService as String: "com.epioneer.slopebuddy.friends" + PreviewIsolation.suffix,
         kSecAttrAccount as String: "device"
     ]
 
     private var endpoint: URL? {
         guard let value = Bundle.main.object(forInfoDictionaryKey: "BuddyServiceURL") as? String,
               let url = URL(string: value), url.scheme == "https", url.host != nil else { return nil }
+        #if SLOPEBUDDY_PLUS_PREVIEW
+        guard url.host == BuddyInviteRoute.publicHost, url.path.isEmpty || url.path == "/" else { return nil }
+        #endif
         return url
     }
 
@@ -265,8 +268,8 @@ final class BuddyService: ObservableObject {
                 UIApplication.shared.registerForRemoteNotifications()
             }
         } else { return }
-        guard let deviceToken = UserDefaults.standard.string(forKey: "slope.push.token") else { return }
-        let silence = UserDefaults.standard.bool(forKey: "slope.profile.silenceInvitesOffSlopes")
+        guard let deviceToken = PreviewIsolation.defaults.string(forKey: "slope.push.token") else { return }
+        let silence = PreviewIsolation.defaults.bool(forKey: "slope.profile.silenceInvitesOffSlopes")
         let signature = deviceToken + ":" + String(silence)
         if pushRegistered == signature { return }
         struct Registration: Decodable { let registered: Bool }
@@ -288,7 +291,7 @@ final class BuddyService: ObservableObject {
         self.visible = visible
         if visible {
             seen = signature
-            UserDefaults.standard.set(seen, forKey: "slope.friends.seen")
+            PreviewIsolation.defaults.set(seen, forKey: "slope.friends.seen")
             activity = false
         }
     }
@@ -591,7 +594,7 @@ final class BuddyService: ObservableObject {
 
     func endRoom(_ group: UUID) {
         roomsToEnd.insert(group.uuidString.lowercased())
-        UserDefaults.standard.set(Array(roomsToEnd), forKey: "slope.friends.roomsToEnd")
+        PreviewIsolation.defaults.set(Array(roomsToEnd), forKey: "slope.friends.roomsToEnd")
         Task { await closeQueuedRooms() }
     }
 
@@ -600,7 +603,7 @@ final class BuddyService: ObservableObject {
             guard let _: Roster = try? await request("session-end", payload: Payload(group: room)) else { continue }
             roomsToEnd.remove(room)
         }
-        UserDefaults.standard.set(Array(roomsToEnd), forKey: "slope.friends.roomsToEnd")
+        PreviewIsolation.defaults.set(Array(roomsToEnd), forKey: "slope.friends.roomsToEnd")
     }
 
     private var statsChangeBusy = false

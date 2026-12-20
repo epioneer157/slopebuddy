@@ -573,7 +573,7 @@ function NativeProfile({native}) {
       h('button',{type:'submit',className:'hot full',disabled:!name.trim()},'Save profile')),
     h('section',{className:'panel native-profile-card profile-avatar-panel'},
       h('h3',null,'Profile Avatars'),
-      h('button',{type:'button',className:'hot full',onClick:()=>nativeCommand('profileHeadshots')},'Choose or Buy Avatars')),
+      !native?.plusPreview&&h('button',{type:'button',className:'hot full',onClick:()=>nativeCommand('profileHeadshots')},'Choose or Buy Avatars')),
     h('section',{className:'panel profile-invite-preferences'},
       h('button',{type:'button',role:'switch','aria-checked':!!profile.silenceInvitesOffSlopes,
         className:'profile-invite-switch',

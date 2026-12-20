@@ -410,3 +410,5 @@ html:has(.buddy-picker[open]) { overflow: hidden; }
 @media(min-width:760px){.plus-metric-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.plus-recap .plus-metric-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
 
 .plus-replay-expanded{position:fixed;z-index:51;bottom:calc(env(safe-area-inset-bottom) + 26px);left:50%;transform:translateX(-50%);width:min(calc(100% - 24px),520px);box-sizing:border-box;box-shadow:0 5px 25px #12375444;background:#f5fbff}
+
+.plus-preview-banner{font-size:11px;font-weight:750;text-align:center;background:#ffe4b9;color:#673c09;padding:5px 8px;letter-spacing:.025em}

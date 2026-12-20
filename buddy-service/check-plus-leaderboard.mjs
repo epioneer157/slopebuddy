@@ -1,0 +1,32 @@
+import assert from 'node:assert/strict';
+const origin=process.argv[2];
+assert.equal(origin,'https://slopebuddy-plus-preview.epioneer-6a2.workers.dev');
+async function call(action,token,body,expected=200){
+  const res=await fetch(origin+'/friends/'+action,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:body===undefined?undefined:JSON.stringify(body)});
+  assert.equal(res.status,expected,action);return res.json();
+}
+const a=(await call('create',null,{name:'Preview score check A'},201)).token,b=(await call('create',null,{name:'Preview score check B'},201)).token,c=(await call('create',null,{name:'Preview outsider'},201)).token;
+const invite=await call('invite',a,{name:'B'},201);await call('accept',b,{code:invite.code});
+const roster=await call('status',a), group=crypto.randomUUID();
+await call('session-start',a,{group,resort:'sugar',name:'Sugar Mountain Resort',recipients:[roster.members[0].id]});
+await call('session-join',b,{group,resort:'sugar'});
+const generation=Date.now()/1000,location={latitude:36.13,longitude:-81.86,accuracy:8,time:generation};
+for(const t of [a,b])await call('presence',t,{generation,active:true,group});
+const stats={runs:3,mi:1.2,ft:1800};
+await call('location',a,{generation,location,stats});
+assert.equal((await call('status',b)).sessionStats.length,0,'no scores without consent');
+await call('stats-sharing',c,{group,active:true},403);
+await call('stats-sharing',a,{group,active:true});
+await call('location',a,{generation,location:{...location,time:generation+1},stats});
+const rows=(await call('status',b)).sessionStats;
+assert.equal(rows.length,1);assert.equal(rows[0].ft,1800);assert.equal(rows[0].runs,3);
+assert.equal((await call('status',c)).sessionStats.length,0,'outsiders cannot read scores');
+await call('stats-sharing',a,{group,active:false});
+await call('location',a,{generation,location:{...location,time:generation+2},stats});
+assert.equal((await call('status',b)).sessionStats.length,0,'opt-out rejects delayed scores');
+await call('stats-sharing',a,{group,active:true});
+await call('location',a,{generation,location:{...location,time:generation+3},stats});
+await call('presence',a,{generation:generation+4,active:false});
+assert.equal((await call('status',b)).sessionStats.length,0,'visibility off removes scores');
+for(const t of [a,b])await call('session-end',t,{group});
+console.log('Verified isolated live leaderboard: opt-in, private membership, opt-out and visibility reset.');

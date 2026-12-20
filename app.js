@@ -1305,6 +1305,7 @@ const currentTab=s.tab==='RunsDay'?'Runs':s.tab;
 const tabs=[['Session','session'],['Runs','route'],['Buddies','buddies'],['Profile','user']];
 return h('div',{className:(welcome?'welcome-shell':'app-shell'+(recording?' recording-shell':''))+(nativeUI?' native-shell':'')},
   !welcome&&h('header',{className:'app-header'},brand()),
+  native?.plusPreview&&h('div',{className:'plus-preview-banner',role:'status'},'PLUS BETA · Isolated test data'),
   window.SlopeInternal?.Banner&&h(window.SlopeInternal.Banner,{native}),
   h('main',{className:recording?'dark':''},v),
   h(AppFeedback,{profile:native?.profile?.status,profileRevision:native?.profile?.revision,history:native?.historyStatus,historyCount:s.history.length,

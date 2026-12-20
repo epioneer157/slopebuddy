@@ -1,7 +1,7 @@
 name: SlopeBuddy TestFlight
 on:
   push:
-    branches: [main]
+    branches: [main, feature/plus-experience]
     paths: ["ios/**", "app.js", "styles.css", "index.html", "resort-catalog.json", "resort-fallback-footprints.json", "resort-location.js", "scripts/**", ".github/workflows/slopebuddy-testflight.yml"]
   workflow_dispatch:
     inputs:
@@ -16,7 +16,60 @@ on:
 permissions:
   contents: read
 jobs:
+  preview-backend:
+    if: github.ref == 'refs/heads/feature/plus-experience'
+    runs-on: ubuntu-latest
+    outputs:
+      url: ${{ steps.deploy.outputs.url }}
+    defaults:
+      run:
+        working-directory: buddy-service
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Check preview features and backend
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          cd ..
+          node scripts/check-plus-experience.cjs
+          cd buddy-service
+          node check-session-directions.mjs
+          node --check worker.mjs
+          node --check friends.mjs
+      - name: Deploy strictly isolated preview Worker
+        id: deploy
+        env:
+          APPLE_APP_ID_PREFIX: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          : "${CLOUDFLARE_API_TOKEN:?Missing Cloudflare token}" "${CLOUDFLARE_ACCOUNT_ID:?Missing Cloudflare account ID}" "${APPLE_APP_ID_PREFIX:?Missing Apple team ID}"
+          test "$GITHUB_REF" = refs/heads/feature/plus-experience
+          # Separate Worker name, namespaces and data. Do not copy production secrets, APNs or identity records.
+          sed -e 's/^name = "slopebuddy-sessions"$/name = "slopebuddy-plus-preview"/' -e 's/^keep_vars = true$/keep_vars = false/' wrangler.toml > wrangler.preview.toml
+          grep -qx 'name = "slopebuddy-plus-preview"' wrangler.preview.toml
+          deployment="$(npx --yes wrangler@4.173.1 deploy --config wrangler.preview.toml --var "APPLE_APP_ID_PREFIX:$APPLE_APP_ID_PREFIX" --var "SLOPE_PLUS_PREVIEW:1" | tee /dev/stderr)"
+          url="https://slopebuddy-plus-preview.epioneer-6a2.workers.dev"
+          printf '%s' "$deployment" | grep -F "$url"
+          for attempt in {1..37}; do
+            if curl --fail --silent --max-time 8 "$url/health/sessions" | node -e 'let s="";process.stdin.on("data",x=>s+=x);process.stdin.on("end",()=>{try{if(JSON.parse(s).sessionSharing!==true)process.exit(1)}catch{process.exit(1)}})'; then break; fi
+            sleep 10
+          done
+          curl --fail --silent --show-error "$url/join" | grep -q 'SlopeBuddy Plus Beta'
+          curl --fail --silent --show-error "$url/join/qr" | grep -q 'slopebuddy-plus://invite'
+          node check-live.mjs "$url"
+          node check-friends.mjs "$url"
+          node check-plus-leaderboard.mjs "$url"
+          printf 'url=%s\n' "$url" >> "$GITHUB_OUTPUT"
+          printf 'Isolated beta Worker: %s\n' "$url" >> "$GITHUB_STEP_SUMMARY"
   build:
+    needs: [preview-backend]
+    if: always() && (needs.preview-backend.result == 'success' || (github.ref == 'refs/heads/main' && needs.preview-backend.result == 'skipped'))
     defaults:
       run:
         working-directory: ios
@@ -58,16 +111,16 @@ jobs:
           swiftc -D SLOPEBUDDY_INTERNAL SlopeBuddy/SkiSession.swift SlopeBuddy/Resort.swift Checks/main.swift -o "$RUNNER_TEMP/check-ski-runs"
           "$RUNNER_TEMP/check-ski-runs"
       - name: Compile simulator app
-        run: xcodebuild -project SlopeBuddy.xcodeproj -scheme SlopeBuddy -configuration Debug -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO SWIFT_ACTIVE_COMPILATION_CONDITIONS=SLOPEBUDDY_INTERNAL build
+        run: xcodebuild -project SlopeBuddy.xcodeproj -scheme SlopeBuddy -configuration Debug -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO "SWIFT_ACTIVE_COMPILATION_CONDITIONS=SLOPEBUDDY_INTERNAL SLOPEBUDDY_PLUS_PREVIEW" build
       - uses: actions/setup-node@v4
         if: ${{ (github.event_name == 'workflow_dispatch' && inputs.upload) ||
-          (github.event_name == 'push' && github.ref == 'refs/heads/main' && (vars.SLOPEBUDDY_AUTO_UPLOAD == 'true' || contains(github.event.head_commit.message, '[testflight]'))) }}
+          (github.event_name == 'push' && github.ref == 'refs/heads/main' && (vars.SLOPEBUDDY_AUTO_UPLOAD == 'true' || contains(github.event.head_commit.message, '[testflight]'))) || (github.ref == 'refs/heads/feature/plus-experience' && (github.event_name == 'push' || inputs.upload)) }}
         with:
           node-version: 24
       - name: Archive and upload to TestFlight
         id: upload
         if: ${{ (github.event_name == 'workflow_dispatch' && inputs.upload) ||
-          (github.event_name == 'push' && github.ref == 'refs/heads/main' && (vars.SLOPEBUDDY_AUTO_UPLOAD == 'true' || contains(github.event.head_commit.message, '[testflight]'))) }}
+          (github.event_name == 'push' && github.ref == 'refs/heads/main' && (vars.SLOPEBUDDY_AUTO_UPLOAD == 'true' || contains(github.event.head_commit.message, '[testflight]'))) || (github.ref == 'refs/heads/feature/plus-experience' && (github.event_name == 'push' || inputs.upload)) }}
         env:
           KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ISSUER: ${{ secrets.ASC_ISSUER_ID }}
@@ -76,7 +129,8 @@ jobs:
           DIST_P12: ${{ secrets.IOS_DISTRIBUTION_P12_BASE64 }}
           DIST_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_P12_PASSWORD }}
           TEAM: ${{ secrets.APPLE_TEAM_ID }}
-          BUDDY_URL: ${{ vars.SLOPEBUDDY_BUDDY_SERVICE_URL }}
+          BUDDY_URL: ${{ github.ref == 'refs/heads/feature/plus-experience' && needs.preview-backend.outputs.url || vars.SLOPEBUDDY_BUDDY_SERVICE_URL }}
+          PLUS_PREVIEW: ${{ github.ref == 'refs/heads/feature/plus-experience' }}
           META_APP_ID: ${{ vars.SLOPEBUDDY_FACEBOOK_APP_ID }}
           META_CLIENT_TOKEN: ${{ vars.SLOPEBUDDY_FACEBOOK_CLIENT_TOKEN }}
           MARSHALL_INTERNAL: ${{ inputs.marshall_hills || (github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[marshall-internal]')) }}
@@ -95,7 +149,18 @@ jobs:
           /usr/bin/plutil -insert destination -string upload "$options"
           /usr/bin/plutil -insert teamID -string "$TEAM" "$options"
           internalFlags=()
-          if [[ "$MARSHALL_INTERNAL" == true ]]; then
+          if [[ "$PLUS_PREVIEW" == true ]]; then
+            test "$BUDDY_URL" = "https://slopebuddy-plus-preview.epioneer-6a2.workers.dev"
+            internalFlags=("SWIFT_ACTIVE_COMPILATION_CONDITIONS=SLOPEBUDDY_INTERNAL SLOPEBUDDY_PLUS_PREVIEW")
+            /usr/bin/plutil -insert testFlightInternalTestingOnly -bool YES "$options"
+            python3 - <<'PREVIEW_CFG'
+          from pathlib import Path
+          p=Path("project.yml")
+          s=p.read_text().replace("CFBundleDisplayName: SlopeBuddy","CFBundleDisplayName: SlopeBuddy Beta").replace("CFBundleURLSchemes: [slopebuddy]", "CFBundleURLSchemes: [slopebuddy-plus]").replace("[applinks:slope-buddy.com, applinks:slopebuddy-sessions.epioneer-6a2.workers.dev]","[applinks:slopebuddy-plus-preview.epioneer-6a2.workers.dev]")
+          p.write_text(s)
+          PREVIEW_CFG
+            xcodegen generate
+          elif [[ "$MARSHALL_INTERNAL" == true ]]; then
             internalFlags=(SWIFT_ACTIVE_COMPILATION_CONDITIONS=SLOPEBUDDY_INTERNAL)
             /usr/bin/plutil -insert testFlightInternalTestingOnly -bool YES "$options"
           else
@@ -120,7 +185,7 @@ jobs:
           # TestFlight requires a production APNs entitlement. Do not break existing
           # builds if the signing profile has not yet been updated.
           security cms -D -i "$signing/phone.mobileprovision" -o "$signing/phone.plist"
-          if [[ "$(/usr/bin/plutil -extract Entitlements.aps-environment raw "$signing/phone.plist" 2>/dev/null || true)" == production ]]; then
+          if [[ "$PLUS_PREVIEW" != true && "$(/usr/bin/plutil -extract Entitlements.aps-environment raw "$signing/phone.plist" 2>/dev/null || true)" == production ]]; then
             python3 - <<'PUSH'
           from pathlib import Path
           p=Path("project.yml")
@@ -144,7 +209,7 @@ jobs:
           plist_value() { /usr/bin/plutil -extract "$2" raw "$1/Info.plist"; }
           test "$(plist_value "$app" CFBundleIdentifier)" = com.epioneer.slopebuddy
           test "$(plist_value "$app" CFBundleVersion)" = "$GITHUB_RUN_NUMBER"
-          if [[ "$MARSHALL_INTERNAL" == true ]]; then
+          if [[ "$MARSHALL_INTERNAL" == true || "$PLUS_PREVIEW" == true ]]; then
             test ! -e "$app/Web/internal-resort.txt"
             test -s "$app/Web/marshall-hills-map.webp"
             test -s "$app/Web/trap-door.js"
@@ -157,7 +222,13 @@ jobs:
             ! grep -q 'trap-door.js' "$app/Web/index.html"
           fi
           codesign -d --entitlements :- "$app" > "$signing/signed-entitlements.plist"
-          python3 -c 'import plistlib,sys; assert {"applinks:slope-buddy.com", "applinks:slopebuddy-sessions.epioneer-6a2.workers.dev"}.issubset(plistlib.load(open(sys.argv[1],"rb"))["com.apple.developer.associated-domains"])' "$signing/signed-entitlements.plist"
+          if [[ "$PLUS_PREVIEW" == true ]]; then
+            test "$(plist_value "$app" BuddyServiceURL)" = "$BUDDY_URL"
+            test "$(plist_value "$app" CFBundleDisplayName)" = "SlopeBuddy Beta"
+            python3 -c 'import plistlib,sys; assert set(plistlib.load(open(sys.argv[1],"rb"))["com.apple.developer.associated-domains"])=={"applinks:slopebuddy-plus-preview.epioneer-6a2.workers.dev"}' "$signing/signed-entitlements.plist"
+          else
+            python3 -c 'import plistlib,sys; assert {"applinks:slope-buddy.com", "applinks:slopebuddy-sessions.epioneer-6a2.workers.dev"}.issubset(plistlib.load(open(sys.argv[1],"rb"))["com.apple.developer.associated-domains"])' "$signing/signed-entitlements.plist"
+          fi
           codesign --verify --deep --strict "$app"
           test ! -e "$app/Watch"
           test ! -e "$app/PlugIns/SlopeBuddyWatchWidgets.appex"
@@ -170,8 +241,10 @@ jobs:
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
           MARSHALL_INTERNAL: ${{ inputs.marshall_hills || (github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[marshall-internal]')) }}
+          PLUS_PREVIEW: ${{ github.ref == 'refs/heads/feature/plus-experience' }}
         run: |
           flags=(--internal-only)
-          if [[ "$MARSHALL_INTERNAL" == true ]]; then flags+=(--require-internal); fi
+          if [[ "$MARSHALL_INTERNAL" == true || "$PLUS_PREVIEW" == true ]]; then flags+=(--require-internal); fi
+          if [[ "$PLUS_PREVIEW" == true ]]; then flags+=(--plus-preview); fi
           node distribute-beta.mjs "$GITHUB_RUN_NUMBER" "${flags[@]}"
 

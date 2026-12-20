@@ -29,9 +29,10 @@ toggle({});
 toggle({silenceInvitesOffSlopes:true});
 toggle({silenceInvitesOffSlopes:false});
 const swift=fs.readFileSync("ios/SlopeBuddy/PrototypeView.swift","utf8");
-assert.match(swift,/UserDefaults\.standard\.bool\(forKey: Self\.silenceInvitesKey\)/);
-assert.match(swift,/UserDefaults\.standard\.set\(enabled, forKey: Self\.silenceInvitesKey\)/);
+assert.match(swift,/(?:UserDefaults\.standard|PreviewIsolation\.defaults)\.bool\(forKey: Self\.silenceInvitesKey\)/);
+assert.match(swift,/(?:UserDefaults\.standard|PreviewIsolation\.defaults)\.set\(enabled, forKey: Self\.silenceInvitesKey\)/);
 assert.match(swift,/activity: showInviteActivity/);
 assert.match(swift,/buddies\.activity && \(!silenceInvitesOffSlopes \|\|\s*\(!recorder\.isVirtualResort && recorder\.startResort != nil\)\)/);
 assert.match(swift,/roster: buddies\.roster/);
 console.log("Verified profile toggle label, default state, both toggle commands, persistent native preference, real-resort activity gating and unfiltered invitations.");
+

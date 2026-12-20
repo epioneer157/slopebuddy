@@ -22,7 +22,7 @@ export default {
     if (request.method === "GET" && path === "/.well-known/apple-app-site-association") {
       const prefix = env.APPLE_APP_ID_PREFIX;
       if (!/^[A-Z0-9]{10}$/.test(prefix ?? "")) return problem(503);
-      return Response.json({applinks:{apps:[],details:[{appID:prefix+".com.epioneer.slopebuddy",paths:["/join"]}]}},
+      return Response.json({applinks:{apps:[],details:[{appID:prefix+".com.epioneer.slopebuddy",paths:env.SLOPE_PLUS_PREVIEW==="1"?["/join","/join/qr"]:["/join"]}]}},
         {headers:{"Cache-Control":"public, max-age=300"}});
     }
     if (request.method === "GET" && path.startsWith("/terrain/v1/")) return terrainRequest(path.slice(12),env);
@@ -31,6 +31,10 @@ export default {
       return env.FRIENDS.get(env.FRIENDS.idFromName("friend-network")).fetch(request);
     }
     const [, resource, providedID, operation, extra] = path.split("/");
+    if (env.SLOPE_PLUS_PREVIEW==="1" && resource==="join" && (!providedID||providedID==="qr") && !operation && !extra && request.method==="GET") {
+      const direct=providedID==="qr";
+      return new Response(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SlopeBuddy Plus Beta</title><style>body{font:18px system-ui;max-width:440px;margin:3rem auto;padding:1rem;background:#eaf5fb;color:#16466f}a{display:block;background:#ed731b;color:white;padding:12px;border-radius:12px;text-align:center;text-decoration:none;font-weight:700}a[hidden]{display:none}</style><h1>SlopeBuddy Plus Beta</h1><p>This invitation works only with the internal experimental TestFlight build.</p><a id="open" hidden>Join in SlopeBuddy Beta</a><script>const c=location.hash.slice(1).split('~')[0];if(/^[a-f0-9-]{36}[.][a-f0-9-]{36}$/i.test(c)){const a=document.getElementById('open');a.href='slopebuddy-plus://invite?code='+encodeURIComponent(c)+'&confirm=${direct?0:1}';a.hidden=false}</script></html>`,{headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store","Referrer-Policy":"no-referrer"}});
+    }
     if (resource === "join" && !providedID && request.method === "GET") return invitationPage();
     if (resource === "friends" && providedID && !operation && !extra) {
       return env.FRIENDS.get(env.FRIENDS.idFromName("friend-network")).fetch(request);

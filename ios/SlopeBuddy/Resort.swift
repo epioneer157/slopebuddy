@@ -324,7 +324,11 @@ struct Resort: Codable, Identifiable, Equatable {
         return data
     }
     // Explicit downloads are isolated from transient map caches and recording data.
+    #if SLOPEBUDDY_PLUS_PREVIEW
+    private static let offlineDirectory = URL.applicationSupportDirectory.appending(path: "PlusPreview/SlopeBuddyOfflineMaps")
+    #else
     private static let offlineDirectory = URL.applicationSupportDirectory.appending(path: "SlopeBuddyOfflineMaps")
+    #endif
     private static func offlineURL(id: String, revision: String) -> URL? {
         guard id.range(of: "^[a-z0-9-]{1,150}$", options: .regularExpression) != nil,
               revision.range(of: "^[0-9a-f]{64}$", options: .regularExpression) != nil else { return nil }

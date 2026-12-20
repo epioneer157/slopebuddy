@@ -6,8 +6,15 @@ struct BuddyInviteRoute: Equatable {
     let code: String
     let direct: Bool
 
+    #if SLOPEBUDDY_PLUS_PREVIEW
+    static let publicHost = "slopebuddy-plus-preview.epioneer-6a2.workers.dev"
+    static let legacyHost = publicHost
+    static let inviteScheme = "slopebuddy-plus"
+    #else
     static let publicHost = "slope-buddy.com"
     static let legacyHost = "slopebuddy-sessions.epioneer-6a2.workers.dev"
+    static let inviteScheme = "slopebuddy"
+    #endif
     static let appInviteURL = URL(string: "https://slope-buddy.com/app")!
 
     static func inviteURL(code: String, direct: Bool) -> URL? {
@@ -29,7 +36,12 @@ struct BuddyInviteRoute: Equatable {
                   validCode(code) else { return nil }
             return BuddyInviteRoute(code: code, direct: url.path == "/join/qr")
         }
-        guard url.scheme == "slopebuddy", url.host == "invite",
+        #if SLOPEBUDDY_PLUS_PREVIEW
+        let nativeInvite = url.scheme == inviteScheme
+        #else
+        let nativeInvite = url.scheme == "slopebuddy"
+        #endif
+        guard nativeInvite, url.host == "invite",
               let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
               let code = items.first(where: { $0.name == "code" })?.value,
               validCode(code) else { return nil }

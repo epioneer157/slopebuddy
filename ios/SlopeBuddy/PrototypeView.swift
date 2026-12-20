@@ -23,6 +23,9 @@ struct PrototypeView: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView {
         let coordinator = context.coordinator
         let configuration = WKWebViewConfiguration()
+        #if SLOPEBUDDY_PLUS_PREVIEW
+        configuration.websiteDataStore = WKWebsiteDataStore(forIdentifier: UUID(uuidString: "9B338F35-CFE6-4B8D-9502-06F684845132")!)
+        #endif
         configuration.setURLSchemeHandler(coordinator, forURLScheme: "slopebuddy")
         configuration.userContentController.add(coordinator, name: "slope")
         let webView = WKWebView(frame: .zero, configuration: configuration)
@@ -69,16 +72,16 @@ struct PrototypeView: UIViewRepresentable {
         private var marshallSetup = false
         private var appNotice = ""
         private var qrStatus = ""
-        private let photoURL = URL.applicationSupportDirectory.appending(path: "SlopeBuddy-Profile.jpg")
-        private let originalPhotoURL = URL.applicationSupportDirectory.appending(path: "SlopeBuddy-OriginalAvatar.jpg")
+        private let photoURL = PreviewIsolation.file("SlopeBuddy-Profile.jpg")
+        private let originalPhotoURL = PreviewIsolation.file("SlopeBuddy-OriginalAvatar.jpg")
         private static let activeHeadshotKey = "slope.profile.activeHeadshotID"
-        private var activeHeadshotID: String? { UserDefaults.standard.string(forKey: Self.activeHeadshotKey) }
-        private var profileName: String { UserDefaults.standard.string(forKey: "slope.profile.name") ?? buddies.roster?.name ?? "" }
-        private var facebookPhoto: String { UserDefaults.standard.string(forKey: "slope.profile.facebookPhoto") ?? buddies.roster?.facebookPhoto ?? "" }
+        private var activeHeadshotID: String? { PreviewIsolation.defaults.string(forKey: Self.activeHeadshotKey) }
+        private var profileName: String { PreviewIsolation.defaults.string(forKey: "slope.profile.name") ?? buddies.roster?.name ?? "" }
+        private var facebookPhoto: String { PreviewIsolation.defaults.string(forKey: "slope.profile.facebookPhoto") ?? buddies.roster?.facebookPhoto ?? "" }
         private var localPhoto: String?
         private var sharedAvatar: String = ""
         private var profileUpdate: Task<Void, Never>?
-        private let marshallModelURL = URL.applicationSupportDirectory.appending(path: "Marshall-Hills.usdz")
+        private let marshallModelURL = PreviewIsolation.file("Marshall-Hills.usdz")
         private var marshallModelStatus = ""
         private var activeRoom: UUID?
         private var activeRoomResortID: String?
@@ -88,7 +91,7 @@ struct PrototypeView: UIViewRepresentable {
         private static let joinedSessionKey = "slope.friends.joinedSession"
         private static let silenceInvitesKey = "slope.profile.silenceInvitesOffSlopes"
         private var silenceInvitesOffSlopes: Bool {
-            UserDefaults.standard.bool(forKey: Self.silenceInvitesKey)
+            PreviewIsolation.defaults.bool(forKey: Self.silenceInvitesKey)
         }
         private var showInviteActivity: Bool {
             // Silence the alert, not the invitation roster or unread state.
@@ -101,7 +104,7 @@ struct PrototypeView: UIViewRepresentable {
         private var sharing: Bool {
             guard let room = activeRoom, activeRoomResortID != nil,
                   buddies.selectedGroup == room.uuidString.lowercased() else { return false }
-            return UserDefaults.standard.bool(forKey: Self.roomSharingKey)
+            return PreviewIsolation.defaults.bool(forKey: Self.roomSharingKey)
         }
 
         func receive(_ invitation: SlopeInvitation) {
@@ -117,7 +120,7 @@ struct PrototypeView: UIViewRepresentable {
         }
 
         private func setSharing(_ enabled: Bool) {
-            UserDefaults.standard.set(enabled && activeRoom != nil, forKey: Self.roomSharingKey)
+            PreviewIsolation.defaults.set(enabled && activeRoom != nil, forKey: Self.roomSharingKey)
             recorder.setBuddySharing(sharing)
             if enabled { refreshBuddyLocation() }
             else { buddies.stopSharing(force: activeRoom != nil) }
@@ -149,7 +152,8 @@ struct PrototypeView: UIViewRepresentable {
         init(recorder: Recorder) {
             self.recorder = recorder
             super.init()
-            let defaults = UserDefaults.standard
+            PreviewIsolation.seedProfile()
+            let defaults = PreviewIsolation.defaults
             if let saved = defaults.string(forKey: Self.roomKey).flatMap(UUID.init(uuidString:)),
                let resortID = defaults.string(forKey: Self.roomResortKey) {
                 activeRoom = saved
@@ -196,7 +200,7 @@ struct PrototypeView: UIViewRepresentable {
         }
 
         private func openPushDestination() {
-            let defaults = UserDefaults.standard
+            let defaults = PreviewIsolation.defaults
             guard let kind = defaults.string(forKey: "slope.push.open") else { return }
             defaults.removeObject(forKey: "slope.push.open")
             if kind == "invite" { showingInvitation = true }
@@ -443,15 +447,19 @@ struct PrototypeView: UIViewRepresentable {
                 if let id = UUID(uuidString: text) { recorder.deleteSession(id) }
             case "silenceInvitesOffSlopes":
                 guard let enabled = body["enabled"] as? Bool else { return }
-                UserDefaults.standard.set(enabled, forKey: Self.silenceInvitesKey)
+                PreviewIsolation.defaults.set(enabled, forKey: Self.silenceInvitesKey)
                 Task { await buddies.syncPush() }
                 scheduleSnapshot()
             case "profileSave":
                 saveProfile(name: text, facebook: body["facebookPhoto"] as? String ?? "",
                             useFacebook: body["useFacebook"] as? Bool ?? false)
             case "profilePickPhoto": chooseProfilePhoto()
-            case "profileFacebook": chooseFacebookPhoto()
-            case "profileHeadshots": showHeadshots()
+            case "profileFacebook":
+                if PreviewIsolation.enabled { appNotice = "Use a local photo in the isolated Plus beta."; scheduleSnapshot() }
+                else { chooseFacebookPhoto() }
+            case "profileHeadshots":
+                if PreviewIsolation.enabled { appNotice = "Avatar purchases are disabled in the isolated Plus beta."; scheduleSnapshot() }
+                else { showHeadshots() }
             case "storeQR":
                 qrRequestID = UUID()
                 qrCode = nil
@@ -603,8 +611,8 @@ struct PrototypeView: UIViewRepresentable {
                 }
                 activeRoom = resolvedRoom
                 activeRoomResortID = resolved.resort
-                UserDefaults.standard.set(resolvedRoom.uuidString, forKey: Self.roomKey)
-                UserDefaults.standard.set(resolved.resort, forKey: Self.roomResortKey)
+                PreviewIsolation.defaults.set(resolvedRoom.uuidString, forKey: Self.roomKey)
+                PreviewIsolation.defaults.set(resolved.resort, forKey: Self.roomResortKey)
                 if Resort.sameSessionArea(recorder.session?.resort?.id, resolved.resort) { recorder.attachBuddySession(resolvedRoom) }
                 buddies.select(resolved.id)
                 // Staying in the same room must not undo a user's Hide setting.
@@ -629,8 +637,8 @@ struct PrototypeView: UIViewRepresentable {
                    let replacement = UUID(uuidString: destination.id) {
                     activeRoom = replacement
                     activeRoomResortID = destination.resort
-                    UserDefaults.standard.set(replacement.uuidString, forKey: Self.roomKey)
-                    UserDefaults.standard.set(destination.resort, forKey: Self.roomResortKey)
+                    PreviewIsolation.defaults.set(replacement.uuidString, forKey: Self.roomKey)
+                    PreviewIsolation.defaults.set(destination.resort, forKey: Self.roomResortKey)
                     if Resort.sameSessionArea(recorder.session?.resort?.id, destination.resort) {
                         recorder.attachBuddySession(replacement)
                     }
@@ -652,9 +660,9 @@ struct PrototypeView: UIViewRepresentable {
 
         private func finishLiveSharing(endRemotely: Bool = true) {
             setSharing(false)
-            UserDefaults.standard.removeObject(forKey: Self.roomKey)
-            UserDefaults.standard.removeObject(forKey: Self.roomResortKey)
-            UserDefaults.standard.removeObject(forKey: Self.roomSharingKey)
+            PreviewIsolation.defaults.removeObject(forKey: Self.roomKey)
+            PreviewIsolation.defaults.removeObject(forKey: Self.roomResortKey)
+            PreviewIsolation.defaults.removeObject(forKey: Self.roomSharingKey)
             buddies.select(nil)
             if let activeRoom, endRemotely { buddies.endRoom(activeRoom) }
             activeRoom = nil
@@ -681,10 +689,10 @@ struct PrototypeView: UIViewRepresentable {
                 }
                 localPhoto = nil
                 sharedAvatar = ""
-                UserDefaults.standard.removeObject(forKey: Self.activeHeadshotKey)
+                PreviewIsolation.defaults.removeObject(forKey: Self.activeHeadshotKey)
             }
-            UserDefaults.standard.set(name, forKey: "slope.profile.name")
-            UserDefaults.standard.set(facebook, forKey: "slope.profile.facebookPhoto")
+            PreviewIsolation.defaults.set(name, forKey: "slope.profile.name")
+            PreviewIsolation.defaults.set(facebook, forKey: "slope.profile.facebookPhoto")
             syncProfile()
             // A new install may need a profile before accepting its first buddy.
             // Resume the tapped invitation after the profile is saved.
@@ -842,10 +850,10 @@ struct PrototypeView: UIViewRepresentable {
                     try previous.write(to: originalPhotoURL, options: protectedWrite)
                 }
                 try jpeg.write(to: photoURL, options: protectedWrite)
-                UserDefaults.standard.set(headshotID, forKey: Self.activeHeadshotKey)
+                PreviewIsolation.defaults.set(headshotID, forKey: Self.activeHeadshotKey)
                 localPhoto = "data:image/jpeg;base64," + jpeg.base64EncodedString()
                 sharedAvatar = localPhoto ?? ""
-                UserDefaults.standard.set("", forKey: "slope.profile.facebookPhoto")
+                PreviewIsolation.defaults.set("", forKey: "slope.profile.facebookPhoto")
                 syncProfile()
             } catch {
                 profileStatus = "Couldn’t save your profile photo. Try again."
@@ -871,8 +879,8 @@ struct PrototypeView: UIViewRepresentable {
                 if FileManager.default.fileExists(atPath: photoURL.path) {
                     try FileManager.default.removeItem(at: photoURL)
                 }
-                UserDefaults.standard.removeObject(forKey: Self.activeHeadshotKey)
-                UserDefaults.standard.set("", forKey: "slope.profile.facebookPhoto")
+                PreviewIsolation.defaults.removeObject(forKey: Self.activeHeadshotKey)
+                PreviewIsolation.defaults.set("", forKey: "slope.profile.facebookPhoto")
                 localPhoto = nil
                 sharedAvatar = ""
                 syncProfile()
@@ -1005,6 +1013,7 @@ struct PrototypeView: UIViewRepresentable {
 
 private struct Snapshot: Encodable {
     let sessionPanorama = true
+    let plusPreview = PreviewIsolation.enabled
     let connectedResortPairs = Resort.connectedResortPairs
     let terrainService = Bundle.main.object(forInfoDictionaryKey: "BuddyServiceURL") as? String
     let mapLibraryRevision = Resort.libraryRevision
