@@ -12,11 +12,12 @@ const PlusExperience=(()=>{
   }
   // Downhill-only elapsed time; do not interpolate across pauses, lifts or GPS gaps.
   function timeline(segments){
-    let total=0;const intervals=[];
+    let total=0,leg=0;const intervals=[];
     for(const segment of segments||[]){
+      leg++;
       const points=segment.filter(p=>Number.isFinite(p.longitude)&&Number.isFinite(p.latitude));
-      for(let i=1;i<points.length;i++){const a=points[i-1],b=points[i];const delta=(Number(b.time)-Number(a.time))/1000;const duration=Number.isFinite(delta)&&delta>0?delta:1; if(duration>45)continue;
-        intervals.push({a,b,start:total,end:total+duration});total+=duration;}
+      for(let i=1;i<points.length;i++){const a=points[i-1],b=points[i];const delta=(Number(b.time)-Number(a.time))/1000;const duration=Number.isFinite(delta)&&delta>0?delta:1; if(duration>45){leg++;continue;}
+        intervals.push({a,b,start:total,end:total+duration,leg});total+=duration;}
     }return {intervals,total};
   }
   function positionAt(route,t){
@@ -52,7 +53,7 @@ const PlusExperience=(()=>{
       detail==='records'?h('div',{className:'plus-metric-grid'},metric('Most runs in a session',fmt(stats.bestRuns)),metric('Longest run',fmt(stats.bestRun,2),'mi'),metric('Most vertical in a session',fmt(stats.bestVertical),'ft'),metric('Most distance in a session',fmt(stats.bestDistance,1),'mi'),metric('Recorded top speed',fmt(stats.top,1),'mph')):
       h('div',{className:'plus-recap'},h('span',{className:'plus-recap-brand'},'SlopeBuddy'),h('h2',null,label+' ski recap'),h('strong',{className:'plus-recap-number'},fmt(stats.ft)),h('span',null,'feet of vertical'),h('div',{className:'plus-metric-grid'},metric('Ski days',fmt(stats.days)),metric('Runs',fmt(stats.runs)),metric('Distance',fmt(stats.mi,1),'mi'),metric('Resorts',fmt(stats.resorts))),h('button',{className:'hot full',onClick:share},icon('share'),'Share recap'),message&&h('p',{role:'status'},message)));
   }
-  function ClassicReplay({segments,onPosition,example=false,expanded=false,onCinematic}){
+  function ClassicReplay({segments,onPosition,example=false,expanded=false,onCinematic,onClose}){
     const route=React.useMemo(()=>timeline(segments),[segments]);
     const [elapsed,setElapsed]=React.useState(0),[playing,setPlaying]=React.useState(false),[rate,setRate]=React.useState(example?10:30);
     const pos=React.useRef(0),clock=React.useRef(null),callback=React.useRef(onPosition);callback.current=onPosition;
@@ -61,15 +62,31 @@ const PlusExperience=(()=>{
     React.useEffect(()=>()=>callback.current(null),[]);
     if(!route.total)return null;
     const clockText=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
-    return h('section',{className:'panel plus-replay'+(expanded?' plus-replay-expanded':''),'aria-label':'Session replay'},h('div',{className:'plus-replay-top'},h('b',null,example?'Sample replay':'Replay your runs'),h('span',null,clockText(elapsed)+' / '+clockText(route.total))),h('input',{type:'range',min:0,max:route.total,step:Math.min(1,route.total),value:elapsed,'aria-label':'Replay position',onChange:e=>{pos.current=Number(e.target.value);setElapsed(pos.current)}}),h('div',{className:'plus-replay-controls'},h('button',{className:'hot',onClick:()=>{if(pos.current>=route.total){pos.current=0;setElapsed(0)}setPlaying(!playing)}},icon(playing?'stop':'play'),playing?'Pause':'Play'),h('button',{onClick:()=>{setPlaying(false);pos.current=0;setElapsed(0)}},'Restart'),h('label',null,'Speed ',h('select',{value:rate,onChange:e=>setRate(Number(e.target.value))},...[10,30,60,120].map(v=>h('option',{key:v,value:v},v+'×'))))),h('small',null,example?'Sample route · illustrative timing.':'Downhill recording only; lifts and GPS gaps are skipped.'),onCinematic&&h('button',{onClick:onCinematic},'Return to Cinematic'));
+    return h('section',{className:'panel plus-replay'+(expanded?' plus-replay-expanded':''),'aria-label':'Session replay'},h('div',{className:'plus-replay-top'},h('b',null,example?'Sample replay':'Replay your runs'),h('span',null,clockText(elapsed)+' / '+clockText(route.total)),onClose&&h('button',{className:'cinematic-text',onClick:onClose},'Done')),h('input',{type:'range',min:0,max:route.total,step:Math.min(1,route.total),value:elapsed,'aria-label':'Replay position',onChange:e=>{pos.current=Number(e.target.value);setElapsed(pos.current)}}),h('div',{className:'plus-replay-controls'},h('button',{className:'hot',onClick:()=>{if(pos.current>=route.total){pos.current=0;setElapsed(0)}setPlaying(!playing)}},icon(playing?'stop':'play'),playing?'Pause':'Play'),h('button',{onClick:()=>{setPlaying(false);pos.current=0;setElapsed(0)}},'Restart'),h('label',null,'Speed ',h('select',{value:rate,onChange:e=>setRate(Number(e.target.value))},...[10,30,60,120].map(v=>h('option',{key:v,value:v},v+'×'))))),h('small',null,example?'Sample route · illustrative timing.':'Downhill recording only; lifts and GPS gaps are skipped.'),onCinematic&&h('button',{onClick:onCinematic},'Return to Cinematic'));
   }
   // Cinematic playback uses the same downhill-only timeline as Classic.
   const colors=['#ff791a','#16d5ef','#d97dff','#f6d34d','#3be99a'];
   const validPoint=p=>p&&Number.isFinite(p.longitude)&&Math.abs(p.longitude)<=180&&Number.isFinite(p.latitude)&&Math.abs(p.latitude)<=90;
   function cinematicRoute(segments){
     const route=timeline(segments.map(s=>s.filter(validPoint)));
+    // A camera follows the broad direction of a downhill leg, not individual slalom turns.
+    const legs=new Map();
+    for(const i of route.intervals){
+      let leg=legs.get(i.leg);
+      if(!leg){leg={a:i.a,b:i.b,farthest:i.b,distance:0};legs.set(i.leg,leg)}
+      leg.b=i.b;
+      const distance=Math.hypot((i.b.longitude-leg.a.longitude)*Math.cos(leg.a.latitude*Math.PI/180),i.b.latitude-leg.a.latitude);
+      if(distance>leg.distance){leg.distance=distance;leg.farthest=i.b;}
+    }
+    for(const leg of legs.values()){
+      const delta=p=>[(p.longitude-leg.a.longitude)*Math.cos(leg.a.latitude*Math.PI/180),p.latitude-leg.a.latitude];
+      let [east,north]=delta(leg.b);
+      if(Math.hypot(east,north)<.00009)[east,north]=delta(leg.farthest);
+      leg.heading=Math.hypot(east,north)>=.00009?Math.atan2(-east,north)*180/Math.PI:null;
+    }
     let vertical=0;
     for(const i of route.intervals){
+      i.courseHeading=legs.get(i.leg).heading;
       i.vertical=vertical;
       if(Number.isFinite(i.a.elevation)&&Number.isFinite(i.b.elevation))vertical+=Math.max(0,i.a.elevation-i.b.elevation)*3.28084;
     }
@@ -80,7 +97,7 @@ const PlusExperience=(()=>{
     t=Math.max(0,Math.min(route.total,t));let low=0,high=route.intervals.length-1;
     while(low<high){const mid=(low+high)>>1;if(route.intervals[mid].end<t)low=mid+1;else high=mid}
     const i=route.intervals[low],f=(t-i.start)/(i.end-i.start),lerp=k=>Number.isFinite(i.a[k])&&Number.isFinite(i.b[k])?i.a[k]+(i.b[k]-i.a[k])*f:null;
-    return {index:low,f,position:[lerp('longitude'),lerp('latitude')],heading:[i.b.longitude-i.a.longitude,i.b.latitude-i.a.latitude],time:lerp('time'),speed:lerp('speed'),elevation:lerp('elevation'),vertical:i.vertical+(Number.isFinite(i.a.elevation)&&Number.isFinite(i.b.elevation)?Math.max(0,i.a.elevation-i.b.elevation)*3.28084*f:0)};
+    return {index:low,f,position:[lerp('longitude'),lerp('latitude')],heading:[i.b.longitude-i.a.longitude,i.b.latitude-i.a.latitude],courseHeading:i.courseHeading,leg:i.leg,time:lerp('time'),speed:lerp('speed'),elevation:lerp('elevation'),vertical:i.vertical+(Number.isFinite(i.a.elevation)&&Number.isFinite(i.b.elevation)?Math.max(0,i.a.elevation-i.b.elevation)*3.28084*f:0)};
   }
   function sampleAtTime(route,time){
     if(!Number.isFinite(time)||!route.intervals.length)return null;
@@ -102,7 +119,7 @@ const PlusExperience=(()=>{
     if(!Number.isFinite(first)||!Number.isFinite(end)||!route.total||!route.intervals.some(i=>i.b.time>=first&&i.a.time<=end))throw Error('These ski recordings do not overlap in time.');
     return {name:value.name.slice(0,40),route};
   }
-  function Replay({segments,onPosition,onScene,onExport,example=false,expanded=false,resort='',name='You',runGroups=[],focus=null,onRunSelect,exportStatus=''}){
+  function Replay({segments,onPosition,onScene,onExport,onClose,example=false,expanded=false,resort='',name='You',runGroups=[],focus=null,onRunSelect,exportStatus=''}){
     const [classic,setClassic]=React.useState(false),[consent,setConsent]=React.useState('');
     const [elapsed,setElapsed]=React.useState(0),[playing,setPlaying]=React.useState(false),[rate,setRate]=React.useState(5),[mode,setMode]=React.useState('cinematic'),[speedColor,setSpeedColor]=React.useState(true),[friends,setFriends]=React.useState([]),[notice,setNotice]=React.useState('');
     const routeKey=segments.map(s=>[s.length,s[0]?.time,s.at(-1)?.time,s[0]?.longitude,s.at(-1)?.longitude,s[0]?.latitude,s.at(-1)?.latitude].join(':')).join('|');
@@ -118,9 +135,9 @@ const PlusExperience=(()=>{
     const startExport=()=>{setConsent('');pos.current=0;setElapsed(0);setRate(Math.max(1,route.total/15));setPlaying(true);onExport?.()};
     const clockText=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
     if(!route.total)return null;
-    if(classic)return h(ClassicReplay,{segments,onPosition,example,expanded,onCinematic:()=>setClassic(false)});
+    if(classic)return h(ClassicReplay,{segments,onPosition,example,expanded,onCinematic:()=>setClassic(false),onClose});
     return h('section',{className:'panel plus-replay cinematic-replay'+(expanded?' plus-replay-expanded':''),'aria-label':'Cinematic replay'},
-      h('div',{className:'plus-replay-top'},h('b',null,example?'Sample replay':'Cinematic replay'),h('button',{className:'cinematic-text',onClick:()=>{restart();setClassic(true)}},'Classic')),
+      h('div',{className:'plus-replay-top'},h('b',null,example?'Sample replay':'Cinematic replay'),h('div',{className:'replay-header-actions'},h('button',{className:'cinematic-text',onClick:()=>{restart();setClassic(true)}},'Classic'),h('button',{className:'cinematic-text',onClick:onClose},'Done'))),
       h('div',{className:'cinematic-metrics'},...[[sample?.speed==null?'—':fmt(sample.speed*2.23694,1),'mph'],[sample?.elevation==null?'—':fmt(sample.elevation*3.28084),'ft elevation'],[sample?.elevation==null?'—':fmt(sample.vertical),'ft descent']].map(([value,label])=>h('div',{key:label},h('strong',null,value),h('small',null,label)))),
       h('div',{className:'cinematic-modes',role:'group','aria-label':'Camera mode'},...Object.entries({cinematic:'Cinema',follow:'Follow',flyover:'Flyover',overhead:'Overhead',buddies:'Buddies'}).map(([key,text])=>h('button',{key,'aria-pressed':mode===key,onClick:()=>setMode(key)},text))),
       runGroups.length>1&&h('label',{className:'cinematic-run'},'Run',h('select',{value:focus==null?'all':String(focus),onChange:e=>onRunSelect?.(e.target.value==='all'?null:Number(e.target.value))},h('option',{value:'all'},'Full day'),...runGroups.map((r,i)=>h('option',{key:i,value:i},r.name||'Run '+(i+1))))),

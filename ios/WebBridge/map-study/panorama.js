@@ -354,7 +354,7 @@
   const project=(point,w,h)=>{const v=new THREE.Vector3(...point).project(camera);return [(v.x+1)*w/2,(1-v.y)*h/2]};
   const world=p=>p&&track.point([p.longitude,p.latitude]);
   function clearCinema(){
-    cinemaRoutes=[];cinemaFrame=null;cinemaPrevious=null;cinema.style.display='none';track.canvas.style.visibility='';
+    cinemaRoutes=[];cinemaFrame=null;cinemaPrevious=null;replayPosition=null;cinema.style.display='none';track.canvas.style.visibility='';
     if(classicView){target.copy(classicView.target);yaw=classicView.yaw;pitch=classicView.pitch;zoom=classicView.zoom;classicView=null}
     if(recording)finishRecording('Replay closed before export finished.');
     queueDraw();
@@ -372,26 +372,42 @@
     }
     if(message?.type==='frame'&&message.sample?.position?.every(Number.isFinite)){cinemaFrame=message;queueDraw()}
   });
-  function updateCinemaCamera(){
-    if(!cinemaFrame)return;
-    const {sample,mode,peers,elapsed,total,playing}=cinemaFrame,point=track.point(sample.position);
-    if(!point)return;
-    const heading=sample.heading||[0,0],bearing=Math.atan2(-heading[0]*Math.cos(sample.position[1]*degrees),heading[1])/degrees-baseYaw;
-    // Ease a repeating wide / follow / sweeping sequence; avoid camera snaps at GPS gaps.
-    const phase=total?elapsed/total*3:0;
+  // Time-based damping and an angular speed limit keep the camera independent of individual turns.
+  function smoothCameraAngle(current,desired,dt){
+    const delta=((desired-current+180)%360+360)%360-180;
+    const eased=delta*(1-Math.exp(-dt/1.25));
+    return current+Math.max(-25*dt,Math.min(25*dt,eased));
+  }
+  function updateCinemaCamera(now){
+    if(!cinemaFrame)return false;
+    const {sample,mode,peers,elapsed,total}=cinemaFrame,point=track.point(sample.position);
+    if(!point)return false;
+    // Stable per-descent course heading, never the skier's momentary GPS tangent.
+    const bearing=Number.isFinite(sample.courseHeading)?sample.courseHeading-baseYaw:cinemaPrevious?.bearing??yaw;
+    const progress=total?clamp(elapsed/total,0,1):0,phase=progress*3;
     const blend=(a,b,t)=>a+(b-a)*t;
     const ease=t=>t*t*(3-2*t);
     const shot=mode==='cinematic'?Math.min(2,Math.floor(phase)):0;
-    let angle=mode==='overhead'?0:mode==='flyover'?bearing+55+Math.sin(elapsed/30)*40:mode==='follow'?bearing:mode==='buddies'?bearing+25:([bearing+45,bearing,bearing-45][shot]);
+    let angle=mode==='overhead'?0:mode==='flyover'?bearing+25+60*ease(progress):mode==='follow'?bearing:mode==='buddies'?bearing+25:([bearing+45,bearing,bearing-45][shot]);
     let incline=mode==='overhead'?89:mode==='flyover'?58:mode==='follow'?32:mode==='buddies'?65:[49,31,61][shot];
     let magnification=mode==='overhead'?1.9:mode==='flyover'?2.0:mode==='follow'?4.0:mode==='buddies'?1.7:[2.4,3.8,2.1][shot];
-    if(mode==='cinematic'&&shot<2){const u=ease(clamp((phase-shot-.72)/.28,0,1));angle=blend(angle,[bearing,bearing-45][shot],u);incline=blend(incline,[31,61][shot],u);magnification=blend(magnification,[3.8,2.1][shot],u)}
+    if(mode==='cinematic'&&shot<2){const u=ease(clamp((phase-shot-.55)/.45,0,1));angle=blend(angle,[bearing,bearing-45][shot],u);incline=blend(incline,[31,61][shot],u);magnification=blend(magnification,[3.8,2.1][shot],u)}
     const destination=new THREE.Vector3(...point);
     if(mode==='buddies'){const positions=[point,...(peers||[]).filter(Boolean).map(p=>track.point(p.position)).filter(Boolean)];const bounds=new THREE.Box3();positions.forEach(p=>bounds.expandByPoint(new THREE.Vector3(...p)));bounds.getCenter(destination);const span=bounds.getSize(new THREE.Vector3());magnification=clamp(viewHeight(map.clientWidth/map.clientHeight)/Math.max(300,span.length()*1.8),1,3)}
-    const snap=!cinemaPrevious||cinemaPrevious.mode!==mode||!playing||Math.abs(elapsed-cinemaPrevious.elapsed)>20;
-    const f=snap?1:.12;
-    target.lerp(destination,f);yaw+=(((angle-yaw+180)%360+360)%360-180)*f;pitch=blend(pitch,incline,f);zoom=blend(zoom,magnification,f);
-    cinemaPrevious={mode,elapsed};
+    const first=!cinemaPrevious,dt=first?1/60:clamp((now-cinemaPrevious.now)/1000,0,.05);
+    // Only initial entry positions the camera immediately; all camera mode changes ease.
+    if(first){target.copy(destination);yaw=angle;pitch=incline;zoom=magnification;}
+    else {
+      const distance=target.distanceTo(destination),viewRadius=viewHeight(map.clientWidth/map.clientHeight)/Math.max(zoom,1)*.28;
+      const positionFactor=Math.max(1-Math.exp(-dt/.20),distance>viewRadius?1-viewRadius/distance:0);
+      target.lerp(destination,positionFactor);
+      yaw=smoothCameraAngle(yaw,angle,dt);
+      pitch=blend(pitch,incline,1-Math.exp(-dt/.65));
+      zoom=blend(zoom,magnification,1-Math.exp(-dt/.65));
+    }
+    cinemaPrevious={now,bearing};
+    const angularError=Math.abs(((angle-yaw+180)%360+360)%360-180);
+    return angularError>.1||target.distanceTo(destination)>.3||Math.abs(pitch-incline)>.1||Math.abs(zoom-magnification)>.005;
   }
   function drawCinema(w,h){
     if(!cinemaFrame||!cinemaRoutes.length)return;
@@ -583,7 +599,7 @@
       else software.resize(w, h);
       lastSize = [w, h];
     }
-    updateCinemaCamera();
+    const cameraMoving=updateCinemaCamera(performance.now());
     const aspect = w / h;
     const vertical = viewHeight(aspect) / zoom;
     const halfX = vertical * aspect / 2;
@@ -609,7 +625,7 @@
     else software.draw(camera);
     drawLiftLines(w,h);
     if(cinemaFrame)drawCinema(w,h);else track.draw(camera,w,h);
-    if(recording)queueDraw();
+    if(recording||cameraMoving)queueDraw();
     const point=replayPosition&&track.point(replayPosition);
     if(point&&point.every(Number.isFinite)){
       const marker=new THREE.Vector3(...point).project(camera);

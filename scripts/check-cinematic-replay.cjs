@@ -23,3 +23,45 @@ assert.match(read('app.js'),/slope-cinematic-export-result/);
 assert.match(read('ios/WebBridge/map-study/panorama.js'),/captureStream\(24\)/);
 assert.match(read('ios/SlopeBuddy/PrototypeView.swift'),/case "shareReplayVideo":[\s\S]*?PreviewIsolation.enabled/);
 console.log('Cinematic: timestamp alignment, skipped gaps, recorded speed/elevation/descent, route consent and validation, classic rollback and video wiring passed.');
+
+// Slalom turns must not change the camera's course heading during a descent.
+const slalom=Array.from({length:13},(_,i)=>({...point((i%2===0?0:.0004),i*2,100-i*3,12),latitude:36-i*.00015}));
+const smoothRoute=p.cinematicRoute([slalom]);
+const heading=p.sampleAt(smoothRoute,0).courseHeading;
+assert(Number.isFinite(heading));
+for(let sec=0;sec<=smoothRoute.total;sec+=.5)assert.equal(p.sampleAt(smoothRoute,sec).courseHeading,heading);
+assert.notDeepEqual(p.sampleAt(smoothRoute,1).heading,p.sampleAt(smoothRoute,3).heading,'skier still turns normally');
+const twoLegs=p.cinematicRoute([slalom,[point(0,100,100,5),point(.001,110,90,5)]]);
+assert.notEqual(p.sampleAt(twoLegs,1).courseHeading,p.sampleAt(twoLegs,30).courseHeading);
+const gapRun=p.cinematicRoute([[point(0,0,100,5),point(.001,10,95,5),point(.001,100,95,5),{...point(.001,110,80,5),latitude:35.999}]]);
+assert.notEqual(p.sampleAt(gapRun,5).leg,p.sampleAt(gapRun,15).leg);
+assert.notEqual(p.sampleAt(gapRun,5).courseHeading,p.sampleAt(gapRun,15).courseHeading);
+const panorama=read('ios/WebBridge/map-study/panorama.js');
+const vm=require('node:vm');
+const step=vm.runInNewContext(panorama.slice(panorama.indexOf('  function smoothCameraAngle'),panorama.indexOf('  function updateCinemaCamera'))+'\nsmoothCameraAngle');
+let yaw=0;
+for(let i=0;i<60;i++){const next=step(yaw,140,1/60);assert(Math.abs(next-yaw)<=25/60+1e-10);assert(next>=yaw);yaw=next;}
+assert(yaw<=25.000001);
+assert(step(179,-179,.016)>179,'cross the north/180-degree wrap by the short path');
+let thirty=0,sixty=0;for(let i=0;i<30;i++)thirty=step(thirty,20,1/30);for(let i=0;i<60;i++)sixty=step(sixty,20,1/60);assert(Math.abs(thirty-sixty)<.001);
+assert.match(panorama,/sample\.courseHeading/);
+assert.doesNotMatch(panorama,/const heading=sample\.heading/);
+
+// Render the panorama with a small deterministic hook harness: no replay mounted by default.
+const app=read('app.js'),component=app.slice(app.indexOf('function SugarPanorama('),app.indexOf('function panoramaSegments('));
+const states=[],refs=[];let si=0,ri=0;
+const React={useState(init){const i=si++;if(!(i in states))states[i]=init;return [states[i],v=>states[i]=typeof v==='function'?v(states[i]):v]},useRef(init){const i=ri++;return refs[i]??(refs[i]={current:init})},useEffect(){},Fragment:'fragment'};
+const h=(type,props,...children)=>({type,props:props||{},children});
+const context=vm.createContext({React,h,location:{protocol:'slopebuddy:',origin:'null'},icon:v=>v,PlusExperience:{Replay:'Replay'},requestAnimationFrame:()=>0});
+vm.runInContext(component+'\nthis.Panorama=SugarPanorama;',context);
+const render=()=>{si=0;ri=0;return context.Panorama({replayEnabled:true,sourceId:'ski-day',segments:segments})};
+const find=(tree,where)=>{if(!tree||typeof tree!=='object')return null;if(where(tree))return tree;for(const c of tree.children||[]){const candidate=find(c,where);if(candidate)return candidate}return null};
+let view=render();
+assert.equal(find(view,n=>n.type==='Replay'),null,'overview must not mount replay');
+const launch=find(view,n=>n.type==='button'&&n.children.includes('Watch replay'));assert(launch);
+launch.props.onClick();
+view=render();const replay=find(view,n=>n.type==='Replay');assert(replay,'explicit action opens replay');
+replay.props.onClose();
+view=render();assert.equal(find(view,n=>n.type==='Replay'),null,'Done returns to overview');
+assert(find(view,n=>n.type==='button'&&n.children.includes('Watch replay')));
+console.log('Replay entry/exit, stable descent heading during zigzags, gap isolation, angle wrap and frame-rate-independent angular limits passed.');

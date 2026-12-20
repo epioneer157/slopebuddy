@@ -706,6 +706,17 @@ function SugarPanorama({replayEnabled=false,replayExample=false,replayResort='',
   function sendReplay(position){replayPosition.current=position;frame.current?.contentWindow?.postMessage({type:'slope-replay-position',position},targetOrigin)}
   const sent=React.useRef({sourceId:null,counts:[]});
   const [expanded,setExpanded]=React.useState(false);
+  // A saved session opens in the traditional map overview. Replay is explicitly entered.
+  const [replaySource,setReplaySource]=React.useState(null);
+  const replayOpen=replayEnabled&&replaySource===sourceId;
+  const replayEntry=React.useRef(null),priorFocus=React.useRef(null);
+  function openReplay(){priorFocus.current=replayFocus;setExportStatus('');setReplaySource(sourceId);}
+  function closeReplay(){
+    setReplaySource(null);setExportStatus('');sendScene({type:'clear'});sendReplay(null);
+    onReplayRun?.(priorFocus.current);
+    requestAnimationFrame(()=>replayEntry.current?.focus());
+  }
+  React.useEffect(()=>{setReplaySource(null);setExportStatus('');sendScene({type:'clear'});sendReplay(null);},[sourceId,replayEnabled]);
   function sendMap(reset=false) {
     if(!frame.current?.contentWindow)return;
     const ends=sent.current.ends||[];
@@ -767,7 +778,7 @@ function SugarPanorama({replayEnabled=false,replayExample=false,replayResort='',
   },[expanded,buddies,onOwn,onBuddy,onTrackCoverage,buddiesControl,onBuddyVisibilityChange]);
   return h(React.Fragment,null,h('section',{className:'session-panorama'+(expanded?' panorama-expanded':''),
     'aria-label':mapName},
-    h('iframe',{ref:frame,src:'map-study/index.html?session=1&rev=22&resort='+resort+(allowSample?'&sample=1':'')+(historyPlayback?'&history=1':'')+(buddiesControl?'&buddies=1':''),title:mapName,
+    h('iframe',{ref:frame,src:'map-study/index.html?session=1&rev=23&resort='+resort+(allowSample?'&sample=1':'')+(historyPlayback?'&history=1':'')+(buddiesControl?'&buddies=1':''),title:mapName,
       onLoad:()=>{
         if(terrain)frame.current.contentWindow.postMessage({type:'terrain-data',model:terrain,name:terrainName},targetOrigin);
         sendMap(true);sendReplay(replayPosition.current);for(const message of Object.values(replayScene.current))if(message)sendScene(message);
@@ -778,7 +789,9 @@ function SugarPanorama({replayEnabled=false,replayExample=false,replayResort='',
       onClick:expanded?collapse:()=>setExpanded(true)},icon(expanded?'close':'expand')),
     terrain?h('small',{className:'panorama-credit'},h('a',{href:'https://registry.opendata.aws/terrain-tiles/'},'Elevation · Mapzen Terrain Tiles'),' · ',h('a',{href:'https://www.openstreetmap.org/copyright'},'© OpenStreetMap contributors')):h('small',{className:'panorama-credit'},
       h('a',{href:'https://www.openstreetmap.org/copyright'},'© OpenStreetMap contributors'),' · ',
-      h('a',{href:'https://www.usgs.gov/3d-elevation-program'},'USGS 3DEP'))),replayEnabled&&h(PlusExperience.Replay,{key:sourceId,segments:focusedSegments?focusedSegments.map(i=>segments[i]).filter(Boolean):segments,onPosition:sendReplay,onScene:sendScene,onExport:exportVideo,exportStatus,example:replayExample,expanded,resort:replayResort,name:ownName,runGroups:replayRuns,focus:replayFocus,onRunSelect:onReplayRun}));
+      h('a',{href:'https://www.usgs.gov/3d-elevation-program'},'USGS 3DEP'))),
+    replayEnabled&&!replayOpen&&!expanded&&h('button',{ref:replayEntry,className:'hot full replay-launch',onClick:openReplay},icon('play'),'Watch replay'),
+    replayOpen&&h(PlusExperience.Replay,{key:sourceId,onClose:closeReplay,segments:focusedSegments?focusedSegments.map(i=>segments[i]).filter(Boolean):segments,onPosition:sendReplay,onScene:sendScene,onExport:exportVideo,exportStatus,example:replayExample,expanded,resort:replayResort,name:ownName,runGroups:replayRuns,focus:replayFocus,onRunSelect:onReplayRun}));
 }
 
 function panoramaSegments(day) {
