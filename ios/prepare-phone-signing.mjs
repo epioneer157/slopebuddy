@@ -59,7 +59,7 @@ function profileValue(file, path, type="raw") {
 const originalEntitlements = JSON.parse(profileValue(phonePlist,"Entitlements","json"));
 const hasAssociatedDomains = entitlements => {
   const value = entitlements["com.apple.developer.associated-domains"];
-  return Array.isArray(value) ? value.includes("*") || value.includes("applinks:slopebuddy-sessions.epioneer-6a2.workers.dev") : value === "*";
+  return Array.isArray(value) ? value.includes("*") || ["applinks:slope-buddy.com", "applinks:slopebuddy-sessions.epioneer-6a2.workers.dev"].every(domain => value.includes(domain)) : value === "*";
 };
 if (!hasAssociatedDomains(originalEntitlements)) {
   const oldFingerprint = fingerprint(Buffer.from(profileValue(phonePlist,"DeveloperCertificates.0"),"base64"));

@@ -182,15 +182,11 @@ final class BuddyService: ObservableObject {
 
     var configured: Bool { endpoint != nil }
 
-    // Keep the shareable web link available, but QR badges for installed users
-    // must route straight to the registered in-app invitation handler.
+    // Camera QR links preserve immediate acceptance using the public HTTPS domain.
+    // Older versions can still open them from the website's native-scheme fallback.
     var inviteQRCodeURL: URL? {
         guard let code = inviteLink?.fragment else { return nil }
-        var url = URLComponents()
-        url.scheme = "slopebuddy"
-        url.host = "invite"
-        url.queryItems = [URLQueryItem(name: "code", value: code)]
-        return url.url
+        return BuddyInviteRoute.inviteURL(code: code, direct: true)
     }
 
     init() {
@@ -379,16 +375,14 @@ final class BuddyService: ObservableObject {
     }
 
     func invite(ownName: String, name: String, email: String) async {
-        guard !busy, let endpoint else { return }
+        guard !busy, configured else { return }
         inviteLink = nil
         busy = true
         defer { busy = false }
         do {
             try await createIdentity(ownName)
             let response: Invite = try await request("invite", payload: Payload(name: name))
-            var url = URLComponents(url: endpoint.appending(path: "join"), resolvingAgainstBaseURL: false)
-            url?.fragment = response.code
-            inviteLink = url?.url
+            inviteLink = BuddyInviteRoute.inviteURL(code: response.code, direct: false)
             inviteEmail = email
             error = nil
             await refresh()

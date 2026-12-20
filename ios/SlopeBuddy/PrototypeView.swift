@@ -62,7 +62,7 @@ struct PrototypeView: UIViewRepresentable {
         private var showingInvitation = false
         private var qrCode: String?
         private var qrRequestID = UUID()
-        private static let appStoreURL = URL(string: "https://apps.apple.com/app/id6846233511")!
+        private static let appStoreURL = BuddyInviteRoute.appInviteURL
         private var profileStatus = ""
         private var profileRevision = 0
         private var resortRequiredMessage: String?
@@ -479,7 +479,7 @@ struct PrototypeView: UIViewRepresentable {
                         // to the landing server. The app verifies the real inviter separately.
                         var shared = URLComponents(url: url, resolvingAgainstBaseURL: false)
                         if let code = shared?.fragment { shared?.fragment = code + "~" + profileName }
-                        shareInvitation(shared?.url ?? url, message: "\(profileName) invited you to be Buddies in SlopeBuddy. Download the app and then accept the invite.")
+                        shareInvitation(shared?.url ?? url, message: "\(profileName) invited you to be Buddies in SlopeBuddy. Open the invite in SlopeBuddy.")
                     } else {
                         qrStatus = "Could not create the invitation. Try again."
                     }

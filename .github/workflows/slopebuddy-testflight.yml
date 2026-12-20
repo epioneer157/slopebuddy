@@ -125,7 +125,7 @@ jobs:
           from pathlib import Path
           p=Path("project.yml")
           s=p.read_text().replace('        SLOPE_PUSH_ENABLED: "NO"','        SLOPE_PUSH_ENABLED: "YES"')
-          s=s.replace('        com.apple.developer.associated-domains: [applinks:slopebuddy-sessions.epioneer-6a2.workers.dev]','        com.apple.developer.associated-domains: [applinks:slopebuddy-sessions.epioneer-6a2.workers.dev]\n        aps-environment: production',1)
+          s=s.replace('        com.apple.developer.associated-domains: [applinks:slope-buddy.com, applinks:slopebuddy-sessions.epioneer-6a2.workers.dev]','        com.apple.developer.associated-domains: [applinks:slope-buddy.com, applinks:slopebuddy-sessions.epioneer-6a2.workers.dev]\n        aps-environment: production',1)
           p.write_text(s)
           PUSH
             xcodegen generate
@@ -157,7 +157,7 @@ jobs:
             ! grep -q 'trap-door.js' "$app/Web/index.html"
           fi
           codesign -d --entitlements :- "$app" > "$signing/signed-entitlements.plist"
-          python3 -c 'import plistlib,sys; assert "applinks:slopebuddy-sessions.epioneer-6a2.workers.dev" in plistlib.load(open(sys.argv[1],"rb"))["com.apple.developer.associated-domains"]' "$signing/signed-entitlements.plist"
+          python3 -c 'import plistlib,sys; assert {"applinks:slope-buddy.com", "applinks:slopebuddy-sessions.epioneer-6a2.workers.dev"}.issubset(plistlib.load(open(sys.argv[1],"rb"))["com.apple.developer.associated-domains"])' "$signing/signed-entitlements.plist"
           codesign --verify --deep --strict "$app"
           test ! -e "$app/Watch"
           test ! -e "$app/PlugIns/SlopeBuddyWatchWidgets.appex"

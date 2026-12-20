@@ -59,7 +59,7 @@ targets:
     entitlements:
       path: SlopeBuddy/App.entitlements
       properties:
-        com.apple.developer.associated-domains: [applinks:slopebuddy-sessions.epioneer-6a2.workers.dev]
+        com.apple.developer.associated-domains: [applinks:slope-buddy.com, applinks:slopebuddy-sessions.epioneer-6a2.workers.dev]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.epioneer.slopebuddy

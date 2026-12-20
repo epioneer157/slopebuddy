@@ -6,13 +6,28 @@ struct BuddyInviteRoute: Equatable {
     let code: String
     let direct: Bool
 
+    static let publicHost = "slope-buddy.com"
+    static let legacyHost = "slopebuddy-sessions.epioneer-6a2.workers.dev"
+    static let appInviteURL = URL(string: "https://slope-buddy.com/app")!
+
+    static func inviteURL(code: String, direct: Bool) -> URL? {
+        guard validCode(code) else { return nil }
+        var url = URLComponents()
+        url.scheme = "https"
+        url.host = publicHost
+        url.path = direct ? "/join/qr" : "/join"
+        url.fragment = code
+        return url.url
+    }
+
     static func parse(_ url: URL) -> BuddyInviteRoute? {
-        if url.scheme == "https", url.host == "slopebuddy-sessions.epioneer-6a2.workers.dev",
-           url.path == "/join", url.port == nil, url.user == nil {
+        if url.scheme == "https", url.port == nil, url.user == nil, url.password == nil,
+           ((url.host == publicHost && ["/join", "/join/qr"].contains(url.path)) ||
+            (url.host == legacyHost && url.path == "/join")) {
             guard let fragment = url.fragment,
                   let code = fragment.split(separator: "~", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init),
                   validCode(code) else { return nil }
-            return BuddyInviteRoute(code: code, direct: false)
+            return BuddyInviteRoute(code: code, direct: url.path == "/join/qr")
         }
         guard url.scheme == "slopebuddy", url.host == "invite",
               let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
