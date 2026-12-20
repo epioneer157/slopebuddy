@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 sips -z 1024 1024 ../icon.png --out SlopeBuddy/Assets.xcassets/AppIcon.appiconset/AppIcon.png >/dev/null
 mkdir -p Web
-cp ../{alpine-header.webp,app.js,beech-official.webp,beech-terrain.webp,beech-thumb.webp,buddies.js,gauge-skier.webp,hatley-terrain.webp,hatley-thumb.webp,icon.png,manifest.json,resort-location.js,ski-hero.webp,styles.css,sugar-illustration.webp,sugar-runs.js,sugar-projection.js,sugar-sample.js,beech-sample.js,sugar-thumb.webp,trail-terrain.webp} Web/
+cp ../{alpine-header.webp,app.js,plus-experience.js,beech-official.webp,beech-terrain.webp,beech-thumb.webp,buddies.js,gauge-skier.webp,hatley-terrain.webp,hatley-thumb.webp,icon.png,manifest.json,resort-location.js,ski-hero.webp,styles.css,sugar-illustration.webp,sugar-runs.js,sugar-projection.js,sugar-sample.js,beech-sample.js,sugar-thumb.webp,trail-terrain.webp} Web/
 cp WebBridge/{native.css,native.js,trap-door.js,marshall-hills-map.webp,buddy-empty.webp} Web/
 mkdir -p Web/map-study
 cp WebBridge/map-study/* Web/map-study/

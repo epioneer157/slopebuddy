@@ -336,6 +336,15 @@
   const baseYaw=generated?0:resort==='beech'?159:121;
   const sampleSegments=generated?[]:resort==='beech'?data.sample:sugarPreviewRun.segments;
   let fittedInitial=false, fittedTrack=false, animation=0, lastPulse=0;
+  let replayPosition=null;
+  const replayDot=document.createElement('div');
+  replayDot.setAttribute('aria-hidden','true');
+  Object.assign(replayDot.style,{position:'absolute',zIndex:'5',width:'18px',height:'18px',border:'3px solid white',background:'#ff6805',borderRadius:'50%',boxShadow:'0 0 0 3px #183c60,0 2px 8px #173f65',transform:'translate(-50%,-50%)',pointerEvents:'none',display:'none'});
+  map.append(replayDot);
+  window.addEventListener('message',event=>{
+    if(event.source!==parent||!trustedMapOrigin(event.origin)||event.data?.type!=='slope-replay-position'||!sugarSessionView)return;
+    const p=event.data.position;replayPosition=Array.isArray(p)&&p.length===2&&p.every(Number.isFinite)?p:null;queueDraw();
+  });
   const track=new SugarSessionTrack(map,data,height,sampleSegments,queueDraw,setInteractive);
   const samplePoints=sampleSegments.flat().map(({longitude,latitude})=>track.point([longitude,latitude]));
   const buddyButton=document.getElementById('map-buddies');
@@ -500,6 +509,13 @@
     else software.draw(camera);
     drawLiftLines(w,h);
     track.draw(camera,w,h);
+    const point=replayPosition&&track.point(replayPosition);
+    if(point&&point.every(Number.isFinite)){
+      const marker=new THREE.Vector3(...point).project(camera);
+      const visible=Math.abs(marker.x)<=1&&Math.abs(marker.y)<=1&&Math.abs(marker.z)<=1;
+      replayDot.style.display=visible?'block':'none';
+      replayDot.style.left=((marker.x+1)*w/2)+'px';replayDot.style.top=((1-marker.y)*h/2)+'px';
+    }else replayDot.style.display='none';
     if(!animation&&track.pins().length)animation=requestAnimationFrame(pulse);
     buddyKey.hidden=!track.example;
     updateLabels(w, h);

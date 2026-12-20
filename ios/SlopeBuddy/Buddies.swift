@@ -86,6 +86,18 @@ final class BuddyService: ObservableObject {
         let incident: String
     }
 
+    struct SessionScore: Codable {
+        let id: String
+        let name: String
+        let runs: Int
+        let mi: Double
+        let ft: Double
+    }
+    struct ScorePayload: Encodable {
+        let runs: Int
+        let mi: Double
+        let ft: Double
+    }
     struct Roster: Codable {
         let pushAvailable: Bool?
         let selfID: String?
@@ -99,6 +111,8 @@ final class BuddyService: ObservableObject {
         let receipt: Receipt?
         let safetyAlerts: [SafetyAlert]?
         let liveSessions: [LiveSession]?
+        let statsSharing: Bool?
+        let sessionStats: [SessionScore]?
     }
 
     private struct Identity: Decodable { let token: String }
@@ -130,6 +144,7 @@ final class BuddyService: ObservableObject {
         var directionAware: Bool? = nil
         var deviceToken: String? = nil
         var silence: Bool? = nil
+        var stats: ScorePayload? = nil
     }
 
     @Published private(set) var roster: Roster?
@@ -588,7 +603,20 @@ final class BuddyService: ObservableObject {
         UserDefaults.standard.set(Array(roomsToEnd), forKey: "slope.friends.roomsToEnd")
     }
 
-    func publish(_ fix: SkiFix) {
+    private var statsChangeBusy = false
+    func setStatsSharing(_ enabled: Bool) async {
+        guard let group = selectedGroup, !statsChangeBusy else { return }
+        statsChangeBusy = true
+        defer { statsChangeBusy = false }
+        do {
+            let result: Roster = try await request("stats-sharing", payload: Payload(active: enabled, group: group))
+            if selectedGroup == group { apply(result) }
+        } catch {
+            sessionStatus = "Couldn’t change stats sharing. Try again."
+        }
+    }
+
+    func publish(_ fix: SkiFix, session: SkiSession? = nil) {
         guard hasIdentity, let selectedGroup, canShare(fix),
               fix.time.timeIntervalSince(lastPublish) >= 12 else { return }
         if generation == nil {
@@ -598,6 +626,15 @@ final class BuddyService: ObservableObject {
         guard let generation else { return }
         lastPublish = fix.time
         let revision = sessionBusy ? nil : sessionRevision
+        let score: ScorePayload? = {
+            guard roster?.statsSharing == true, !statsChangeBusy, let session,
+                  session.buddySession?.uuidString.lowercased() == selectedGroup,
+                  session.resort?.key != "marshall-hill" else { return nil }
+            let completed = session.runs
+            return ScorePayload(runs: completed.count,
+                mi: completed.reduce(0) { $0 + $1.distance } / 1609.344,
+                ft: completed.reduce(0) { $0 + $1.vertical } * 3.28084)
+        }()
         Task {
             do {
                 if !presenceReady {
@@ -606,7 +643,7 @@ final class BuddyService: ObservableObject {
                     presenceReady = true
                 }
                 guard self.generation == generation else { return }
-                let result: Roster = try await request("location", payload: Payload(location: BuddyLocation(fix), generation: generation))
+                let result: Roster = try await request("location", payload: Payload(location: BuddyLocation(fix), generation: generation, stats: score))
                 guard self.generation == generation else { return }
                 if fix.time > (sharedLocationTime ?? .distantPast) { sharedLocationTime = fix.time }
                 applyPassiveRoster(result, revision: revision)

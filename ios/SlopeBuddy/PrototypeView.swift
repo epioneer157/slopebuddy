@@ -138,7 +138,7 @@ struct PrototypeView: UIViewRepresentable {
                    recorder.session?.buddySession != room {
                     recorder.attachBuddySession(room)
                 }
-                buddies.publish(fix)
+                buddies.publish(fix, session: recorder.session)
             } else {
                 // Immediately invalidate an earlier share on exit; never send an off-resort fix.
                 buddies.stopSharing()
@@ -322,6 +322,19 @@ struct PrototypeView: UIViewRepresentable {
                 case "catalog":
                     let data = Bundle.main.url(forResource: "resort-catalog", withExtension: "json").flatMap { try? Data(contentsOf: $0) }
                     sendMapData(request, data)
+                case "offlinePackage":
+                    guard let id = body["id"] as? String else { sendMapData(request, nil); return }
+                    sendMapData(request, Resort.savedOfflineMap(id: id))
+                case "offlineList":
+                    sendMapData(request, Resort.offlineMapList())
+                case "offlineSave", "offlineRemove":
+                    guard let id = body["id"] as? String, let revision = body["revision"] as? String else {
+                        sendMapData(request, nil); return
+                    }
+                    Task { @MainActor [weak self] in
+                        let ok = text == "offlineSave" ? await Resort.saveOfflineMap(id: id, revision: revision) : Resort.removeOfflineMap(id: id, revision: revision)
+                        self?.sendMapData(request, try? JSONSerialization.data(withJSONObject: ["ok": ok]))
+                    }
                 case "package":
                     guard let id = body["id"] as? String, let revision = body["revision"] as? String else {
                         sendMapData(request, nil); return
@@ -502,6 +515,19 @@ struct PrototypeView: UIViewRepresentable {
                 guard activeRoom != nil, buddies.selectedGroup != nil else { return }
                 setSharing(text == "yes")
                 scheduleSnapshot()
+            case "setStatsSharing":
+                guard !recorder.isVirtualResort, activeRoom != nil, text == "no" || sharing else { return }
+                Task { await buddies.setStatsSharing(text == "yes"); refreshBuddyLocation(); scheduleSnapshot() }
+            case "shareRecap":
+                guard !text.isEmpty, text.count <= 2000 else { return }
+                var items: [Any] = [text]
+                if let image = body["image"] as? String, image.hasPrefix("data:image/png;base64,"),
+                   image.count < 3_000_000,
+                   let bytes = Data(base64Encoded: String(image.dropFirst("data:image/png;base64,".count))),
+                   let picture = UIImage(data: bytes), picture.size.width <= 1200, picture.size.height <= 1500 {
+                    items.insert(picture, at: 0)
+                }
+                shareRecapItems(items)
             case "buddySafety":
                 guard !recorder.isVirtualResort else { return }
                 if activeRoom != nil { Task { await buddies.reportSafety(text) } }
@@ -897,6 +923,17 @@ struct PrototypeView: UIViewRepresentable {
             marshallModelURL as NSURL
         }
 
+        private func shareRecapItems(_ items: [Any]) {
+            guard let presenter = webView?.window?.rootViewController, presenter.presentedViewController == nil else { return }
+            let share = UIActivityViewController(activityItems: items, applicationActivities: nil)
+            if let popover = share.popoverPresentationController {
+                popover.sourceView = presenter.view
+                popover.sourceRect = CGRect(x: presenter.view.bounds.midX, y: presenter.view.bounds.midY, width: 1, height: 1)
+                popover.permittedArrowDirections = []
+            }
+            presenter.present(share, animated: true)
+        }
+
         private func shareInvitation(_ url: URL, message: String) {
             guard let presenter = webView?.window?.rootViewController,
                   presenter.presentedViewController == nil else {
@@ -1053,12 +1090,14 @@ private struct Point: Encodable {
     let longitude: Double
     let accuracy: Double
     let elevation: Double
+    let time: Date
 
     init(_ fix: SkiFix) {
         latitude = fix.latitude
         longitude = fix.longitude
         accuracy = fix.accuracy
         elevation = fix.elevation
+        time = fix.time
     }
 }
 

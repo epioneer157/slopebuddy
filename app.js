@@ -1,4 +1,4 @@
-const PROTOTYPE_VERSION='0.8.8';
+const PROTOTYPE_VERSION='0.8.8-plus-preview';
 async function refreshPrototype(force){
  if(force&&!window.confirm('Clear downloaded app files and reload? Ski history and preferences will be kept.'))return;
  try{
@@ -634,6 +634,15 @@ async function loadApprovedMap(service,match,revision){
     let pkg;try{pkg=JSON.parse(localStorage.getItem(key))}catch{}
     if(!valid(pkg)){
       if(location.protocol==='slopebuddy:'&&window.slopeNative){
+        // Prefer explicitly downloaded local data before any network request.
+        const pinned=await nativeMapData('offlinePackage',{id:entry.id}).catch(()=>null);
+        if(pinned&&/^[a-f0-9]{64}$/.test(pinned.revision||'')&&pinned.schema==='slopebuddy-map-v1'&&
+           pinned.model?.size?.[0]===193&&pinned.model.size[1]===193&&pinned.model.heights?.length===99332&&
+           pinned.model.geography?.length===4&&pinned.model.geography.every(Number.isFinite)&&
+           pinned.model.extent?.length===4&&pinned.model.extent.every(Number.isFinite)&&
+           Number.isFinite(pinned.model.min)&&Number.isFinite(pinned.model.max)&&pinned.paths?.runs?.length){
+          return approvedViewerModel(pinned.model,pinned.paths);
+        }
         pkg=await nativeMapData('package',{id:entry.id,revision:entry.revision});
       }else{
         const r=await fetch(service.replace(/\/$/,'')+'/v1/maps/'+entry.id+'/'+entry.revision,{signal:AbortSignal.timeout(15000),credentials:'omit'});
@@ -676,12 +685,14 @@ function useTerrainModel(service,match,libraryURL,libraryRevision){
   return ready?.id===id?ready.model:null;
 }
 
-function SugarPanorama({terrain=null,terrainName='',resort='sugar',segments=[],fix=null,buddies=[],revision=0,sourceId='',allowSample=false,example=false,historyPlayback=false,focusedSegments=null,buddiesControl=false,showBuddies=false,assistanceBuddy,onBuddyVisibilityChange,ownName='',ownStatus,onOwn,onBuddy,onTrackCoverage}) {
+function SugarPanorama({replayEnabled=false,terrain=null,terrainName='',resort='sugar',segments=[],fix=null,buddies=[],revision=0,sourceId='',allowSample=false,example=false,historyPlayback=false,focusedSegments=null,buddiesControl=false,showBuddies=false,assistanceBuddy,onBuddyVisibilityChange,ownName='',ownStatus,onOwn,onBuddy,onTrackCoverage}) {
   const mapName=(terrain?terrainName:resort==='beech'?'Beech Mountain':'Sugar Mountain')+' 3D map';
   const fileOrigin=location.protocol==='slopebuddy:';
   const targetOrigin=fileOrigin?'*':location.origin;
   const frame=React.useRef(null);
   const opener=React.useRef(null);
+  const replayPosition=React.useRef(null);
+  function sendReplay(position){replayPosition.current=position;frame.current?.contentWindow?.postMessage({type:'slope-replay-position',position},targetOrigin)}
   const sent=React.useRef({sourceId:null,counts:[]});
   const [expanded,setExpanded]=React.useState(false);
   function sendMap(reset=false) {
@@ -734,12 +745,12 @@ function SugarPanorama({terrain=null,terrainName='',resort='sugar',segments=[],f
       window.removeEventListener('message',onMessage);
     };
   },[expanded,buddies,onOwn,onBuddy,onTrackCoverage,buddiesControl,onBuddyVisibilityChange]);
-  return h('section',{className:'session-panorama'+(expanded?' panorama-expanded':''),
+  return h(React.Fragment,null,h('section',{className:'session-panorama'+(expanded?' panorama-expanded':''),
     'aria-label':mapName},
     h('iframe',{ref:frame,src:'map-study/index.html?session=1&rev=21&resort='+resort+(allowSample?'&sample=1':'')+(historyPlayback?'&history=1':'')+(buddiesControl?'&buddies=1':''),title:mapName,
       onLoad:()=>{
         if(terrain)frame.current.contentWindow.postMessage({type:'terrain-data',model:terrain,name:terrainName},targetOrigin);
-        sendMap(true);
+        sendMap(true);sendReplay(replayPosition.current);
       }}),
     buddiesControl&&assistanceBuddy&&h(MapAssistanceButton,{buddy:assistanceBuddy}),
     h('button',{type:'button',ref:opener,className:'panorama-expand',
@@ -747,7 +758,7 @@ function SugarPanorama({terrain=null,terrainName='',resort='sugar',segments=[],f
       onClick:expanded?collapse:()=>setExpanded(true)},icon(expanded?'close':'expand')),
     terrain?h('small',{className:'panorama-credit'},h('a',{href:'https://registry.opendata.aws/terrain-tiles/'},'Elevation · Mapzen Terrain Tiles'),' · ',h('a',{href:'https://www.openstreetmap.org/copyright'},'© OpenStreetMap contributors')):h('small',{className:'panorama-credit'},
       h('a',{href:'https://www.openstreetmap.org/copyright'},'© OpenStreetMap contributors'),' · ',
-      h('a',{href:'https://www.usgs.gov/3d-elevation-program'},'USGS 3DEP')));
+      h('a',{href:'https://www.usgs.gov/3d-elevation-program'},'USGS 3DEP'))),replayEnabled&&!expanded&&h(PlusExperience.Replay,{key:sourceId,segments,onPosition:sendReplay,example}));
 }
 
 function panoramaSegments(day) {
@@ -951,7 +962,7 @@ function SessionRuns({day,native,active=false,buddyOnly=false}) {
     terrain&&!terrain.features?.length&&h('p',{className:'resort-location-status',role:'status'},'Trail map unavailable · terrain only'),
     day.movementMode&&native?.marshall?.enabled!==false?h(MarshallResortMap,{track:day.track,focused:selected,native,active,showBuddies,onBuddyVisibilityChange,
       onOwn:()=>setShowStatus(true),onBuddy:setFound}):
-    hasPanorama&&covered!==false?h(SugarPanorama,{key:displayedMap+':'+(terrain?'generated:'+ (terrain.features?.length?'approved':'fallback')+':'+(native?.mapLibraryRevision||'fallback'):'bundled'),terrain,terrainName:mapMatch?.name,resort:terrain?'generated':displayedMap,segments,focusedSegments:focused,sourceId:day.id||day.resort,
+    hasPanorama&&covered!==false?h(SugarPanorama,{replayEnabled:!active&&!buddyOnly&&realTrack,key:displayedMap+':'+(terrain?'generated:'+ (terrain.features?.length?'approved':'fallback')+':'+(native?.mapLibraryRevision||'fallback'):'bundled'),terrain,terrainName:mapMatch?.name,resort:terrain?'generated':displayedMap,segments,focusedSegments:focused,sourceId:day.id||day.resort,
       buddiesControl:active,showBuddies,assistanceBuddy:native?.buddy,onBuddyVisibilityChange,onOwn:()=>setShowStatus(true),onBuddy:setFound,
       onTrackCoverage:(drawable,reason)=>{if(!otherMap||reason==='failed')setMapCoverage({map:displayedMap,drawable})},
       ownName:native?.profile?.name||native?.buddy?.roster?.name||'You',
@@ -1016,6 +1027,8 @@ function SkiApp({profileId,changeProfile}){
   const [continueDay,setContinueDay]=React.useState(null);
   const [deleteDay,setDeleteDay]=React.useState(null);
   const [runsHistory,setRunsHistory]=React.useState(false);
+  const [plusView,setPlusView]=React.useState(null);
+  React.useEffect(()=>{if(s.tab!=='Runs')setPlusView(null)},[s.tab]);
   const logoTaps=React.useRef({count:0,last:0});
   function tapLogo() {
     if(!nativeUI||native?.webPreview||native?.marshall?.enabled===false||s.active)return;
@@ -1227,6 +1240,8 @@ if(s.tab==='Simulator')v=h('div',null,h('h2',null,'Developer Tools'),h('div',{cl
     movementMode:match.key==='marshall-hill'};
   v=h('div',null,b([icon('back'),'History'],()=>{setRunsHistory(true);window.scrollTo(0,0)},'history-back'),
     h(SessionRuns,{key:day.id,day,native,active:true,buddyOnly:true}));
+}else if(s.tab==='Runs'&&plusView){
+  v=plusView==='stats'?h(PlusExperience.Stats,{days:savedDays,onClose:()=>setPlusView(null)}):h(PlusExperience.OfflineMaps,{native,onClose:()=>setPlusView(null)});
 }else if(s.tab==='Runs'){
   const total=savedDays.filter(day=>day.mode!=='demo').reduce((a,x)=>({
     runs:a.runs+(x.runs?.length||0),mi:a.mi+(x.mi||0),ft:a.ft+(x.ft||0)
@@ -1234,6 +1249,7 @@ if(s.tab==='Simulator')v=h('div',null,h('h2',null,'Developer Tools'),h('div',{cl
   const days=new Set(savedDays.filter(day=>day.mode!=='demo'&&day.endedAt).map(day=>toSkiDate(day.endedAt)));
   v=h('div',null,title('Runs'),
     h(RunMetrics,{days:days.size,...total}),
+    h('div',{className:'plus-tools'},h('button',{onClick:()=>setPlusView('stats')},icon('bars'),'Stats'),h('button',{onClick:()=>setPlusView('offline')},icon('mountain'),'Offline maps')),
     native?.marshall?.watching&&h('p',{className:'resort-location-status',role:'status'},native.marshall.status),
     h('h3',null,'Sessions'),
     h('div',{className:'history-list'},
@@ -1317,7 +1333,7 @@ return h('div',{className:(welcome?'welcome-shell':'app-shell'+(recording?' reco
   h('nav',{className:'nav','aria-label':'Main navigation'},
     ...tabs.map(([tab,symbol])=>{
       const notify=tab==='Buddies'&&hasBuddyUpdate;
-      return h('button',{key:tab,onClick:()=>{if(tab==='Runs')setRunsHistory(false);set('tab',tab);window.scrollTo(0,0)},'aria-current':currentTab===tab?'page':undefined,
+      return h('button',{key:tab,onClick:()=>{if(tab==='Runs'){setRunsHistory(false);setPlusView(null)}set('tab',tab);window.scrollTo(0,0)},'aria-current':currentTab===tab?'page':undefined,
         'aria-label':tab,'aria-describedby':notify?'buddy-invite-activity':undefined},
         icon(symbol),tab,notify&&h('span',{className:'buddy-inbox-dot',id:'buddy-invite-activity','aria-label':'New invite activity'}));
     })),

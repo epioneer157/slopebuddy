@@ -48,6 +48,7 @@ export class SkiFriends {
     this.sql.exec("CREATE TABLE IF NOT EXISTS presence(id TEXT PRIMARY KEY, generation REAL, active INTEGER)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS ski_groups(host TEXT, guest TEXT, PRIMARY KEY(host,guest))");
     this.sql.exec("CREATE TABLE IF NOT EXISTS active_groups(id TEXT PRIMARY KEY, host TEXT)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS session_scores(id TEXT PRIMARY KEY,host TEXT,enabled INTEGER,time REAL,runs INTEGER,mi REAL,ft REAL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS location_metrics(id TEXT PRIMARY KEY,time REAL,speed REAL,elevation REAL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS ski_safety(id TEXT PRIMARY KEY,host TEXT,status TEXT,incident TEXT,time REAL,found_by TEXT,found_at REAL,dismissed INTEGER DEFAULT 0)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS buddy_safety_alerts(incident TEXT PRIMARY KEY, host TEXT, id TEXT, status TEXT, time REAL)");
@@ -168,8 +169,21 @@ export class SkiFriends {
         this.sql.exec("DELETE FROM locations WHERE id=?",id);
         this.sql.exec("DELETE FROM active_groups WHERE id=?",id);
         this.sql.exec("DELETE FROM location_metrics WHERE id=?",id);
-        if(body.active)this.sql.exec("INSERT INTO active_groups VALUES (?,?)",id,host);
+        if(body.active){
+          this.sql.exec("INSERT INTO active_groups VALUES (?,?)",id,host);
+          this.sql.exec("DELETE FROM session_scores WHERE id=? AND host<>?",id,host);
+        }else this.sql.exec("DELETE FROM session_scores WHERE id=?",id);
       });
+      return json(this.snapshot(me));
+    }
+    if(action==="stats-sharing"){
+      const host=body.group;
+      if(typeof body.active!=="boolean"||typeof host!=="string"||!this.canJoin(id,host))return fail(403);
+      this.sql.exec("DELETE FROM session_scores WHERE id=?",id);
+      if(body.active){
+        this.sql.exec("INSERT INTO session_scores VALUES (?,?,1,?,NULL,NULL,NULL)",id,host,now());
+        if(await this.storage.getAlarm()===null)await this.storage.setAlarm(Date.now()+86400*1000);
+      }
       return json(this.snapshot(me));
     }
     if(action==="location"){
@@ -181,7 +195,13 @@ export class SkiFriends {
       if(!current?.active||current.generation!==body.generation||!host||!this.canJoin(id,host))return fail(409);
       this.storage.transactionSync(()=>{
         const updated=this.rows("INSERT INTO locations VALUES (?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET latitude=excluded.latitude,longitude=excluded.longitude,time=excluded.time,accuracy=excluded.accuracy WHERE excluded.time>locations.time RETURNING id",id,p.latitude,p.longitude,p.time,p.accuracy);
-        if(updated.length)this.sql.exec("INSERT OR REPLACE INTO location_metrics VALUES (?,?,?,?)",id,p.time,metric(p.speed,0,100),metric(p.elevation,-500,9000));
+        if(updated.length){
+          this.sql.exec("INSERT OR REPLACE INTO location_metrics VALUES (?,?,?,?)",id,p.time,metric(p.speed,0,100),metric(p.elevation,-500,9000));
+          const score=body.stats;
+          if(score&&Number.isInteger(score.runs)&&metric(score.runs,0,1000)!==null&&metric(score.mi,0,500)!==null&&metric(score.ft,0,500000)!==null){
+            this.sql.exec("UPDATE session_scores SET time=?,runs=?,mi=?,ft=? WHERE id=? AND host=? AND enabled=1",p.time,score.runs,score.mi,score.ft,id,host);
+          }
+        }
       });
       if(await this.storage.getAlarm()===null)await this.storage.setAlarm(Date.now()+ttl*1000);
       return json(this.snapshot(me));
@@ -277,7 +297,12 @@ export class SkiFriends {
         .filter(member=>this.canJoin(member.id,host))
         .map(({id,name,time,latitude,longitude,accuracy,speed,elevation,safety,incident,foundBy})=>
           ({id,name,status:"accepted",safety:safety||"ok",incident,foundBy,location:{time,latitude,longitude,accuracy,speed,elevation}})):[];
-    return {pushAvailable:this.pushAvailable,selfID:id,nearby:this.sessions.nearby(id),name:me.name,facebookPhoto:this.rows("SELECT url FROM profile_photos WHERE id=?",id)[0]?.url,groups,skiers,liveSessions,safetyAlerts,safety:host&&own?this.rows("SELECT status FROM ski_safety WHERE id=? AND host=?",id,host)[0]?.status||"ok":"ok",receipt,members:[
+    const statsSharing=!!(host&&this.canJoin(id,host)&&this.rows("SELECT enabled FROM session_scores WHERE id=? AND host=? AND enabled=1",id,host).length);
+    const sessionStats=host&&this.canJoin(id,host)?this.rows(`SELECT s.id,p.name,s.runs,s.mi,s.ft FROM session_scores s
+      JOIN profiles p ON p.id=s.id JOIN active_groups g ON g.id=s.id AND g.host=s.host
+      JOIN locations l ON l.id=s.id WHERE s.host=? AND s.enabled=1 AND s.runs IS NOT NULL AND s.time>? AND l.time>?`,host,now()-liveFix,now()-liveFix)
+      .filter(row=>this.canJoin(row.id,host)):[];
+    return {statsSharing,sessionStats,pushAvailable:this.pushAvailable,selfID:id,nearby:this.sessions.nearby(id),name:me.name,facebookPhoto:this.rows("SELECT url FROM profile_photos WHERE id=?",id)[0]?.url,groups,skiers,liveSessions,safetyAlerts,safety:host&&own?this.rows("SELECT status FROM ski_safety WHERE id=? AND host=?",id,host)[0]?.status||"ok":"ok",receipt,members:[
       ...list.map(({id,name,facebookPhoto,avatar})=>({id,name,facebookPhoto,avatar,status:"accepted",location:null})),
       ...this.rows("SELECT id,name,'invited' AS status FROM invites WHERE sender=? AND expires>?",id,now())
     ]};
@@ -286,10 +311,14 @@ export class SkiFriends {
   async alarm() {
     this.sql.exec("DELETE FROM locations WHERE time<=?",now()-ttl);
     this.sql.exec("DELETE FROM location_metrics WHERE time<=?",now()-ttl);
+    this.sql.exec("DELETE FROM session_scores WHERE time<=?",now()-86400);
     this.sql.exec("DELETE FROM ski_safety WHERE COALESCE(found_at,time)<=? AND id NOT IN (SELECT id FROM locations)",now()-receiptTTL);
     this.sql.exec("DELETE FROM buddy_found_profiles WHERE incident NOT IN (SELECT incident FROM ski_safety)");
     const next=this.rows("SELECT MIN(time) AS min FROM locations")[0].min;
-    if(next!==null)await this.storage.setAlarm(Math.max(Date.now()+1000,(next+ttl)*1000));
+    const scoreNext=this.rows("SELECT MIN(time) AS min FROM session_scores")[0].min;
+    const times=[next===null?Infinity:next+ttl,scoreNext===null?Infinity:scoreNext+86400];
+    const soon=Math.min(...times);
+    if(Number.isFinite(soon))await this.storage.setAlarm(Math.max(Date.now()+1000,soon*1000));
   }
 }
 

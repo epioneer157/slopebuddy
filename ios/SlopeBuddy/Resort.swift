@@ -323,12 +323,78 @@ struct Resort: Codable, Identifiable, Equatable {
               (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
         return data
     }
+    // Explicit downloads are isolated from transient map caches and recording data.
+    private static let offlineDirectory = URL.applicationSupportDirectory.appending(path: "SlopeBuddyOfflineMaps")
+    private static func offlineURL(id: String, revision: String) -> URL? {
+        guard id.range(of: "^[a-z0-9-]{1,150}$", options: .regularExpression) != nil,
+              revision.range(of: "^[0-9a-f]{64}$", options: .regularExpression) != nil else { return nil }
+        return offlineDirectory.appending(path: id + "." + revision + ".json")
+    }
+    private static func validatedOfflinePackage(_ bytes: Data, revision: String) -> Bool {
+        guard bytes.count <= 8_000_000,
+              let packet = try? JSONSerialization.jsonObject(with: bytes) as? [String: Any],
+              packet["schema"] as? String == "slopebuddy-map-v1", packet["revision"] as? String == revision,
+              let model = packet["model"] as? [String: Any], model["size"] as? [Int] == [193, 193],
+              (model["heights"] as? String)?.count == 99332,
+              let geography = model["geography"] as? [Double], geography.count == 4, geography.allSatisfy(\.isFinite),
+              let extent = model["extent"] as? [Double], extent.count == 4, extent.allSatisfy(\.isFinite),
+              let paths = packet["paths"] as? [String: Any], let runs = paths["runs"] as? [Any], !runs.isEmpty else { return false }
+        return true
+    }
+    private static func offlineFiles() -> [URL] {
+        (try? FileManager.default.contentsOfDirectory(at: offlineDirectory, includingPropertiesForKeys: [.fileSizeKey], options: [.skipsHiddenFiles])) ?? []
+    }
+    static func offlineMapList() -> Data? {
+        let manifest = libraryManifestData.flatMap { try? JSONDecoder().decode(MapManifest.self, from: $0) }
+        let maps: [[String: Any]] = offlineFiles().compactMap { file in
+            let parts = file.deletingPathExtension().lastPathComponent.split(separator: ".")
+            guard parts.count == 2, let url = offlineURL(id: String(parts[0]), revision: String(parts[1])), url == file,
+                  let bytes = try? Data(contentsOf: file), validatedOfflinePackage(bytes, revision: String(parts[1])) else { return nil }
+            let id = String(parts[0]), revision = String(parts[1])
+            let name = manifest?.maps.first(where: { $0.id == id })?.area.resort.name ?? id
+            return ["id": id, "revision": revision, "name": name, "bytes": bytes.count]
+        }
+        return try? JSONSerialization.data(withJSONObject: ["maps": maps])
+    }
+    static func saveOfflineMap(id: String, revision: String) async -> Bool {
+        guard let url = offlineURL(id: id, revision: revision),
+              offlineFiles().count < 30 || FileManager.default.fileExists(atPath: url.path),
+              let bytes = await downloadApprovedMap(id: id, revision: revision),
+              validatedOfflinePackage(bytes, revision: revision) else { return false }
+        do {
+            try FileManager.default.createDirectory(at: offlineDirectory, withIntermediateDirectories: true)
+            try bytes.write(to: url, options: .atomic)
+            var directory = offlineDirectory
+            var properties = URLResourceValues(); properties.isExcludedFromBackup = true
+            try? directory.setResourceValues(properties)
+            // Keep just the explicitly downloaded revision per resort.
+            for old in offlineFiles() where old != url && old.lastPathComponent.hasPrefix(id + ".") { try? FileManager.default.removeItem(at: old) }
+            return true
+        } catch { return false }
+    }
+    static func removeOfflineMap(id: String, revision: String) -> Bool {
+        guard let url = offlineURL(id: id, revision: revision) else { return false }
+        do {
+            if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
+            return true
+        } catch { return false }
+    }
+    static func savedOfflineMap(id: String) -> Data? {
+        guard id.range(of: "^[a-z0-9-]{1,150}$", options: .regularExpression) != nil else { return nil }
+        for file in offlineFiles() where file.lastPathComponent.hasPrefix(id + ".") {
+            let parts = file.deletingPathExtension().lastPathComponent.split(separator: ".")
+            if parts.count == 2, let bytes = try? Data(contentsOf: file), validatedOfflinePackage(bytes, revision: String(parts[1])) { return bytes }
+        }
+        return nil
+    }
     static func downloadApprovedMap(id: String, revision: String) async -> Data? {
         guard id.range(of: "^[a-z0-9-]+$", options: .regularExpression) != nil,
               revision.range(of: "^[0-9a-f]{64}$", options: .regularExpression) != nil,
               let data = libraryManifestData,
               let manifest = try? JSONDecoder().decode(MapManifest.self, from: data),
               manifest.maps.contains(where: { $0.id == id && $0.revision == revision }) else { return nil }
+        if let saved = offlineURL(id: id, revision: revision),
+           let bytes = try? Data(contentsOf: saved), validatedOfflinePackage(bytes, revision: revision) { return bytes }
         let url = libraryURL.appending(path: "v1").appending(path: "maps").appending(path: id).appending(path: revision)
         var request = URLRequest(url: url)
         request.timeoutInterval = 25
