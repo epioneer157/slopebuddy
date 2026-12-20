@@ -18,3 +18,10 @@ Offline downloads are validated approved 3D packages, stored separately from tem
 ## Verification
 
 Run `node scripts/check-plus-experience.cjs` plus JS syntax checks. A macOS build, actual iPhone/iPad rendering, low-connectivity tests, replay at large resorts, and two-device isolated backend testing are required before claiming production readiness.
+
+## Cinematic replay beta
+- Runs → saved session → Cinematic replay. Cinema transitions through three angles; Follow, Flyover, Overhead and Buddies are available. Select Full day or a run, seek, restart, pause and play at 1×, 2×, 5× or 10×. Recorded speed/elevation are in MPH/feet; missing sample data is shown as unavailable. Descent sums recorded downward changes only in valid downhill intervals.
+- Classic switches back to build 122's original replay. The cinema camera/overlay is independent of live map tracking. No production backend or subscription changes.
+- Buddies: each consenting skier shares a JSON route file with the iOS share sheet; the recipient explicitly imports the file from Files. Routes must match resort and overlap in absolute GPS timestamps. No archived buddy GPS upload or automatic sharing. Up to four additional routes, held in memory until you leave the session. Share files only with intended recipients; recipients can retain copies.
+- Export 15s video starts playback from the beginning of the selected run/day and renders the terrain and trail into a video via device-supported MediaRecorder (MP4 preferred). The iOS share sheet is shown for the resulting file; no cloud upload. Device capability checks display a clear failure when unsupported. Test on physical iPhone/iPad; simulator compilation does not establish encoder support or visual quality.
+- Roll back through Classic in-app or reinstall archived TestFlight build 122. Keep the pre-cinematic git commit as an independent branch.

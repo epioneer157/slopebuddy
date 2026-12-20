@@ -528,6 +528,18 @@ struct PrototypeView: UIViewRepresentable {
             case "setStatsSharing":
                 guard !recorder.isVirtualResort, activeRoom != nil, text == "no" || sharing else { return }
                 Task { await buddies.setStatsSharing(text == "yes"); refreshBuddyLocation(); scheduleSnapshot() }
+            case "shareReplayRoute":
+                guard PreviewIsolation.enabled, let json = body["json"] as? String, json.utf8.count <= 6_000_000,
+                      let bytes = json.data(using: .utf8),
+                      let object = try? JSONSerialization.jsonObject(with: bytes) as? [String: Any],
+                      object["version"] as? Int == 1 else { return }
+                shareReplayFile(bytes, extension: "json")
+            case "shareReplayVideo":
+                guard PreviewIsolation.enabled, let mime = body["mime"] as? String,
+                      ["video/mp4", "video/webm"].contains(mime),
+                      let encoded = body["data"] as? String, encoded.count <= 24_000_000,
+                      let bytes = Data(base64Encoded: encoded), !bytes.isEmpty else { return }
+                shareReplayFile(bytes, extension: mime == "video/mp4" ? "mp4" : "webm")
             case "shareRecap":
                 guard !text.isEmpty, text.count <= 2000 else { return }
                 var items: [Any] = [text]
@@ -933,6 +945,23 @@ struct PrototypeView: UIViewRepresentable {
             marshallModelURL as NSURL
         }
 
+        private func shareReplayFile(_ bytes: Data, extension ext: String) {
+            guard let presenter = webView?.window?.rootViewController, presenter.presentedViewController == nil else { return }
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+            do {
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                let file = folder.appendingPathComponent(ext == "json" ? "SlopeBuddy-route.json" : "SlopeBuddy-highlight." + ext)
+                try bytes.write(to: file, options: .atomic)
+                let share = UIActivityViewController(activityItems: [file], applicationActivities: nil)
+                share.completionWithItemsHandler = { _, _, _, _ in try? FileManager.default.removeItem(at: folder) }
+                if let popover = share.popoverPresentationController {
+                    popover.sourceView = presenter.view
+                    popover.sourceRect = CGRect(x: presenter.view.bounds.midX, y: presenter.view.bounds.midY, width: 1, height: 1)
+                }
+                presenter.present(share, animated: true)
+            } catch { try? FileManager.default.removeItem(at: folder) }
+        }
+
         private func shareRecapItems(_ items: [Any]) {
             guard let presenter = webView?.window?.rootViewController, presenter.presentedViewController == nil else { return }
             let share = UIActivityViewController(activityItems: items, applicationActivities: nil)
@@ -1101,6 +1130,7 @@ private struct Point: Encodable {
     let longitude: Double
     let accuracy: Double
     let elevation: Double
+    let speed: Double
     let time: Date
 
     init(_ fix: SkiFix) {
@@ -1108,6 +1138,7 @@ private struct Point: Encodable {
         longitude = fix.longitude
         accuracy = fix.accuracy
         elevation = fix.elevation
+        speed = max(0, fix.speed)
         time = fix.time
     }
 }

@@ -52,7 +52,7 @@ const PlusExperience=(()=>{
       detail==='records'?h('div',{className:'plus-metric-grid'},metric('Most runs in a session',fmt(stats.bestRuns)),metric('Longest run',fmt(stats.bestRun,2),'mi'),metric('Most vertical in a session',fmt(stats.bestVertical),'ft'),metric('Most distance in a session',fmt(stats.bestDistance,1),'mi'),metric('Recorded top speed',fmt(stats.top,1),'mph')):
       h('div',{className:'plus-recap'},h('span',{className:'plus-recap-brand'},'SlopeBuddy'),h('h2',null,label+' ski recap'),h('strong',{className:'plus-recap-number'},fmt(stats.ft)),h('span',null,'feet of vertical'),h('div',{className:'plus-metric-grid'},metric('Ski days',fmt(stats.days)),metric('Runs',fmt(stats.runs)),metric('Distance',fmt(stats.mi,1),'mi'),metric('Resorts',fmt(stats.resorts))),h('button',{className:'hot full',onClick:share},icon('share'),'Share recap'),message&&h('p',{role:'status'},message)));
   }
-  function Replay({segments,onPosition,example=false,expanded=false}){
+  function ClassicReplay({segments,onPosition,example=false,expanded=false,onCinematic}){
     const route=React.useMemo(()=>timeline(segments),[segments]);
     const [elapsed,setElapsed]=React.useState(0),[playing,setPlaying]=React.useState(false),[rate,setRate]=React.useState(example?10:30);
     const pos=React.useRef(0),clock=React.useRef(null),callback=React.useRef(onPosition);callback.current=onPosition;
@@ -61,7 +61,74 @@ const PlusExperience=(()=>{
     React.useEffect(()=>()=>callback.current(null),[]);
     if(!route.total)return null;
     const clockText=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
-    return h('section',{className:'panel plus-replay'+(expanded?' plus-replay-expanded':''),'aria-label':'Session replay'},h('div',{className:'plus-replay-top'},h('b',null,example?'Sample replay':'Replay your runs'),h('span',null,clockText(elapsed)+' / '+clockText(route.total))),h('input',{type:'range',min:0,max:route.total,step:Math.min(1,route.total),value:elapsed,'aria-label':'Replay position',onChange:e=>{pos.current=Number(e.target.value);setElapsed(pos.current)}}),h('div',{className:'plus-replay-controls'},h('button',{className:'hot',onClick:()=>{if(pos.current>=route.total){pos.current=0;setElapsed(0)}setPlaying(!playing)}},icon(playing?'stop':'play'),playing?'Pause':'Play'),h('button',{onClick:()=>{setPlaying(false);pos.current=0;setElapsed(0)}},'Restart'),h('label',null,'Speed ',h('select',{value:rate,onChange:e=>setRate(Number(e.target.value))},...[10,30,60,120].map(v=>h('option',{key:v,value:v},v+'×'))))),h('small',null,example?'Sample route · illustrative timing.':'Downhill recording only; lifts and GPS gaps are skipped.'));
+    return h('section',{className:'panel plus-replay'+(expanded?' plus-replay-expanded':''),'aria-label':'Session replay'},h('div',{className:'plus-replay-top'},h('b',null,example?'Sample replay':'Replay your runs'),h('span',null,clockText(elapsed)+' / '+clockText(route.total))),h('input',{type:'range',min:0,max:route.total,step:Math.min(1,route.total),value:elapsed,'aria-label':'Replay position',onChange:e=>{pos.current=Number(e.target.value);setElapsed(pos.current)}}),h('div',{className:'plus-replay-controls'},h('button',{className:'hot',onClick:()=>{if(pos.current>=route.total){pos.current=0;setElapsed(0)}setPlaying(!playing)}},icon(playing?'stop':'play'),playing?'Pause':'Play'),h('button',{onClick:()=>{setPlaying(false);pos.current=0;setElapsed(0)}},'Restart'),h('label',null,'Speed ',h('select',{value:rate,onChange:e=>setRate(Number(e.target.value))},...[10,30,60,120].map(v=>h('option',{key:v,value:v},v+'×'))))),h('small',null,example?'Sample route · illustrative timing.':'Downhill recording only; lifts and GPS gaps are skipped.'),onCinematic&&h('button',{onClick:onCinematic},'Return to Cinematic'));
+  }
+  // Cinematic playback uses the same downhill-only timeline as Classic.
+  const colors=['#ff791a','#16d5ef','#d97dff','#f6d34d','#3be99a'];
+  const validPoint=p=>p&&Number.isFinite(p.longitude)&&Math.abs(p.longitude)<=180&&Number.isFinite(p.latitude)&&Math.abs(p.latitude)<=90;
+  function cinematicRoute(segments){
+    const route=timeline(segments.map(s=>s.filter(validPoint)));
+    let vertical=0;
+    for(const i of route.intervals){
+      i.vertical=vertical;
+      if(Number.isFinite(i.a.elevation)&&Number.isFinite(i.b.elevation))vertical+=Math.max(0,i.a.elevation-i.b.elevation)*3.28084;
+    }
+    return route;
+  }
+  function sampleAt(route,t){
+    if(!route.total)return null;
+    t=Math.max(0,Math.min(route.total,t));let low=0,high=route.intervals.length-1;
+    while(low<high){const mid=(low+high)>>1;if(route.intervals[mid].end<t)low=mid+1;else high=mid}
+    const i=route.intervals[low],f=(t-i.start)/(i.end-i.start),lerp=k=>Number.isFinite(i.a[k])&&Number.isFinite(i.b[k])?i.a[k]+(i.b[k]-i.a[k])*f:null;
+    return {index:low,f,position:[lerp('longitude'),lerp('latitude')],heading:[i.b.longitude-i.a.longitude,i.b.latitude-i.a.latitude],time:lerp('time'),speed:lerp('speed'),elevation:lerp('elevation'),vertical:i.vertical+(Number.isFinite(i.a.elevation)&&Number.isFinite(i.b.elevation)?Math.max(0,i.a.elevation-i.b.elevation)*3.28084*f:0)};
+  }
+  function sampleAtTime(route,time){
+    if(!Number.isFinite(time)||!route.intervals.length)return null;
+    let lo=0,hi=route.intervals.length-1;
+    while(lo<hi){const mid=(lo+hi)>>1;if(route.intervals[mid].b.time<time)lo=mid+1;else hi=mid}
+    const i=route.intervals[lo];if(!Number.isFinite(i.a.time)||!Number.isFinite(i.b.time)||time<i.a.time||time>i.b.time)return null;
+    return sampleAt(route,i.start+(time-i.a.time)/(i.b.time-i.a.time)*(i.end-i.start));
+  }
+  function routeFile(segments,resort,name){
+    return {version:1,resort,name:String(name||'Skier').slice(0,40),segments:segments.map(s=>s.filter(validPoint).map(p=>({longitude:p.longitude,latitude:p.latitude,time:p.time,elevation:p.elevation,speed:p.speed})))};
+  }
+  function validateRouteFile(value,resort,own){
+    if(value?.version!==1||value.resort!==resort||!Array.isArray(value.segments)||value.segments.length>1000||typeof value.name!=='string')throw Error('Choose a shared route from this resort.');
+    let count=0,last=-Infinity;
+    for(const s of value.segments){if(!Array.isArray(s))throw Error('Invalid route.');count+=s.length;if(count>50000)throw Error('Route is too large.');
+      for(const p of s){if(!validPoint(p)||(p.speed!=null&&(!Number.isFinite(p.speed)||p.speed<0||p.speed>150))||(p.elevation!=null&&(!Number.isFinite(p.elevation)||Math.abs(p.elevation)>10000))||!Number.isFinite(p.time)||p.time<last||p.time<946684800000||p.time>4102444800000)throw Error('Route needs real, ordered timestamps.');last=p.time}}
+    const route=cinematicRoute(value.segments);
+    const first=own.intervals[0]?.a.time,end=own.intervals.at(-1)?.b.time;
+    if(!Number.isFinite(first)||!Number.isFinite(end)||!route.total||!route.intervals.some(i=>i.b.time>=first&&i.a.time<=end))throw Error('These ski recordings do not overlap in time.');
+    return {name:value.name.slice(0,40),route};
+  }
+  function Replay({segments,onPosition,onScene,onExport,example=false,expanded=false,resort='',name='You',runGroups=[],focus=null,onRunSelect,exportStatus=''}){
+    const [classic,setClassic]=React.useState(false);
+    const [elapsed,setElapsed]=React.useState(0),[playing,setPlaying]=React.useState(false),[rate,setRate]=React.useState(5),[mode,setMode]=React.useState('cinematic'),[speedColor,setSpeedColor]=React.useState(true),[friends,setFriends]=React.useState([]),[notice,setNotice]=React.useState('');
+    const routeKey=segments.map(s=>[s.length,s[0]?.time,s.at(-1)?.time,s[0]?.longitude,s.at(-1)?.longitude,s[0]?.latitude,s.at(-1)?.latitude].join(':')).join('|');
+    const route=React.useMemo(()=>cinematicRoute(segments),[routeKey]),pos=React.useRef(0),clock=React.useRef(null),lastScene=React.useRef(onScene);lastScene.current=onScene;
+    React.useEffect(()=>{pos.current=0;setElapsed(0);setPlaying(false)},[routeKey,focus]);
+    React.useEffect(()=>{if(classic){onScene({type:'clear'});return}onScene({type:'routes',routes:[{name:'You',color:colors[0],intervals:route.intervals},...friends.map((f,i)=>({name:f.name,color:colors[i+1],intervals:f.route.intervals}))]});return()=>lastScene.current({type:'clear'})},[route,friends,classic]);
+    const sample=sampleAt(route,elapsed);
+    React.useEffect(()=>{if(classic||!sample)return;const peers=mode==='buddies'?friends.map(f=>sampleAtTime(f.route,sample.time)):[];onScene({type:'frame',mode,speedColor,elapsed,total:route.total,sample,peers,playing})},[elapsed,mode,speedColor,playing,route,friends,classic]);
+    React.useEffect(()=>{if(!playing||classic)return;let frame;clock.current=null;const tick=now=>{if(clock.current!==null)pos.current=Math.min(route.total,pos.current+Math.min(.12,(now-clock.current)/1000)*rate);clock.current=now;setElapsed(pos.current);if(pos.current>=route.total){setPlaying(false);return}frame=requestAnimationFrame(tick)};frame=requestAnimationFrame(tick);return()=>cancelAnimationFrame(frame)},[playing,rate,route,classic]);
+    const restart=()=>{pos.current=0;setElapsed(0);setPlaying(false)};
+    const importFile=async e=>{const file=e.target.files?.[0];e.target.value='';if(!file)return;try{if(file.size>6e6||friends.length>=4)throw Error('Add up to four buddy routes under 6 MB each.');const item=validateRouteFile(JSON.parse(await file.text()),resort,route);setFriends(old=>[...old,item]);setMode('buddies');setNotice('Buddy route added.')}catch(error){setNotice(error.message||'Could not open route.')}};
+    const shareRoute=()=>{if(example||!route.total)return;if(!window.confirm('Share this recording’s GPS coordinates and timestamps with someone you choose? They can keep a copy.'))return;const json=JSON.stringify(routeFile(segments,resort,name));if(json.length>6e6){setNotice('Select an individual run to share a smaller file.');return}if(window.slopeNative)window.slopeNative('shareReplayRoute','',{json});else{const url=URL.createObjectURL(new Blob([json],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='SlopeBuddy-route.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}};
+    const clockText=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
+    if(!route.total)return null;
+    if(classic)return h(ClassicReplay,{segments,onPosition,example,expanded,onCinematic:()=>setClassic(false)});
+    return h('section',{className:'panel plus-replay cinematic-replay'+(expanded?' plus-replay-expanded':''),'aria-label':'Cinematic replay'},
+      h('div',{className:'plus-replay-top'},h('b',null,example?'Sample replay':'Cinematic replay'),h('button',{className:'cinematic-text',onClick:()=>{restart();setClassic(true)}},'Classic')),
+      h('div',{className:'cinematic-metrics'},...[[sample?.speed==null?'—':fmt(sample.speed*2.23694,1),'mph'],[sample?.elevation==null?'—':fmt(sample.elevation*3.28084),'ft elevation'],[sample?.elevation==null?'—':fmt(sample.vertical),'ft descent']].map(([value,label])=>h('div',{key:label},h('strong',null,value),h('small',null,label)))),
+      h('div',{className:'cinematic-modes',role:'group','aria-label':'Camera mode'},...Object.entries({cinematic:'Cinema',follow:'Follow',flyover:'Flyover',overhead:'Overhead',buddies:'Buddies'}).map(([key,text])=>h('button',{key,'aria-pressed':mode===key,onClick:()=>setMode(key)},text))),
+      runGroups.length>1&&h('label',{className:'cinematic-run'},'Run',h('select',{value:focus==null?'all':String(focus),onChange:e=>onRunSelect?.(e.target.value==='all'?null:Number(e.target.value))},h('option',{value:'all'},'Full day'),...runGroups.map((r,i)=>h('option',{key:i,value:i},r.name||'Run '+(i+1))))),
+      h('div',{className:'plus-replay-top'},h('span',null,clockText(elapsed)),h('span',null,clockText(route.total))),
+      h('input',{type:'range',min:0,max:route.total,step:Math.min(.25,route.total),value:elapsed,'aria-label':'Replay position',onChange:e=>{pos.current=Number(e.target.value);setElapsed(pos.current)}}),
+      h('div',{className:'plus-replay-controls'},h('button',{className:'hot',onClick:()=>{if(pos.current>=route.total){pos.current=0;setElapsed(0)}setPlaying(!playing)}},icon(playing?'stop':'play'),playing?'Pause':'Play'),h('button',{onClick:restart},'Restart'),h('select',{'aria-label':'Playback speed',value:rate,onChange:e=>setRate(+e.target.value)},...[...new Set([1,2,5,10,rate])].map(v=>h('option',{key:v,value:v},[1,2,5,10].includes(v)?v+'×':'Highlight')))),
+      h('div',{className:'cinematic-options'},h('label',null,h('input',{type:'checkbox',checked:speedColor,onChange:e=>setSpeedColor(e.target.checked)}),' Speed colors'),h('button',{onClick:()=>{if(mode==='buddies'&&friends.length&&!window.confirm('Export a video containing your buddies’ shared routes? Make sure they agree to this.'))return;pos.current=0;setElapsed(0);setRate(Math.max(1,route.total/15));setPlaying(true);onExport?.()}},'Export 15s video')),
+      mode==='buddies'&&h('div',{className:'cinematic-buddies'},h('small',null,'Add only routes buddies chose to share from the same resort and time. No routes are uploaded.'),h('label',{className:'cinematic-file'},'Add buddy route',h('input',{type:'file',accept:'.json,application/json',onChange:importFile,disabled:example||friends.length>=4})),!example&&h('button',{onClick:shareRoute},'Share my route file'),...friends.map((f,i)=>h('div',{key:i},h('span',{style:{color:colors[i+1]}},'● '),f.name,h('button',{onClick:()=>setFriends(old=>old.filter((_,j)=>j!==i))},'Remove')))),
+      (notice||exportStatus)&&h('small',{role:'status'},exportStatus||notice),h('small',null,example?'Sample timing; recorded speed and elevation are unavailable.':'Downhill GPS only · chairlifts, pauses and gaps skipped.'));
   }
   function Leaderboard({native}){
     const buddy=native?.buddy,roster=buddy?.roster,room=roster?.liveSessions?.find(r=>r.id===buddy.selectedGroup&&r.joined);
@@ -82,6 +149,6 @@ const PlusExperience=(()=>{
     const row=(item,isSaved)=>h('div',{className:'plus-offline-row',key:item.id},h('div',null,h('b',null,item.name||item.area?.[0]||item.id),isSaved&&h('small',null,'Downloaded · '+fmt(item.bytes/1048576,1)+' MB')),h('button',{disabled:!!busy,className:isSaved?'':'hot',onClick:()=>change(item,isSaved)},busy===item.id?'Working…':isSaved?'Remove':'Download'));
     return h('section',{className:'plus-screen'},h('div',{className:'plus-header'},h('button',{className:'history-back',onClick:onClose},icon('back'),'Runs'),h('h2',null,'Offline maps')),h('p',null,'Save an approved 3D resort map before your trip. GPS tracking works without cellular data; live buddy locations need a connection.'),!actual?h('div',{className:'panel'},'Map downloads are available in the native iPhone and iPad app.'):h(React.Fragment,null,h('label',{className:'plus-field'},'Find a resort',h('input',{type:'search',placeholder:'Search resort name',value:query,onChange:e=>setQuery(e.target.value)})),message&&h('p',{role:'status',className:'plus-message'},message),h('h3',null,'Downloaded maps'),h('div',{className:'panel plus-downloads'},saved.length?saved.map(x=>row(x,true)):h('p',null,'No maps downloaded yet.'),h('small',null,'Sugar Mountain and Beech Mountain 3D maps are included with the app.')),query.trim()&&h(React.Fragment,null,h('h3',null,'Available maps'),h('div',{className:'panel plus-downloads'},catalog===null?'Loading…':results.length?results.map(x=>row(x,false)):'No matching approved resorts.'))));
   }
-  return {seasonOf,realDays,summarize,timeline,positionAt,Stats,Replay,Leaderboard,OfflineMaps};
+  return {seasonOf,realDays,summarize,timeline,positionAt,cinematicRoute,sampleAt,sampleAtTime,validateRouteFile,routeFile,Stats,Replay,Leaderboard,OfflineMaps};
 })();
 if(typeof module!=='undefined')module.exports=PlusExperience;

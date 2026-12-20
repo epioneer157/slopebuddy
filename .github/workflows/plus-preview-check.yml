@@ -14,6 +14,7 @@ jobs:
       - name: Check Plus logic and JavaScript syntax
         run: |
           node scripts/check-plus-experience.cjs
+          node scripts/check-cinematic-replay.cjs
           node --check app.js
           node --check plus-experience.js
           node --check ios/WebBridge/native.js
@@ -31,4 +32,4 @@ jobs:
           node scripts/check-qr-invites.mjs
       - name: Compile simulator only
         working-directory: ios
-        run: xcodebuild -project SlopeBuddy.xcodeproj -scheme SlopeBuddy -configuration Debug -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO SWIFT_ACTIVE_COMPILATION_CONDITIONS=SLOPEBUDDY_INTERNAL build
+        run: xcodebuild -project SlopeBuddy.xcodeproj -scheme SlopeBuddy -configuration Debug -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO "SWIFT_ACTIVE_COMPILATION_CONDITIONS=SLOPEBUDDY_INTERNAL SLOPEBUDDY_PLUS_PREVIEW" build

@@ -346,6 +346,105 @@
     const p=event.data.position;replayPosition=Array.isArray(p)&&p.length===2&&p.every(Number.isFinite)?p:null;queueDraw();
   });
   const track=new SugarSessionTrack(map,data,height,sampleSegments,queueDraw,setInteractive);
+  // Separate overlay/camera state; Classic leaves the original renderer untouched.
+  const cinema=document.createElement('canvas');
+  Object.assign(cinema.style,{position:'absolute',inset:'0',width:'100%',height:'100%',zIndex:'4',pointerEvents:'none',display:'none'});
+  map.append(cinema);
+  let cinemaRoutes=[],cinemaFrame=null,cinemaPrevious=null,classicView=null,capture=null,recording=false;
+  const project=(point,w,h)=>{const v=new THREE.Vector3(...point).project(camera);return [(v.x+1)*w/2,(1-v.y)*h/2]};
+  const world=p=>p&&track.point([p.longitude,p.latitude]);
+  function clearCinema(){
+    cinemaRoutes=[];cinemaFrame=null;cinemaPrevious=null;cinema.style.display='none';track.canvas.style.visibility='';
+    if(classicView){target.copy(classicView.target);yaw=classicView.yaw;pitch=classicView.pitch;zoom=classicView.zoom;classicView=null}
+    if(recording)finishRecording('Replay closed before export finished.');
+    queueDraw();
+  }
+  window.addEventListener('message',event=>{
+    if(event.source!==parent||!trustedMapOrigin(event.origin)||!sugarSessionView)return;
+    if(event.data?.type==='slope-cinematic-export'){startRecording();return}
+    if(event.data?.type!=='slope-cinematic')return;
+    const message=event.data.scene;
+    if(message?.type==='clear'){clearCinema();return}
+    if(message?.type==='routes'){
+      if(!classicView)classicView={target:target.clone(),yaw,pitch,zoom};
+      cinemaRoutes=(message.routes||[]).slice(0,5).map(r=>({name:String(r.name).slice(0,40),color:r.color,lines:r.intervals.map(i=>({a:world(i.a),b:world(i.b),speed:i.b.speed}))}));
+      cinema.style.display='block';track.canvas.style.visibility='hidden';replayPosition=null;cinemaPrevious=null;
+    }
+    if(message?.type==='frame'&&message.sample?.position?.every(Number.isFinite)){cinemaFrame=message;queueDraw()}
+  });
+  function updateCinemaCamera(){
+    if(!cinemaFrame)return;
+    const {sample,mode,peers,elapsed,total,playing}=cinemaFrame,point=track.point(sample.position);
+    if(!point)return;
+    const heading=sample.heading||[0,0],bearing=Math.atan2(-heading[0]*Math.cos(sample.position[1]*degrees),heading[1])/degrees-baseYaw;
+    // Ease a repeating wide / follow / sweeping sequence; avoid camera snaps at GPS gaps.
+    const phase=total?elapsed/total*3:0;
+    const blend=(a,b,t)=>a+(b-a)*t;
+    const ease=t=>t*t*(3-2*t);
+    const shot=mode==='cinematic'?Math.min(2,Math.floor(phase)):0;
+    let angle=mode==='overhead'?0:mode==='flyover'?bearing+55+Math.sin(elapsed/30)*40:mode==='follow'?bearing:mode==='buddies'?bearing+25:([bearing+45,bearing,bearing-45][shot]);
+    let incline=mode==='overhead'?89:mode==='flyover'?58:mode==='follow'?32:mode==='buddies'?65:[49,31,61][shot];
+    let magnification=mode==='overhead'?1.9:mode==='flyover'?2.0:mode==='follow'?4.0:mode==='buddies'?1.7:[2.4,3.8,2.1][shot];
+    if(mode==='cinematic'&&shot<2){const u=ease(clamp((phase-shot-.72)/.28,0,1));angle=blend(angle,[bearing,bearing-45][shot],u);incline=blend(incline,[31,61][shot],u);magnification=blend(magnification,[3.8,2.1][shot],u)}
+    const destination=new THREE.Vector3(...point);
+    if(mode==='buddies'){const positions=[point,...(peers||[]).filter(Boolean).map(p=>track.point(p.position)).filter(Boolean)];const bounds=new THREE.Box3();positions.forEach(p=>bounds.expandByPoint(new THREE.Vector3(...p)));bounds.getCenter(destination);const span=bounds.getSize(new THREE.Vector3());magnification=clamp(viewHeight(map.clientWidth/map.clientHeight)/Math.max(300,span.length()*1.8),1,3)}
+    const snap=!cinemaPrevious||cinemaPrevious.mode!==mode||!playing||Math.abs(elapsed-cinemaPrevious.elapsed)>20;
+    const f=snap?1:.12;
+    target.lerp(destination,f);yaw+=(((angle-yaw+180)%360+360)%360-180)*f;pitch=blend(pitch,incline,f);zoom=blend(zoom,magnification,f);
+    cinemaPrevious={mode,elapsed};
+  }
+  function drawCinema(w,h){
+    if(!cinemaFrame||!cinemaRoutes.length)return;
+    const dpr=Math.min(devicePixelRatio,1.5),pw=Math.round(w*dpr),ph=Math.round(h*dpr);
+    if(cinema.width!==pw||cinema.height!==ph){cinema.width=pw;cinema.height=ph}
+    const ctx=cinema.getContext('2d');ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);
+    ctx.lineJoin='round';ctx.lineCap='round';
+    const samples=[cinemaFrame.sample,...(cinemaFrame.mode==='buddies'?cinemaFrame.peers:[])];
+    const colorFor=(speed,fallback)=>Number.isFinite(speed)&&cinemaFrame.speedColor?('hsl('+clamp(205-speed*5.5,2,205)+',90%,53%)'):fallback;
+    cinemaRoutes.slice(0,samples.length).forEach((r,k)=>{
+      const p=samples[k];if(!p)return;
+      const end=Math.min(p.index,r.lines.length-1),stride=Math.max(1,Math.ceil((end+1)/2500));
+      for(let i=0;i<=end;i+=stride){
+        const l=r.lines[i];if(!l?.a||!l?.b)continue;
+        const a=project(l.a,w,h),b=project(i===end?track.point(p.position)||l.b:l.b,w,h);
+        ctx.beginPath();ctx.moveTo(...a);ctx.lineTo(...b);ctx.strokeStyle='rgba(13,46,72,.8)';ctx.lineWidth=5.5;ctx.stroke();ctx.strokeStyle=k===0?colorFor(l.speed,r.color):r.color;ctx.lineWidth=3.3;ctx.stroke();
+      }
+      const marker=track.point(p.position);if(!marker)return;
+      const [x,y]=project(marker,w,h);ctx.beginPath();ctx.arc(x,y,8,0,Math.PI*2);ctx.fillStyle=r.color;ctx.fill();ctx.lineWidth=2.5;ctx.strokeStyle='white';ctx.stroke();
+      if(cinemaFrame.mode==='buddies'){ctx.font='bold 12px system-ui';ctx.fillStyle='#173d58';ctx.strokeStyle='#fff';ctx.lineWidth=3;ctx.strokeText(r.name,x+12,y-9);ctx.fillText(r.name,x+12,y-9)}
+    });
+    if(capture){
+      const {ctx:out,canvas:output}=capture,ow=output.width,oh=output.height;
+      out.fillStyle='#d7eafa';out.fillRect(0,0,ow,oh);
+      out.drawImage(canvas,0,0,ow,oh);out.drawImage(cinema,0,0,ow,oh);
+      out.fillStyle='rgba(8,39,65,.84)';out.fillRect(0,oh-74,ow,74);
+      out.fillStyle='#fff';out.font='bold 20px system-ui';out.fillText('SlopeBuddy  ·  '+resortName,16,oh-45);
+      const p=cinemaFrame.sample;out.font='15px system-ui';out.fillText((p.speed==null?'—':(p.speed*2.23694).toFixed(1))+' mph   ·   '+(p.elevation==null?'—':Math.round(p.elevation*3.28084))+' ft elevation   ·   '+Math.round(p.vertical)+' ft descent',16,oh-18);
+    }
+  }
+  function sendExport(result){parent.postMessage({type:'slope-cinematic-export-result',...result},mapTargetOrigin)}
+  function finishRecording(error){
+    if(!capture)return;const current=capture;capture=null;recording=false;clearTimeout(current.timer);
+    if(error)current.error=error;
+    if(current.recorder.state!=='inactive')current.recorder.stop();
+    current.stream.getTracks().forEach(t=>t.stop());
+  }
+  function startRecording(){
+    if(recording)return;
+    if(!cinemaFrame||!window.MediaRecorder||!HTMLCanvasElement.prototype.captureStream){sendExport({error:'Video export is unavailable on this device.'});return}
+    try{
+      const output=document.createElement('canvas'),ratio=map.clientWidth/map.clientHeight;if(!Number.isFinite(ratio)||ratio<=0)throw Error('map not ready');
+      output.width=ratio>=1?960:Math.round(960*ratio/2)*2;output.height=ratio>=1?Math.round(960/ratio/2)*2:960;
+      const stream=output.captureStream(24),mime=['video/mp4','video/webm;codecs=vp8','video/webm'].find(m=>MediaRecorder.isTypeSupported(m));
+      if(!mime){stream.getTracks().forEach(t=>t.stop());throw Error('unsupported')}
+      const recorder=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:2600000}),chunks=[];
+      const current={canvas:output,ctx:output.getContext('2d'),stream,recorder,error:null};capture=current;recording=true;
+      recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
+      recorder.onerror=()=>finishRecording('Could not record this highlight.');
+      recorder.onstop=()=>{if(current.error){sendExport({error:current.error});return}const blob=new Blob(chunks,{type:mime.split(';')[0]});if(!blob.size||blob.size>17e6){sendExport({error:'Could not create a shareable video.'});return}const reader=new FileReader();reader.onload=()=>sendExport({data:String(reader.result).split(',')[1],mime:blob.type});reader.onerror=()=>sendExport({error:'Could not read the video.'});reader.readAsDataURL(blob)};
+      recorder.start(1000);current.timer=setTimeout(()=>finishRecording(),15000);queueDraw();
+    }catch{if(capture)finishRecording('Video export could not start.');else sendExport({error:'Video export could not start on this device.'})}
+  }
   const samplePoints=sampleSegments.flat().map(({longitude,latitude})=>track.point([longitude,latitude]));
   const buddyButton=document.getElementById('map-buddies');
   const buddiesControl=sugarSessionView&&query.get('buddies')==='1';
@@ -484,6 +583,7 @@
       else software.resize(w, h);
       lastSize = [w, h];
     }
+    updateCinemaCamera();
     const aspect = w / h;
     const vertical = viewHeight(aspect) / zoom;
     const halfX = vertical * aspect / 2;
@@ -496,19 +596,20 @@
       target.z + horizontal * Math.cos(azimuth));
     camera.lookAt(target);
     camera.updateMatrixWorld();
-    if(!fittedInitial){
+    if(!cinemaFrame&&!fittedInitial){
       fittedInitial=true;
       if(track.pointCount>1)fittedTrack=true;
       if(fit(track.pointCount>1?track.segments.flat():samplePoints))return;
     }
-    if(!fittedTrack&&track.pointCount>1&&!interactive){
+    if(!cinemaFrame&&!fittedTrack&&track.pointCount>1&&!interactive){
       fittedTrack=true;
       if(fit(track.segments.flat()))return;
     }
     if (renderer) renderer.render(scene, camera);
     else software.draw(camera);
     drawLiftLines(w,h);
-    track.draw(camera,w,h);
+    if(cinemaFrame)drawCinema(w,h);else track.draw(camera,w,h);
+    if(recording)queueDraw();
     const point=replayPosition&&track.point(replayPosition);
     if(point&&point.every(Number.isFinite)){
       const marker=new THREE.Vector3(...point).project(camera);
@@ -649,5 +750,6 @@
   });
   new ResizeObserver(queueDraw).observe(map);
   loading.hidden = true;
+  if(sugarSessionView)parent.postMessage({type:"slope-cinematic-ready"},mapTargetOrigin);
   queueDraw();
 })();

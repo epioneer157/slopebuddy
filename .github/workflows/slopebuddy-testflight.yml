@@ -38,6 +38,7 @@ jobs:
           npm ci --ignore-scripts --no-audit --no-fund
           cd ..
           node scripts/check-plus-experience.cjs
+          node scripts/check-cinematic-replay.cjs
           cd buddy-service
           node check-session-directions.mjs
           node --check worker.mjs
