@@ -5,6 +5,7 @@ const liveDuration = 16 * 3600;
 const locationAge = 90;
 const resortPresenceAge = 90;
 const inviteCooldown = 60;
+const inviteLifetime = 60 * 60;
 
 export class BuddySessions {
   constructor(storage) {
@@ -35,9 +36,17 @@ export class BuddySessions {
         ) WHERE accepted=0`);
       });
     }
+    this.sql.exec("CREATE INDEX IF NOT EXISTS buddy_session_pending_expiry ON buddy_session_members(invited_at) WHERE accepted=0");
   }
 
   rows(query, ...args) { return this.sql.exec(query, ...args).toArray(); }
+
+  // Pending session memberships are invitations, not permanent friendships.
+  // Accepted session members and the friends table must never be touched here.
+  expireInvites(timestamp = now()) {
+    this.sql.exec("DELETE FROM buddy_session_members WHERE accepted=0 AND (invited_at IS NULL OR invited_at<=?)",
+      timestamp - inviteLifetime);
+  }
 
   areFriends(a, b) {
     return this.rows("SELECT 1 FROM friends WHERE a=? AND b=?", ...[a, b].sort()).length > 0;
@@ -71,6 +80,7 @@ export class BuddySessions {
   }
 
   listFor(id) {
+    this.expireInvites();
     return this.rows(`SELECT s.id,s.resort,s.name,m.accepted,m.inviter,m.invited_at AS invitedAt,s.owner,
         COALESCE(i.name,p.name) AS inviterName
       FROM buddy_sessions s
@@ -139,6 +149,7 @@ export class BuddySessions {
     if (!validID(group) || !this.allowedRecipients(id, recipients)) return 400;
     if (!this.canJoin(id, group)) return 403;
     return this.storage.transactionSync(() => {
+      this.expireInvites();
       const existing = new Set(this.rows("SELECT id FROM buddy_session_members WHERE session=?", group).map(person => person.id));
       const added = recipients.filter(person => !existing.has(person));
       if (existing.size + added.length > 51) return 400;
@@ -157,6 +168,7 @@ export class BuddySessions {
   join(id, {group, resort, previousGroup, directionAware}) {
     if (!validID(group) || (previousGroup != null && !validID(previousGroup))) return 400;
     return this.storage.transactionSync(() => {
+      this.expireInvites();
       const session = this.active(group);
       const member = this.rows("SELECT accepted,inviter FROM buddy_session_members WHERE session=? AND id=?",group,id)[0];
       if (!session || session.resort !== resort || !member ||

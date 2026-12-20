@@ -12,6 +12,11 @@ const json = (body, status = 200) => Response.json(body, {
 const problem = (status) => json({ error: status }, status);
 
 export default {
+  async scheduled(_event, env) {
+    const network = env.FRIENDS.get(env.FRIENDS.idFromName("friend-network"));
+    const response = await network.fetch("https://internal/session-invite-cleanup", { method: "POST" });
+    if (!response.ok) throw new Error(`Session invitation cleanup failed: ${response.status}`);
+  },
   async fetch(request, env) {
     const path = new URL(request.url).pathname;
     if (request.method === "GET" && path === "/.well-known/apple-app-site-association") {

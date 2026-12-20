@@ -59,6 +59,11 @@ export class SkiFriends {
 
   async fetch(request) {
     const path=new URL(request.url).pathname;
+    // Only the Worker scheduled handler can reach this internal route.
+    if(path==="/internal/session-invite-cleanup"&&request.method==="POST"){
+      this.sessions.expireInvites();
+      return new Response(null,{status:204});
+    }
     if(path==="/health/sessions"&&request.method==="GET")
       return json({sessionSharing:true,savedSessionSharing:false,headshotDeliveryIDs:true,headshotTransport:"manual",
         resortInvites:true,guestDeparture:true,equalSessionMembers:true,inviteCooldownSeconds:60,switchSessions:true,avatarDeletion:true,buddyVisibility:true,sessionProfiles:true,sessionAssistance:true,directionAwareInvites:true});
@@ -91,6 +96,7 @@ export class SkiFriends {
       return status===200?json(this.snapshot(me)):fail(status);
     }
     if(["session-start","session-join","session-end","session-invite","session-remove"].includes(action)){
+      this.sessions.expireInvites();
       const mayInvite=(action==="session-start"||action==="session-invite")&&typeof body.group==="string"&&uuid.test(body.group);
       const pending=()=>this.rows("SELECT id,invited_at FROM buddy_session_members WHERE session=? AND accepted=0 AND inviter=?",body.group??"",id);
       const before=mayInvite?new Map(pending().map(p=>[p.id,p.invited_at])):new Map();

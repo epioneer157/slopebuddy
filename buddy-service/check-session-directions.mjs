@@ -136,3 +136,39 @@ assert.equal(service.canJoin(amy,legacy),false);
 expect(legacy,dave);
 assert.equal(service.joinedRooms(amy,target).length,0);
 console.log("Verified explicit new sessions and acceptance leave all previous rooms without ending other members' sessions.");
+
+ 
+// Verify the one-hour expiry boundary using a fixed server clock, including
+// accepted members, permanent buddies, and a fresh resend after expiration.
+const realNow = Date.now;
+try {
+  const timestamp = realNow();
+  Date.now = () => timestamp;
+  const expiryRoom = id();
+  assert.equal(start(tom,expiryRoom,[amy,dave]),200);
+  assert.equal(join(amy,expiryRoom),200);
+  const friendsBefore=service.rows("SELECT * FROM friends ORDER BY a,b");
+  Date.now = () => timestamp + 3599999;
+  service.expireInvites();
+  assert.equal(service.rows("SELECT id FROM buddy_session_members WHERE session=? AND id=?",expiryRoom,dave).length,1);
+  Date.now = () => timestamp + 3600000;
+  assert.equal(join(dave,expiryRoom),403);
+  assert.equal(service.rows("SELECT id FROM buddy_session_members WHERE session=? AND id=?",expiryRoom,dave).length,0);
+  expect(expiryRoom,tom,amy);
+  assert.deepEqual(service.rows("SELECT * FROM friends ORDER BY a,b"),friendsBefore);
+  assert.equal(service.invite(tom,{group:expiryRoom,recipients:[dave]}),200);
+  assert.equal(join(dave,expiryRoom),200);
+  expect(expiryRoom,tom,amy,dave);
+
+  // A scheduled sweep also deletes pending invitations without an acceptance
+  // request; accepted members and buddy connections remain unchanged.
+  const sweepRoom=id();
+  assert.equal(start(dave,sweepRoom,[jim]),200);
+  Date.now = () => timestamp + 7200000;
+  service.expireInvites();
+  assert.equal(service.rows("SELECT id FROM buddy_session_members WHERE session=? AND accepted=0",sweepRoom).length,0);
+  expect(sweepRoom,dave);
+  expect(expiryRoom,tom,amy);
+  assert.deepEqual(service.rows("SELECT * FROM friends ORDER BY a,b"),friendsBefore);
+} finally { Date.now = realNow; }
+console.log("Verified one-hour session invite expiry, stale acceptance rejection, resend and permanent friendship preservation.");
