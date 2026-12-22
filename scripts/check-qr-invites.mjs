@@ -78,7 +78,11 @@ assert.match(route,/BuddyInviteRoute\(code: code, direct: !confirm\)/);
 assert.match(app,/SlopeInvitation\(code: route.code, direct: route.direct\)/);
 assert.match(swift,/openBuddyInvite\(invitation.code, direct: invitation.direct\)/);
 assert.match(swift,/if !foreground \{ inviteDestinationOnActivation = true \}[\s\S]*?openSessionOnResume = false[\s\S]*?showingInvitation = true/);
-assert.match(swift,/if inviteDestinationOnActivation \{[\s\S]*?inviteDestinationOnActivation = false[\s\S]*?openSessionOnResume = false[\s\S]*?showingInvitation = true[\s\S]*?openSessionOnResume = !showingInvitation/);
+const activate=swift.slice(swift.indexOf('private func activate('),swift.indexOf('private func scheduleSnapshot('));
+assert.match(activate,/if inviteDestinationOnActivation \{\s*inviteDestinationOnActivation = false\s*openSessionOnResume = false\s*showingInvitation = true\s*\}/);
+assert.doesNotMatch(activate,/openSessionOnResume\s*=(?!\s*false\b)/, 'Normal activation must not request the Session tab');
+assert.match(activate,/openPushDestination\(\)[\s\S]*?recorder\.resume\(\)[\s\S]*?refreshBuddyLocation\(\)/);
+assert.match(swift,/kind == "safety" \|\| kind == "found" \{ openSessionOnResume = true \}/);
 assert.match(swift,/openBuddyInvite\(code, direct: buddies.joinOnOpen\)/);
 assert.match(page,/https:\/\/apps\.apple\.com\/app\/id6846233511/);
 assert.doesNotMatch(page,/Scan QR|Copy code|paste/);
@@ -114,8 +118,54 @@ for(const [hash,search,expected] of [['#'+code,'',true],['','?code='+code,true],
   if(search)assert(cleaned,'remove short-lived QR token from browser query');
 }
 assert.match(app,/\.onContinueUserActivity\(NSUserActivityTypeBrowsingWeb\)/);
-assert.match(swift,/inviteTask == nil && buddies.pendingCode == nil/);
+assert.match(swift,/guard lastInviteCode != invitation\.code \|\| Date\.now\.timeIntervalSince\(lastInviteAt\) > 8 else \{ return \}/);
+assert.match(read('app.js'),/const home=value\.openSession&&!invitation&&!value\.buddy\?\.pendingCode/);
 assert.match(route,/url.queryItems = \[URLQueryItem\(name: "code", value: code\)\]/);
 assert.match(service,/Buddy invitation accepted/);
 assert.match(shared,/this.plus&&body.direct===true\?600:14\*86400/);
 console.log('Verified preview QR fragment loss, native fallback, duplicate lifecycle event protection, and expiring QR token.');
+
+
+// Exercise the actual native snapshot receiver on a warm resume. No session metrics, selected detail, or user-selected tab is discarded.
+const appSource=read('app.js');
+const receiver=appSource.slice(appSource.indexOf('window.slopeReceive=value=>'),appSource.indexOf("window.slopeNative('ready');"));
+const skiDay={id:'sugar-current',mi:3.2,runs:[{name:'Run 1'}]};
+const savedDay={id:'sugar-saved',mi:2,runs:[]};
+const skiHistory=[savedDay];
+const current={current:null};
+const noop=()=>{};
+const navigation=vm.createContext({
+  window:{slopeNative:noop,scrollTo:noop},current,
+  setMapLibraryRevision:noop,setConnectedResortPairs:noop,
+  fresh:()=>({}),sessionKey:day=>day.id||day.endedAt,
+  setPickBuddies:noop,setContinueDay:noop,setDeleteDay:noop,setNative:noop,setState:noop
+});
+vm.runInContext(receiver,navigation);
+const receive=navigation.window.slopeReceive;
+for(const [session,paused] of [[skiDay,false],[skiDay,true],[null,false]]){
+  for(const tab of ['Session','Runs','RunsDay','Buddies','Profile']){
+    const selected=tab==='RunsDay'?savedDay.id:null;
+    current.current={tab,selected,active:!!session,paused,d:session||savedDay,history:skiHistory};
+    // The next snapshot after background/foreground is not an explicit route.
+    receive({openSession:false,session,history:skiHistory,paused,buddy:{}});
+    assert.equal(current.current.tab,tab,'Resume preserves '+tab);
+    assert.equal(current.current.selected,selected);
+    assert.equal(current.current.active,!!session);
+    assert.equal(current.current.paused,paused);
+    assert.equal(current.current.d,session||savedDay);
+  }
+}
+current.current={tab:'Runs',active:true,d:skiDay,history:skiHistory};
+receive({openSession:true,session:skiDay,history:skiHistory,paused:false,buddy:{openInvitation:true}});
+assert.equal(current.current.tab,'Buddies','Explicit invite routing still wins');
+current.current={tab:'Runs',active:true,d:skiDay,history:skiHistory};
+receive({openSession:true,session:skiDay,history:skiHistory,paused:false,buddy:{}});
+assert.equal(current.current.tab,'Session','Explicit safety route still opens Session');
+current.current={tab:'Runs',active:true,d:skiDay,history:skiHistory};
+receive({openSession:true,session:skiDay,history:skiHistory,paused:false,buddy:{pendingCode:'pending'}});
+assert.equal(current.current.tab,'Runs','A pending invite is not displaced by Session routing');
+current.current={tab:'Buddies',active:true,d:skiDay,history:skiHistory};
+receive({openSession:false,session:null,history:[skiDay,...skiHistory],paused:false,buddy:{}});
+assert.equal(current.current.tab,'RunsDay','Genuine session end still opens its saved detail');
+assert.equal(current.current.selected,skiDay.id);
+console.log('Verified lock/unlock preserves the selected tab and live session; explicit routes and saved session navigation still work.');
