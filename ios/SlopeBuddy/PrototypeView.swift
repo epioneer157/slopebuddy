@@ -118,7 +118,7 @@ struct PrototypeView: UIViewRepresentable {
             lastInviteCode = invitation.code
             lastInviteAt = .now
             // A deep link may arrive before the scene becomes active. Its Buddies
-            // destination wins over the ordinary foreground Session reset.
+            // destination is retained through activation.
             if !foreground { inviteDestinationOnActivation = true }
             openSessionOnResume = false
             showingInvitation = true
@@ -241,9 +241,10 @@ struct PrototypeView: UIViewRepresentable {
                     inviteDestinationOnActivation = false
                     openSessionOnResume = false
                     showingInvitation = true
-                } else {
-                    openSessionOnResume = !showingInvitation && inviteTask == nil && buddies.pendingCode == nil
                 }
+                // A normal lock/unlock or app switch only refreshes the recorder.
+                // Leave the current tab alone; explicit invitation and safety routes
+                // can still request navigation through the next snapshot.
                 openPushDestination()
                 scheduleSnapshot()
                 recorder.refreshPrivateResort()
